@@ -54,11 +54,16 @@ en.GroupExtra=Additional options:
 de.ProjectType=AVC-Studio-Workspace
 en.ProjectType=AVC Studio workspace
 de.RunNow=AVC Studio jetzt starten
+de.TaskStreamDeck=Stream-Deck-Plugin installieren (Elgato Stream Deck)
+en.TaskStreamDeck=Install the Stream Deck plugin (Elgato Stream Deck)
+de.StreamDeckIcon=Stream-Deck-Plugin installieren
+en.StreamDeckIcon=Install Stream Deck plugin
 en.RunNow=Launch AVC Studio now
 
 [Tasks]
 Name: "desktopicon"; Description: "{cm:TaskDesktop}"; GroupDescription: "{cm:GroupExtra}"
 Name: "assoc"; Description: "{cm:TaskAssoc}"; GroupDescription: "{cm:GroupExtra}"
+Name: "streamdeck"; Description: "{cm:TaskStreamDeck}"; GroupDescription: "{cm:GroupExtra}"; Flags: unchecked
 
 [Files]
 Source: "{#BuildDir}\{#AppExe}"; DestDir: "{app}"; Flags: ignoreversion
@@ -66,6 +71,7 @@ Source: "{#FfmpegBin}\*.dll"; DestDir: "{app}"; Flags: ignoreversion
 Source: "..\LICENSE.md"; DestDir: "{app}"; Flags: ignoreversion
 Source: "..\THIRD-PARTY.md"; DestDir: "{app}"; Flags: ignoreversion
 Source: "..\README.md"; DestDir: "{app}"; DestName: "LIESMICH.md"; Flags: ignoreversion
+Source: "Output\AVC-Studio.streamDeckPlugin"; DestDir: "{app}"; Flags: ignoreversion
 
 [Dirs]
 Name: "{userdocs}\AVC Studio\Workspaces"; Flags: uninsneveruninstall
@@ -73,6 +79,7 @@ Name: "{userdocs}\AVC Studio\Workspaces"; Flags: uninsneveruninstall
 [Icons]
 Name: "{group}\{#AppName}"; Filename: "{app}\{#AppExe}"
 Name: "{group}\{#AppName} deinstallieren"; Filename: "{uninstallexe}"
+Name: "{group}\{cm:StreamDeckIcon}"; Filename: "{app}\AVC-Studio.streamDeckPlugin"
 Name: "{autodesktop}\{#AppName}"; Filename: "{app}\{#AppExe}"; Tasks: desktopicon
 
 [Registry]
@@ -82,4 +89,5 @@ Root: HKA; Subkey: "Software\Classes\AVCStudio.Workspace\DefaultIcon"; ValueType
 Root: HKA; Subkey: "Software\Classes\AVCStudio.Workspace\shell\open\command"; ValueType: string; ValueName: ""; ValueData: """{app}\{#AppExe}"" ""%1"""; Tasks: assoc
 
 [Run]
+Filename: "{app}\AVC-Studio.streamDeckPlugin"; Flags: shellexec nowait skipifsilent; Tasks: streamdeck
 Filename: "{app}\{#AppExe}"; Description: "{cm:RunNow}"; Flags: nowait postinstall skipifsilent

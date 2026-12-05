@@ -48,6 +48,8 @@ und unterstützt ASIO-Audiogeräte.
 - OSC-Antworten und Abfragen wie QLab (`/reply`, `/cueLists`, `/runningCues`, `/listen`-Updates), MSC-Broadcast
 - Übersteuerungen (MIDI, MSC, SysEx, Netzwerk, Timecode, Art-Net) und Timecode-Statusfenster
 - Fernbedienung im Browser (Tablet/Handy im selben Netz, optional mit Kennwort)
+- Elgato Stream Deck: eigenes Plugin (GO mit Standby-Anzeige, STOP, Pause, Playhead, einzelne Cues mit Zustand,
+  eigene OSC-Befehle, Drehregler am Stream Deck +) – siehe `streamdeck/LIESMICH.md`
 - MIDI-Datei-Cues (Standard-MIDI-Dateien mit Tempo und Durchläufen)
 - Script-Cues in JavaScript (`avc.go()`, `avc.start("5")`, `avc.osc(…)` …)
 

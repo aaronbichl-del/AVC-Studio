@@ -1,0 +1,54 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<title>AVC Studio</title>
+<style>
+  body { margin: 0; padding: 8px 12px; background: #2d2d2d; color: #d8d8d8; font: 13px "Segoe UI", system-ui, sans-serif; }
+  .row { display: flex; align-items: center; margin: 6px 0; }
+  .row label { width: 96px; color: #9c9c9f; }
+  .row input { flex: 1; background: #3d3d3d; color: #fff; border: 1px solid #555; border-radius: 3px; padding: 4px 6px; font: inherit; }
+  .row input[type=color] { flex: 0 0 48px; padding: 0; height: 24px; }
+  .hint { color: #9c9c9f; font-size: 11px; margin: 4px 0 8px 96px; }
+  .hidden { display: none; }
+</style>
+</head>
+<body>
+  <div class="row"><label for="host">Rechner</label><input id="host" placeholder="127.0.0.1"></div>
+  <div class="hint">IP-Adresse des Rechners mit AVC Studio (127.0.0.1 = dieser Rechner)</div>
+  <div class="row"><label for="port">OSC-Port</label><input id="port" placeholder="53000"></div>
+  <div id="cueRows" class="hidden">
+    <div class="row"><label for="cue">Cue-Nummer</label><input id="cue" placeholder="z. B. 12"></div>
+  </div>
+  <div id="colorRow" class="row hidden"><label for="color">Farbe</label><input id="color" type="color" value="#ff8a1f"></div>
+  <div id="oscRows" class="hidden">
+    <div class="row"><label for="address">Adresse</label><input id="address" placeholder="/cue/5/start"></div>
+    <div class="row"><label for="args">Werte</label><input id="args" placeholder='1 0.5 "Text"'></div>
+  </div>
+  <div class="hint">In AVC Studio muss unter Einstellungen → Show Control „OSC“ eingeschaltet sein.</div>
+<script>
+  let ws = null, uuid = "", settings = {};
+  const fields = ["host", "port", "cue", "color", "address", "args"];
+
+  function save () {
+    for (const f of fields) settings[f] = document.getElementById (f).value;
+    if (ws) ws.send (JSON.stringify ({ event: "setSettings", context: uuid, payload: settings }));
+  }
+
+  // Wird von Stream Deck aufgerufen
+  function connectElgatoStreamDeckSocket (port, inUUID, registerEvent, info, actionInfo) {
+    uuid = inUUID;
+    const action = JSON.parse (actionInfo);
+    settings = (action.payload && action.payload.settings) || {};
+    const kind = action.action.split (".").pop();
+    document.getElementById ("cueRows").classList.toggle ("hidden", ! kind.startsWith ("cue"));
+    document.getElementById ("colorRow").classList.toggle ("hidden", kind !== "cuestart");
+    document.getElementById ("oscRows").classList.toggle ("hidden", kind !== "osc");
+    for (const f of fields) if (settings[f] !== undefined) document.getElementById (f).value = settings[f];
+    ws = new WebSocket ("ws://127.0.0.1:" + port);
+    ws.onopen = () => ws.send (JSON.stringify ({ event: registerEvent, uuid: inUUID }));
+    for (const f of fields) document.getElementById (f).addEventListener ("change", save);
+  }
+</script>
+</body>
+</html>

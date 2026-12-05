@@ -1,0 +1,242 @@
+{
+  "$schema": "https://schemas.elgato.com/streamdeck/plugins/manifest.json",
+  "Actions": [
+    {
+      "UUID": "de.avcstudio.streamdeck.go",
+      "Name": "GO",
+      "Tooltip": "Nächsten Cue starten (zeigt den Standby-Cue)",
+      "Icon": "imgs/actions/go",
+      "States": [
+        {
+          "Image": "imgs/actions/go-key",
+          "ShowTitle": false
+        }
+      ],
+      "Controllers": [
+        "Keypad"
+      ],
+      "UserTitleEnabled": false,
+      "PropertyInspectorPath": "pi/settings.html"
+    },
+    {
+      "UUID": "de.avcstudio.streamdeck.stop",
+      "Name": "STOP",
+      "Tooltip": "Alles ausblenden und stoppen (wie Esc)",
+      "Icon": "imgs/actions/stop",
+      "States": [
+        {
+          "Image": "imgs/actions/stop-key",
+          "ShowTitle": false
+        }
+      ],
+      "Controllers": [
+        "Keypad"
+      ],
+      "UserTitleEnabled": false,
+      "PropertyInspectorPath": "pi/settings.html"
+    },
+    {
+      "UUID": "de.avcstudio.streamdeck.hardstop",
+      "Name": "Sofort stoppen",
+      "Tooltip": "Alles sofort stoppen",
+      "Icon": "imgs/actions/hardstop",
+      "States": [
+        {
+          "Image": "imgs/actions/hardstop-key",
+          "ShowTitle": false
+        }
+      ],
+      "Controllers": [
+        "Keypad"
+      ],
+      "UserTitleEnabled": false,
+      "PropertyInspectorPath": "pi/settings.html"
+    },
+    {
+      "UUID": "de.avcstudio.streamdeck.pause",
+      "Name": "Alle pausieren",
+      "Tooltip": "Alle laufenden Cues pausieren",
+      "Icon": "imgs/actions/pause",
+      "States": [
+        {
+          "Image": "imgs/actions/pause-key",
+          "ShowTitle": false
+        }
+      ],
+      "Controllers": [
+        "Keypad"
+      ],
+      "UserTitleEnabled": false,
+      "PropertyInspectorPath": "pi/settings.html"
+    },
+    {
+      "UUID": "de.avcstudio.streamdeck.resume",
+      "Name": "Alle fortsetzen",
+      "Tooltip": "Pausierte Cues fortsetzen",
+      "Icon": "imgs/actions/resume",
+      "States": [
+        {
+          "Image": "imgs/actions/resume-key",
+          "ShowTitle": false
+        }
+      ],
+      "Controllers": [
+        "Keypad"
+      ],
+      "UserTitleEnabled": false,
+      "PropertyInspectorPath": "pi/settings.html"
+    },
+    {
+      "UUID": "de.avcstudio.streamdeck.previous",
+      "Name": "Playhead zurück",
+      "Tooltip": "Standby einen Cue nach oben",
+      "Icon": "imgs/actions/previous",
+      "States": [
+        {
+          "Image": "imgs/actions/previous-key",
+          "ShowTitle": false
+        }
+      ],
+      "Controllers": [
+        "Keypad"
+      ],
+      "UserTitleEnabled": false,
+      "PropertyInspectorPath": "pi/settings.html"
+    },
+    {
+      "UUID": "de.avcstudio.streamdeck.next",
+      "Name": "Playhead vor",
+      "Tooltip": "Standby einen Cue nach unten",
+      "Icon": "imgs/actions/next",
+      "States": [
+        {
+          "Image": "imgs/actions/next-key",
+          "ShowTitle": false
+        }
+      ],
+      "Controllers": [
+        "Keypad"
+      ],
+      "UserTitleEnabled": false,
+      "PropertyInspectorPath": "pi/settings.html"
+    },
+    {
+      "UUID": "de.avcstudio.streamdeck.cuestart",
+      "Name": "Cue starten",
+      "Tooltip": "Einen bestimmten Cue starten (zeigt Name und Zustand)",
+      "Icon": "imgs/actions/cuestart",
+      "States": [
+        {
+          "Image": "imgs/actions/cuestart-key",
+          "ShowTitle": false
+        }
+      ],
+      "Controllers": [
+        "Keypad"
+      ],
+      "UserTitleEnabled": false,
+      "PropertyInspectorPath": "pi/settings.html"
+    },
+    {
+      "UUID": "de.avcstudio.streamdeck.cuestop",
+      "Name": "Cue stoppen",
+      "Tooltip": "Einen bestimmten Cue stoppen",
+      "Icon": "imgs/actions/cuestop",
+      "States": [
+        {
+          "Image": "imgs/actions/cuestop-key",
+          "ShowTitle": false
+        }
+      ],
+      "Controllers": [
+        "Keypad"
+      ],
+      "UserTitleEnabled": false,
+      "PropertyInspectorPath": "pi/settings.html"
+    },
+    {
+      "UUID": "de.avcstudio.streamdeck.cuepause",
+      "Name": "Cue pausieren",
+      "Tooltip": "Einen bestimmten Cue pausieren oder fortsetzen",
+      "Icon": "imgs/actions/cuepause",
+      "States": [
+        {
+          "Image": "imgs/actions/cuepause-key",
+          "ShowTitle": false
+        }
+      ],
+      "Controllers": [
+        "Keypad"
+      ],
+      "UserTitleEnabled": false,
+      "PropertyInspectorPath": "pi/settings.html"
+    },
+    {
+      "UUID": "de.avcstudio.streamdeck.osc",
+      "Name": "Eigene OSC-Nachricht",
+      "Tooltip": "Beliebige OSC-Nachricht an AVC Studio senden",
+      "Icon": "imgs/actions/osc",
+      "States": [
+        {
+          "Image": "imgs/actions/osc-key",
+          "ShowTitle": false
+        }
+      ],
+      "Controllers": [
+        "Keypad"
+      ],
+      "UserTitleEnabled": false,
+      "PropertyInspectorPath": "pi/settings.html"
+    },
+    {
+      "UUID": "de.avcstudio.streamdeck.playhead",
+      "Name": "Playhead (Drehregler)",
+      "Tooltip": "Drehen bewegt den Playhead, Drücken = GO (Stream Deck +)",
+      "Icon": "imgs/actions/playhead",
+      "States": [
+        {
+          "Image": "imgs/actions/playhead-key"
+        }
+      ],
+      "Controllers": [
+        "Encoder"
+      ],
+      "Encoder": {
+        "layout": "$A1",
+        "Icon": "imgs/actions/playhead",
+        "TriggerDescription": {
+          "Rotate": "Playhead bewegen",
+          "Push": "GO",
+          "Touch": "GO"
+        }
+      },
+      "PropertyInspectorPath": "pi/settings.html"
+    }
+  ],
+  "Author": "AVC Studio",
+  "Category": "AVC Studio",
+  "CategoryIcon": "imgs/category",
+  "CodePath": "bin/plugin.js",
+  "Description": "Steuert AVC Studio: GO mit Standby-Anzeige, STOP, Pause, Playhead, einzelne Cues und eigene OSC-Nachrichten.",
+  "Icon": "imgs/plugin",
+  "Name": "AVC Studio",
+  "Nodejs": {
+    "Version": "20"
+  },
+  "OS": [
+    {
+      "Platform": "windows",
+      "MinimumVersion": "10"
+    },
+    {
+      "Platform": "mac",
+      "MinimumVersion": "12"
+    }
+  ],
+  "SDKVersion": 2,
+  "Software": {
+    "MinimumVersion": "6.4"
+  },
+  "UUID": "de.avcstudio.streamdeck",
+  "Version": "1.0.0.0"
+}

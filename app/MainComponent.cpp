@@ -24,7 +24,7 @@ namespace cmd
         playGo = 0x4000, playPanic, playStopAll, playPauseAll, playResumeAll, playStartSelected, playStopSelected, playAudition,
         playLoadToTime, playheadUp, playheadDown, playPauseSelected,
         viewSettings = 0x5000, viewStatus, viewOutputs, viewShowMode, viewFollowPlayhead, viewDashboard,
-        toolsLauncher = 0x6000, toolsRevertFade, toolsRecord, toolsJumpToTarget, toolsHighlightRelated, viewOverrides, viewTimecode
+        toolsLauncher = 0x6000, toolsRevertFade, toolsRecord, toolsJumpToTarget, toolsHighlightRelated, viewOverrides, viewTimecode, toolsStreamDeck
     };
 
     CueType typeFor (juce::CommandID id)
@@ -336,7 +336,7 @@ void MainComponent::getAllCommands (juce::Array<juce::CommandID>& c)
 {
     using namespace cmd;
     c.addArray ({ fileNew, fileOpen, fileSave, fileSaveAs, fileSaveTemplate, editFind, editPasteProps,
-                  toolsLauncher, toolsRevertFade, toolsRecord, toolsJumpToTarget, toolsHighlightRelated, viewDashboard, viewOverrides, viewTimecode,
+                  toolsLauncher, toolsRevertFade, toolsRecord, toolsJumpToTarget, toolsHighlightRelated, viewDashboard, viewOverrides, viewTimecode, toolsStreamDeck,
                   editUndo, editRedo, editCut, editCopy, editPaste, editDuplicate, editDelete, editSelectAll, editRenumber, editGroup, editRename,
                   cueAudio, cueVideo, cueText, cueFade, cueGroup, cueMemo, cueWait, cueStart, cueStop, cuePause, cueLoad, cueReset,
                   cueGoTo, cueTarget, cueArm, cueDisarm, cueDevamp, newList, newCart,
@@ -377,6 +377,7 @@ void MainComponent::getCommandInfo (juce::CommandID id, juce::ApplicationCommand
         case toolsHighlightRelated: set ("Verwandte Cues hervorheben", "Werkzeuge"); info.setTicked (selection.highlightRelated); break;
         case viewOverrides: set ("Übersteuerungen …", "Fenster"); info.setTicked (controller.control().overrides.any()); break;
         case viewTimecode: set ("Timecode-Status", "Fenster"); break;
+        case toolsStreamDeck: set ("Stream-Deck-Plugin installieren …", "Werkzeuge"); break;
 
         case editUndo: set ("Rückgängig", "Bearbeiten", edit); info.shortName = tr ("Rückgängig: ") + controller.undoLabel(); info.addDefaultKeypress ('z', ctrl); break;
         case editRedo: set ("Wiederholen", "Bearbeiten", edit); info.addDefaultKeypress ('y', ctrl); info.addDefaultKeypress ('z', ctrl | shift); break;
@@ -482,6 +483,15 @@ bool MainComponent::perform (const InvocationInfo& info)
         case toolsRecord: toggleRecording(); break;
         case toolsJumpToTarget: jumpToTargets(); break;
         case toolsHighlightRelated: selection.highlightRelated = ! selection.highlightRelated; cueList.repaint(); break;
+        case toolsStreamDeck:
+        {
+            // liegt neben dem Programm (Installer bzw. portable Version); Doppelklick-Datei öffnet die Stream-Deck-Software
+            const auto f = juce::File::getSpecialLocation (juce::File::currentExecutableFile).getSiblingFile ("AVC-Studio.streamDeckPlugin");
+            if (! f.existsAsFile() || ! f.startAsProcess())
+                juce::AlertWindow::showMessageBoxAsync (juce::MessageBoxIconType::InfoIcon, tr ("Stream Deck"),
+                    tr ("Die Plugin-Datei „AVC-Studio.streamDeckPlugin“ wurde nicht gefunden. Sie liegt im Installationsordner bzw. auf der Download-Seite."));
+            break;
+        }
         case viewOverrides:
             if (overridesWindow == nullptr) overridesWindow = std::make_unique<OverridesWindow> (controller);
             overridesWindow->setVisible (true);
@@ -644,7 +654,7 @@ juce::PopupMenu MainComponent::getMenuForIndex (int index, const juce::String&)
             m.addSeparator(); add (playheadUp); add (playheadDown);
             break;
         case 4:
-            add (toolsLauncher); m.addSeparator(); add (toolsRecord); add (toolsRevertFade); m.addSeparator(); add (toolsJumpToTarget); add (toolsHighlightRelated);
+            add (toolsLauncher); m.addSeparator(); add (toolsRecord); add (toolsRevertFade); m.addSeparator(); add (toolsJumpToTarget); add (toolsHighlightRelated); m.addSeparator(); add (toolsStreamDeck);
             break;
         case 5: add (viewSettings); add (viewStatus); add (viewDashboard); add (viewOverrides); add (viewTimecode); m.addSeparator(); add (viewOutputs); add (viewShowMode); add (viewFollowPlayhead); break;
         default: break;
