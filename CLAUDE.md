@@ -11,7 +11,8 @@
   `CXXFLAGS=-I/tmp/xinc cmake -S . -B /tmp/app-build -DAVC_JUCE_DIR=/tmp/juce -DAVC_FFMPEG_DIR=/tmp/ffmpeg -DCMAKE_CXX_STANDARD_LIBRARIES="/usr/lib/x86_64-linux-gnu/libGL.so.1 /usr/lib/x86_64-linux-gnu/libEGL.so.1"`.
 - FFmpeg lokal mit `--enable-decoder=…,wrapped_avframe --enable-indev=lavfi,v4l2 --enable-filter=testsrc,testsrc2,…` bauen (Kamera-Test nutzt `lavfi:`).
 - Bildschirmfoto der Oberfläche: `Xvfb :99 &` und `DISPLAY=:99 AVC_SHOT=/tmp/x.png AVC_SHOT_GO=2 "AVC Studio" Demo.avcs`
-  (weitere Hilfen: `AVC_SHOT_SELECT`, `AVC_SHOT_TAB`, `AVC_SHOT_START`, `AVC_SHOT_CMD=0x200b` führt Befehle aus; `AVC_NO_SPLASH` überspringt den Startbildschirm).
+  (weitere Hilfen: `AVC_SHOT_SELECT`, `AVC_SHOT_TAB`, `AVC_SHOT_START`, `AVC_SHOT_CMD=0x200b` führt Befehle aus; `AVC_NO_SPLASH` überspringt den Startbildschirm;
+  `AVC_LOGO_PNG=…` schreibt das Programmsymbol, `AVC_LOGO_FRAMES=<ordner>` die Logo-Animation als Einzelbilder).
 - Stage-Ausgabe prüfen: Stage-Ausgang auf `display 0`, nicht Vollbild; breites Xvfb (`-screen 0 3400x1100x24`), dann `import -window root`.
   Vorher alte Instanzen beenden (`pkill -f "AVC Studio"`), sonst übernimmt die laufende Instanz den Start.
 

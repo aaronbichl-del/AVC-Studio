@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 #include "MainComponent.h"
 #include "SplashWindow.h"
+#include "Logo.h"
 
 namespace avc::ui
 {
@@ -46,6 +47,12 @@ public:
     void initialise (const juce::String& commandLine) override
     {
         juce::LookAndFeel::setDefaultLookAndFeel (&lookAndFeel);
+        // Werkzeug: AVC_LOGO_PNG=<datei> schreibt das Logo (Symbol), AVC_LOGO_FRAMES=<ordner> die Animation als Einzelbilder
+        if (renderLogo())
+        {
+            quit();
+            return;
+        }
         const bool quick = juce::SystemStats::getEnvironmentVariable ("AVC_SHOT", {}).isNotEmpty()
                            || juce::SystemStats::getEnvironmentVariable ("AVC_NO_SPLASH", {}).isNotEmpty();
         if (quick)
@@ -69,6 +76,51 @@ public:
             load();
             splash->setStatus (tr ("Bereit"));
         });
+    }
+
+    static bool renderLogo ()
+    {
+        const auto png = juce::SystemStats::getEnvironmentVariable ("AVC_LOGO_PNG", {});
+        const auto frames = juce::SystemStats::getEnvironmentVariable ("AVC_LOGO_FRAMES", {});
+        if (png.isEmpty() && frames.isEmpty()) return false;
+        auto write = [] (const juce::Image& img, const juce::File& f)
+        {
+            f.deleteFile();
+            juce::FileOutputStream out (f);
+            juce::PNGImageFormat().writeImageToStream (img, out);
+        };
+        if (png.isNotEmpty())
+        {
+            // Programmsymbol: Logo auf dunkler, abgerundeter Kachel
+            juce::Image img (juce::Image::ARGB, 1024, 1024, true);
+            juce::Graphics g (img);
+            const auto tile = juce::Rectangle<float> (40.0f, 40.0f, 944.0f, 944.0f);
+            g.setColour (colours::panel);
+            g.fillRoundedRectangle (tile, 200.0f);
+            g.setColour (colours::outlineLight);
+            g.drawRoundedRectangle (tile.reduced (4.0f), 196.0f, 8.0f);
+            logo::draw (g, tile.reduced (90.0f), 10.0f, false);
+            write (img, juce::File (png));
+        }
+        if (frames.isNotEmpty())
+        {
+            juce::File dir (frames);
+            dir.createDirectory();
+            for (int k = 0; k < 90; ++k) // 3 s bei 30 Bildern/s
+            {
+                juce::Image img (juce::Image::RGB, 480, 300, true);
+                juce::Graphics g (img);
+                g.fillAll (colours::panel);
+                const float t = k / 30.0f;
+                logo::draw (g, juce::Rectangle<float> (170.0f, 170.0f).withCentre ({ 240.0f, 115.0f }), t);
+                const float in = juce::jlimit (0.0f, 1.0f, (t - 0.9f) / 0.6f), e = 1.0f - std::pow (1.0f - in, 3.0f);
+                g.setColour (colours::text.withAlpha (e));
+                g.setFont (uiFont (40.0f, Weight::Bold));
+                g.drawText ("AVC Studio", juce::Rectangle<float> (0.0f, 212.0f + (1.0f - e) * 14.0f, 480.0f, 48.0f), juce::Justification::centred);
+                write (img, dir.getChildFile (juce::String::formatted ("f%03d.png", k)));
+            }
+        }
+        return true;
     }
 
     // Audio, Video, Licht und Show Control starten (das Hauptfenster entsteht erst danach)

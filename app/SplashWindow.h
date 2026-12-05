@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 #pragma once
 
+#include "Logo.h"
 #include "Theme.h"
 
 #include <functional>
@@ -48,27 +49,17 @@ public:
         g.setColour (colours::accent);
         g.fillRoundedRectangle (r.withHeight (4.0f).reduced (14.0f, 0.0f), 2.0f);
 
-        // Zeichen: Wiedergabe-Dreieck in einer abgerundeten Kachel
-        auto tile = juce::Rectangle<float> (96.0f, 96.0f).withCentre ({ r.getCentreX(), 118.0f });
-        g.setColour (colours::background);
-        g.fillRoundedRectangle (tile, 20.0f);
-        g.setColour (colours::outlineLight);
-        g.drawRoundedRectangle (tile, 20.0f, 1.0f);
-        juce::Path play;
-        const auto c = tile.getCentre();
-        play.addTriangle (c.x - 16.0f, c.y - 24.0f, c.x - 16.0f, c.y + 24.0f, c.x + 26.0f, c.y);
-        g.setGradientFill (juce::ColourGradient (colours::accent, c.x, c.y - 24.0f, colours::goDark, c.x, c.y + 24.0f, false));
-        g.fillPath (play, juce::AffineTransform());
-
-        g.setColour (colours::text);
+        // Animiertes Logo, danach der Name (gleitet ein)
+        const float t = (float) ((juce::Time::getMillisecondCounterHiRes() - start) / 1000.0);
+        logo::draw (g, juce::Rectangle<float> (170.0f, 170.0f).withCentre ({ r.getCentreX(), 130.0f }), t);
+        const float textIn = juce::jlimit (0.0f, 1.0f, (t - 0.9f) / 0.6f);
+        const float ease = 1.0f - std::pow (1.0f - textIn, 3.0f);
+        g.setColour (colours::text.withAlpha (ease));
         g.setFont (uiFont (40.0f, Weight::Bold));
-        g.drawText ("AVC Studio", r.withY (180.0f).withHeight (48.0f), juce::Justification::centred);
-        g.setColour (colours::textDim);
-        g.setFont (uiFont (15.0f));
-        g.drawText (tr ("Show-Steuerung für Audio, Video und Licht"), r.withY (228.0f).withHeight (22.0f), juce::Justification::centred);
+        g.drawText ("AVC Studio", r.withY (228.0f + (1.0f - ease) * 14.0f).withHeight (48.0f), juce::Justification::centred);
 
         // Fortschritt über die 5 Sekunden
-        const auto bar = juce::Rectangle<float> (r.getWidth() - 160.0f, 4.0f).withCentre ({ r.getCentreX(), 296.0f });
+        const auto bar = juce::Rectangle<float> (r.getWidth() - 160.0f, 4.0f).withCentre ({ r.getCentreX(), 306.0f });
         g.setColour (colours::panelLight);
         g.fillRoundedRectangle (bar, 2.0f);
         g.setColour (colours::accent);
