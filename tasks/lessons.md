@@ -26,3 +26,6 @@
 ## switch: neuen case nie zwischen zusammengefasste cases setzen (0.3)
 - Fehler: `case CueType::MidiFile:` landete zwischen `case Video:` und `case Camera:` – Video-Cues wurden als MIDI-Datei gespeichert.
 - Regel: Vor dem Einfügen eines case den Block davor und danach lesen; der JSON-Rundlauf-Test hat es gefunden.
+
+- FFmpegs PNG-Decoder nicht mit einem Kontext für mehrere unabhängige PNG-Bilder benutzen: Die Farbwerte driften von Bild zu Bild. Je Bild einen frischen Kontext öffnen und Tests mit sich ändernden Inhalten schreiben, nicht nur mit Standbildern.
+- Chrome kopflos: `--default-background-color` schließt die Startseite; Screencast/Bildschirmfoto erst nach `Page.loadEventFired`; Bildschirmfotos sind vormultipliziert.

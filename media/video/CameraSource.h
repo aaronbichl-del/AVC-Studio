@@ -40,6 +40,7 @@ public:
 private:
     void run ();
     void runNdi ();
+    void runBrowser ();
 
     std::string device;
     std::thread worker;

@@ -8,6 +8,8 @@
 #include "video/MediaProbe.h"
 #include "video/VideoDecoder.h"
 #include "video/VideoEngine.h"
+#include "video/BrowserSource.h"
+#include "video/CameraSource.h"
 
 extern "C"
 {
@@ -513,4 +515,57 @@ TEST_CASE ("Video-Engine: Rate-Fade beschleunigt das Bild und verschiebt das End
     auto end = ve.finishedAt (1);
     REQUIRE (end.has_value());
     CHECK (*end == doctest::Approx (11.375).epsilon (0.002)); // Rest 0,75 s bei Rate 2
+}
+
+TEST_CASE ("Browser-Quelle: Webseite mit durchsichtigem Hintergrund liefert Bilder")
+{
+    if (avc::media::BrowserPage::findBrowser() == juce::File())
+    {
+        MESSAGE ("kein Browser installiert – Test übersprungen");
+        return;
+    }
+    avc::media::BrowserPage page ("data:text/html,<body style='margin:0;background:transparent'>"
+                                  "<div style='width:100px;height:50px;background:rgb(255,0,0)'></div></body>", 320, 240);
+    REQUIRE_MESSAGE (page.ok(), page.errorText());
+    std::vector<std::uint8_t> png;
+    REQUIRE (page.nextPng (png, 15000));
+    REQUIRE (png.size() > 8);
+    CHECK (png[1] == 'P');
+    CHECK (png[2] == 'N');
+
+    auto cam = std::make_shared<avc::media::CameraSource> ("web:data:text/html,<body style='margin:0;background:transparent'>"
+                                                          "<div style='width:100px;height:50px;background:rgb(255,0,0)'></div>"
+                                                          "<div style='width:300px;height:100px;background:rgba(255,140,0,.85)'></div></body>");
+    REQUIRE_MESSAGE (cam->waitForFrames (1, 20000), cam->error());
+    auto f = cam->latest();
+    REQUIRE (f != nullptr);
+    CHECK (f->width == 1920);
+    const auto* p = &f->rgba[(10 * (size_t) f->width + 10) * 4];
+    CHECK (p[0] == 255); // rotes Feld oben links
+    CHECK (p[3] == 255);
+    const auto* q = &f->rgba[(500 * (size_t) f->width + 900) * 4];
+    CHECK (q[3] == 0);   // sonst durchsichtig
+    const auto* o = &f->rgba[(100 * (size_t) f->width + 250) * 4];
+    INFO ("halbdurchsichtig: " << (int) o[0] << " " << (int) o[1] << " " << (int) o[2] << " " << (int) o[3]);
+    CHECK (o[0] == 255); // Orange, 85 % deckend, nicht vormultipliziert
+    CHECK (std::abs ((int) o[1] - 140) <= 2);
+    CHECK (o[2] == 0);
+    CHECK (std::abs ((int) o[3] - 217) <= 2);
+
+    // sich ständig ändernde Seite: jedes Bild vollständig und farbtreu
+    auto live = std::make_shared<avc::media::CameraSource> ("web:data:text/html,<body style='margin:0;background:transparent'>"
+                                                           "<div style='width:600px;height:200px;background:rgba(255,140,0,.85);font:bold 72px sans-serif;color:white' id='t'></div>"
+                                                           "<script>setInterval(()=>t.textContent=Date.now(),50)</script></body>");
+    REQUIRE_MESSAGE (live->waitForFrames (12, 30000), live->error());
+    for (int i = 0; i < 3; ++i)
+    {
+        auto lf = live->latest();
+        const auto* b = &lf->rgba[(180 * (size_t) lf->width + 550) * 4];
+        INFO ("Bild " << i << ": " << (int) b[0] << " " << (int) b[1] << " " << (int) b[2] << " " << (int) b[3]);
+        CHECK (b[0] == 255);
+        CHECK (std::abs ((int) b[1] - 140) <= 2);
+        CHECK (b[2] == 0);
+        CHECK (std::abs ((int) b[3] - 217) <= 2);
+        live->waitForFrames (14 + 2 * i, 3000);
+    }
 }

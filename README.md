@@ -37,7 +37,7 @@ und unterstützt ASIO-Audiogeräte.
 - Einpassen/Ausfüllen/Strecken oder freie Geometrie (Position, Skalierung, 3D-Rotation, Anker, Beschnitt)
 - 1001 Ebenen, Deckkraft, Blend-Modi, „letztes Bild halten“
 - Text-Cues (Schrift, Größe, Farbe, Hintergrund, Ausrichtung)
-- Kamera-Cues: Live-Bild von Webcams und Capture-Karten (DirectShow) mit Geometrie, Effekten und Fades; Testbild
+- Kamera-Cues: Live-Bild von Webcams und Capture-Karten (DirectShow) mit Geometrie, Effekten und Fades; Testbild; NDI-Quellen (ndi:Name); Webseiten als Ebene mit durchsichtigem Hintergrund (Edge oder Chrome nötig, Ton über das Standard-Audiogerät)
 - Audio ist die Master-Uhr: Bild und Ton laufen synchron
 
 **Show Control**

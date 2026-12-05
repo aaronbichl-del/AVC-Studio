@@ -3,6 +3,7 @@
 
 #include "FfmpegUtil.h"
 #include "Ndi.h"
+#include "BrowserSource.h"
 
 extern "C"
 {
@@ -10,6 +11,7 @@ extern "C"
 }
 
 #include <chrono>
+#include <cstring>
 #include <map>
 
 namespace avc::media
@@ -155,9 +157,69 @@ void CameraSource::runNdi ()
     }
 }
 
+void CameraSource::runBrowser ()
+{
+    // Webseite: Bilder (PNG mit Alpha) vom Browser holen und mit FFmpeg entpacken
+    std::uint64_t serial = 1;
+    const std::string url = device.substr (4);
+    ff::quietLogs();
+    const AVCodec* png = avcodec_find_decoder (AV_CODEC_ID_PNG);
+    while (! quit.load())
+    {
+        auto fail = [this] (const std::string& e)
+        {
+            { std::lock_guard<std::mutex> g (lock); err = e; }
+            for (int i = 0; i < 60 && ! quit.load(); ++i) std::this_thread::sleep_for (std::chrono::milliseconds (50));
+        };
+        if (png == nullptr) return fail ("PNG-Decoder fehlt in FFmpeg");
+        BrowserPage page (url, 1920, 1080);
+        if (! page.ok()) { fail (page.errorText()); continue; }
+        { std::lock_guard<std::mutex> g (lock); err.clear(); }
+        ff::Packet pkt;
+        ff::Frame frm;
+        SwsContext* sws = nullptr;
+        std::vector<std::uint8_t> data;
+        while (! quit.load() && page.ok())
+        {
+            if (! page.nextPng (data, 200)) continue;
+            // je Bild ein frischer Decoder: mit wiederverwendetem Kontext verfälscht FFmpeg
+            // aufeinanderfolgende PNG-Bilder (Farbwerte driften von Bild zu Bild)
+            ff::CodecCtx cc;
+            cc.ctx = avcodec_alloc_context3 (png);
+            if (cc.ctx == nullptr || avcodec_open2 (cc.ctx, png, nullptr) < 0) return fail ("PNG-Decoder ließ sich nicht öffnen");
+            if (av_new_packet (pkt.p, (int) data.size()) < 0) continue;
+            std::memcpy (pkt.p->data, data.data(), data.size());
+            if (avcodec_send_packet (cc.ctx, pkt.p) >= 0)
+                while (avcodec_receive_frame (cc.ctx, frm.f) >= 0)
+                {
+                    auto out = std::make_shared<VideoFrame>();
+                    out->width = frm.f->width;
+                    out->height = frm.f->height;
+                    if (ff::toRgba (frm.f, sws, out->rgba))
+                    {
+                        // Chrome liefert vormultipliziertes Alpha, die Bühne erwartet gerades
+                        for (size_t i = 0; i < out->rgba.size(); i += 4)
+                            if (const unsigned a = out->rgba[i + 3]; a != 0 && a != 255)
+                                for (size_t k = 0; k < 3; ++k)
+                                    out->rgba[i + k] = (std::uint8_t) std::min (255u, (out->rgba[i + k] * 255u + a / 2) / a);
+                        out->serial = (std::uint64_t) 1 << 62 | serial++;
+                        std::lock_guard<std::mutex> g (lock);
+                        frame = std::move (out);
+                        frames.fetch_add (1);
+                    }
+                    av_frame_unref (frm.f);
+                }
+            av_packet_unref (pkt.p);
+        }
+        if (sws) sws_freeContext (sws);
+        if (! quit.load()) fail (page.errorText().empty() ? std::string ("Browser beendet – neuer Versuch") : page.errorText());
+    }
+}
+
 void CameraSource::run ()
 {
     if (device.rfind ("ndi:", 0) == 0) { runNdi(); return; }
+    if (device.rfind ("web:", 0) == 0) { runBrowser(); return; }
     registerDevices();
     ff::quietLogs();
     std::uint64_t serial = 1;

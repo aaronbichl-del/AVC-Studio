@@ -82,6 +82,10 @@ else()
         "${AVC_FFMPEG_DIR}/lib/libavformat.a" "${AVC_FFMPEG_DIR}/lib/libavcodec.a"
         "${AVC_FFMPEG_DIR}/lib/libswscale.a" "${AVC_FFMPEG_DIR}/lib/libswresample.a" "${AVC_FFMPEG_DIR}/lib/libavutil.a"
         Threads::Threads m)
+    find_package(ZLIB) # FFmpeg mit PNG-Decoder (Browser-Quelle) braucht zlib
+    if(ZLIB_FOUND)
+        target_link_libraries(avc_ffmpeg INTERFACE ZLIB::ZLIB)
+    endif()
 endif()
 
 set(AVC_MEDIA_SOURCES
@@ -94,6 +98,7 @@ set(AVC_MEDIA_SOURCES
     media/video/VideoDecoder.cpp media/video/VideoDecoder.h
     media/video/CameraSource.cpp media/video/CameraSource.h
     media/video/Ndi.cpp media/video/Ndi.h
+    media/video/BrowserSource.cpp media/video/BrowserSource.h
     media/video/VideoEngine.cpp media/video/VideoEngine.h
     media/light/DmxEngine.cpp media/light/DmxEngine.h)
 

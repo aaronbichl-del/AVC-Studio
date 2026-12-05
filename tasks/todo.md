@@ -127,7 +127,7 @@ Reihenfolge: kleine Lücken zuerst, je Punkt Test + CI-Prüfung, dann Download-O
 - [ ] K Stream Deck: Drehregler für Pegel und Geometrie
 - [ ] L Bedienung und Aufbau so nah an QLab 5 wie rechtlich möglich (Fensteraufbau, Tastenkürzel, Spalten, Inspector-Reiter, Abläufe; keine Namen, Logos, Symbole oder Grafiken von Figure 53)
 - [ ] M Wünsche aus der QLab-Gemeinde (Auftrag 05.12., 22:11):
-  - [ ] Browser als Video-Eingang (Webseite mit Alpha und Ton als Cue/Ebene)
+  - [x] Browser als Video-Eingang: Kamera-Cue → Webseite (web:URL), kopfloses Edge/Chrome über DevTools, Alpha erhalten, Ton über das Standard-Audiogerät von Windows – Test und Live-Bild geprüft
   - [x] NDI als Eingang (siehe H)
   - [x] Loop-Crossfade für Audio (Überblendzeit am Loop-Punkt; Zeit & Loops → Loop-Überblendung)
   - [x] Netzwerk-Patches einzeln ein-/ausschalten (Häkchen; OSC /networkPatch/<Name>/enabled; Script avc.setNetworkPatch; MIDI über Script-Cue) – live geprüft

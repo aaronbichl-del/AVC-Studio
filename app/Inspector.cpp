@@ -1233,9 +1233,30 @@ void Inspector::buildCameraSource (PropPage& p)
             write (tr ("Kamera ändern"), [dev] (Cue& c) { c.camera.device = dev; }, nullptr);
             return true;
         }));
-    auto hint = std::make_unique<juce::Label> (juce::String(), tr ("Live-Bild eines Aufnahmegeräts (Webcam, Capture-Karte) oder einer NDI-Quelle (Gerätename ndi:Name). Läuft, bis der Cue gestoppt wird."));
+    // Webseite als Quelle (Gerätename web:URL); lokale Dateien werden zu file://-Adressen
+    p.add (std::make_unique<TextProp> (tr ("Webseite"),
+        [this]
+        {
+            const auto dev = read<std::string> ([] (const Cue& c) { return c.camera.device; });
+            return dev.rfind ("web:", 0) == 0 ? juce::String::fromUTF8 (dev.c_str() + 4) : juce::String();
+        },
+        [this] (const juce::String& t)
+        {
+            auto url = t.trim().unquoted();
+            if (url.isNotEmpty() && juce::File::isAbsolutePath (url))
+                url = juce::URL (juce::File (url)).toString (false);
+            else if (url.isNotEmpty() && ! url.contains (":"))
+                url = "https://" + url;
+            const auto dev = url.isEmpty() ? std::string() : "web:" + url.toStdString();
+            write (tr ("Webseite ändern"), [dev] (Cue& c) { c.camera.device = dev; }, nullptr);
+            return true;
+        }));
+    auto hint = std::make_unique<juce::Label> (juce::String(), tr ("Live-Bild eines Aufnahmegeräts (Webcam, Capture-Karte), einer NDI-Quelle (Gerätename ndi:Name) "
+                                                                   "oder einer Webseite (durchsichtiger Hintergrund bleibt durchsichtig; benötigt Edge oder Chrome, "
+                                                                   "Ton der Seite läuft über das Standard-Audiogerät von Windows). Läuft, bis der Cue gestoppt wird."));
     hint->setColour (juce::Label::textColourId, colours::textDim);
-    p.add (std::make_unique<CustomProp> (juce::String(), std::move (hint), 24));
+    hint->setMinimumHorizontalScale (1.0f);
+    p.add (std::make_unique<CustomProp> (juce::String(), std::move (hint), 56));
 }
 
 void Inspector::buildTiming (PropPage& p, bool video)
