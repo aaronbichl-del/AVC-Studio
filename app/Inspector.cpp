@@ -669,9 +669,9 @@ void Inspector::buildLight (PropPage& p)
         [this] { return read<juce::String> ([] (const Cue& c) { return juce::String::fromUTF8 (c.light.command.c_str()); }); },
         [this] (const juce::String& t)
         {
-            std::vector<Fixture> fx;
-            { app::ShowController::Guard g (controller.modelLock()); fx = controller.workspace().settings.light.fixtures; }
-            const auto r = parseLightCommand (t.toStdString(), fx);
+            LightSettings ls;
+            { app::ShowController::Guard g (controller.modelLock()); ls = controller.workspace().settings.light; }
+            const auto r = parseLightCommand (t.toStdString(), ls.fixtures, ls.groups);
             if (! r.ok()) return false;
             const auto cmd = t.toStdString();
             const auto levels = r.levels;
@@ -683,15 +683,15 @@ void Inspector::buildLight (PropPage& p)
     cl->setFont (monoFont (13.0f));
     p.add (std::make_unique<CustomProp> (tr ("Ergebnis"), std::move (check), 28, [this, cl]
     {
-        std::vector<Fixture> fx;
+        LightSettings ls;
         std::string cmd;
         size_t count = 0;
         {
             app::ShowController::Guard g (controller.modelLock());
-            fx = controller.workspace().settings.light.fixtures;
+            ls = controller.workspace().settings.light;
             if (const Cue* c = controller.workspace().find (cueId)) { cmd = c->light.command; count = c->light.levels.size(); }
         }
-        const auto r = parseLightCommand (cmd, fx);
+        const auto r = parseLightCommand (cmd, ls.fixtures, ls.groups);
         cl->setColour (juce::Label::textColourId, r.ok() ? colours::textDim : colours::broken);
         cl->setText (r.ok() ? juce::String ((int) count) + tr (" Werte  ·  Beispiel: 1-4 @ 50   |   Front rot = 100   |   alle @ 0")
                             : juce::String::fromUTF8 (r.error.c_str()), juce::dontSendNotification);

@@ -57,8 +57,9 @@ private:
     void apply ();
     app::ShowController& controller;
     juce::ToggleButton artnet, sacn;
-    juce::Label hostLabel, help, status;
-    juce::TextEditor host, fixtures;
+    juce::Label hostLabel, help, groupHelp, typeHelp, status;
+    juce::TextEditor host, fixtures, groups, types;
+    juce::ComboBox library;              // eingebaute Gerätetypen: Auswahl fügt eine Patch-Zeile ein
     juce::TextButton applyButton;
 };
 } // namespace avc::ui

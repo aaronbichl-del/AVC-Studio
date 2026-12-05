@@ -8,6 +8,8 @@
 #include "avc/MidiFilePlayback.h"
 #include "avc/Osc.h"
 #include "avc/StageMath.h"
+#include "avc/LightLibrary.h"
+#include "avc/LightCommand.h"
 #include "avc/ObjectAudio.h"
 #include "avc/Timecode.h"
 
@@ -1238,4 +1240,51 @@ TEST_CASE ("Video-Ausgänge: Eckpunkt-Gewichte, weiche Kanten, Speichern")
     std::string err;
     REQUIRE (r->fromJson (w->toJson(), err));
     CHECK (r->settings.stages.front().outputs.front() == o);
+}
+
+TEST_CASE ("Licht: Bibliothek, Auto-Patch, Gruppen")
+{
+    const auto* rgbw = findLightDefinition ("dimmer rgbw", {});
+    REQUIRE (rgbw != nullptr);
+    CHECK (rgbw->channels.size() == 5);
+    std::vector<LightDefinition> own { { "Dimmer", { "intensity", "fine" } } };
+    CHECK (findLightDefinition ("Dimmer", own)->channels.size() == 2); // eigener Typ hat Vorrang
+    CHECK (findLightDefinition ("gibt es nicht", own) == nullptr);
+
+    std::string err;
+    auto fx = autoPatch ("11", 0, 500, rgbw->channels, rgbw->name, 4, err);
+    REQUIRE (err.empty());
+    REQUIRE (fx.size() == 4);
+    CHECK (fx[0].name == "11");
+    CHECK (fx[3].name == "14");
+    CHECK (fx[0].address == 500);
+    CHECK (fx[1].universe == 0);
+    CHECK (fx[1].address == 505);
+    CHECK (fx[2].universe == 1);  // 510–514 passt nicht mehr
+    CHECK (fx[2].address == 1);
+    CHECK (fx[3].address == 6);
+    auto named = autoPatch ("Wash", 2, 1, { "intensity" }, "Dimmer", 2, err);
+    CHECK (named[1].name == "Wash 2");
+    CHECK (autoPatch ("X", 0, 1, {}, "", 1, err).empty());
+
+    std::vector<Fixture> all = fx;
+    all.push_back (named[0]);
+    std::vector<LightGroup> groups { { "Front", { "11", "12", "Wash 1" } } };
+    auto r = parseLightCommand ("front @ 50", all, groups);
+    REQUIRE (r.ok());
+    CHECK (r.levels.size() == 3);
+    r = parseLightCommand ("front red @ 100", all, groups); // Wash 1 hat kein Rot: ausgelassen
+    REQUIRE (r.ok());
+    CHECK (r.levels.size() == 2);
+    CHECK_FALSE (parseLightCommand ("hinten @ 50", all, groups).ok());
+
+    auto w = std::make_unique<Workspace>();
+    w->settings.light.fixtures = all;
+    w->settings.light.groups = groups;
+    w->settings.light.definitions = own;
+    auto rw = std::make_unique<Workspace> (false);
+    REQUIRE (rw->fromJson (w->toJson(), err));
+    CHECK (rw->settings.light.groups == groups);
+    CHECK (rw->settings.light.definitions == own);
+    CHECK (rw->settings.light.fixtures[0].type == "Dimmer RGBW");
 }

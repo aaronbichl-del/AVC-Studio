@@ -67,7 +67,7 @@ namespace
     }
 } // namespace
 
-LightCommandResult parseLightCommand (const std::string& text, const std::vector<Fixture>& fixtures)
+LightCommandResult parseLightCommand (const std::string& text, const std::vector<Fixture>& fixtures, const std::vector<LightGroup>& groups)
 {
     LightCommandResult res;
     std::vector<std::pair<std::string, std::string>> order; // (fixture id, param) in Reihenfolge
@@ -150,6 +150,13 @@ LightCommandResult parseLightCommand (const std::string& text, const std::vector
             if (const Fixture* f = findByName (tok))
             {
                 selected.push_back (f);
+                continue;
+            }
+            if (auto g = std::find_if (groups.begin(), groups.end(), [&] (const LightGroup& gr) { return lower (gr.name) == lt; }); g != groups.end())
+            {
+                broad = true; // Gruppen wie „alle“: Scheinwerfer ohne den Parameter auslassen
+                for (auto& m : g->members)
+                    if (const Fixture* f = findByName (m)) selected.push_back (f);
                 continue;
             }
             // letztes Wort darf ein Parameter sein

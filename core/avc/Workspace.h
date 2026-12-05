@@ -80,6 +80,23 @@ struct Fixture
     int universe = 0;           // Art-Net-Universum (0-basiert) bzw. sACN-Universum − 1
     int address = 1;            // DMX-Startadresse 1–512
     std::vector<std::string> channels { "intensity" }; // Parameter je Kanal, z. B. intensity, red, green, blue
+    std::string type;           // Gerätetyp aus der Licht-Bibliothek (nur Anzeige; die Kanäle zählen)
+};
+
+// Gerätetyp der Licht-Bibliothek: Name und Kanalbelegung
+struct LightDefinition
+{
+    std::string name;
+    std::vector<std::string> channels;
+    bool operator== (const LightDefinition&) const = default;
+};
+
+// Licht-Gruppe: Name, in der Befehlszeile wie ein Scheinwerfer verwendbar („front @ 50“)
+struct LightGroup
+{
+    std::string name;
+    std::vector<std::string> members; // Namen der Scheinwerfer
+    bool operator== (const LightGroup&) const = default;
 };
 
 struct LightSettings
@@ -88,6 +105,8 @@ struct LightSettings
     bool sacn = false;
     std::string artnetHost = "255.255.255.255"; // Broadcast oder Knoten-IP
     std::vector<Fixture> fixtures;
+    std::vector<LightGroup> groups;
+    std::vector<LightDefinition> definitions; // eigene Gerätetypen (zusätzlich zur eingebauten Bibliothek)
 };
 
 struct ControlSettings

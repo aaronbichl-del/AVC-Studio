@@ -880,7 +880,13 @@ std::string Workspace::toJson (bool pretty) const
         nps.push_back ({ { "id", n.id }, { "name", n.name }, { "host", n.host }, { "port", n.port }, { "osc", n.osc }, { "tcp", n.tcp } });
     json fixtures = json::array();
     for (auto& f : settings.light.fixtures)
+    {
         fixtures.push_back ({ { "id", f.id }, { "name", f.name }, { "universe", f.universe }, { "address", f.address }, { "channels", f.channels } });
+        if (! f.type.empty()) fixtures.back()["type"] = f.type;
+    }
+    json lgroups = json::array(), ldefs = json::array();
+    for (auto& g : settings.light.groups) lgroups.push_back ({ { "name", g.name }, { "members", g.members } });
+    for (auto& d : settings.light.definitions) ldefs.push_back ({ { "name", d.name }, { "channels", d.channels } });
     const auto& ctl = settings.control;
     json lj = json::array();
     for (auto& l : lists) lj.push_back (cueToJson (*l, store));
@@ -903,7 +909,8 @@ std::string Workspace::toJson (bool pretty) const
                         { "templates", templates },
                         { "lock", { { "passcode", settings.lock.passcodeHash }, { "protectSettings", settings.lock.protectSettings } } },
                         { "light", { { "artnet", settings.light.artnet }, { "sacn", settings.light.sacn },
-                                     { "artnetHost", settings.light.artnetHost }, { "fixtures", fixtures } } },
+                                     { "artnetHost", settings.light.artnetHost }, { "fixtures", fixtures },
+                                     { "groups", lgroups }, { "definitions", ldefs } } },
                         { "control", { { "osc", ctl.oscEnabled }, { "oscPort", ctl.oscPort }, { "midiInput", ctl.midiInput },
                                        { "midiOutput", ctl.midiOutput }, { "mscReceive", ctl.mscReceive }, { "mscDevice", ctl.mscDeviceId },
                                        { "timecode", ctl.timecodeEnabled }, { "ltcInput", ctl.ltcInput },
@@ -1020,8 +1027,13 @@ bool Workspace::fromJson (const std::string& text, std::string& error)
             f.universe = std::clamp (get (fj, "universe", 0), 0, 32767);
             f.address = std::clamp (get (fj, "address", 1), 1, 512);
             f.channels = get (fj, "channels", std::vector<std::string> { "intensity" });
+            f.type = get<std::string> (fj, "type", "");
             s.light.fixtures.push_back (f);
         }
+        for (auto& gj : lj2.value ("groups", json::array()))
+            s.light.groups.push_back ({ get<std::string> (gj, "name", ""), get (gj, "members", std::vector<std::string> {}) });
+        for (auto& dj : lj2.value ("definitions", json::array()))
+            s.light.definitions.push_back ({ get<std::string> (dj, "name", ""), get (dj, "channels", std::vector<std::string> {}) });
     }
     if (sj.contains ("masterEffects")) s.masterEffects = effectsFromJson (sj["masterEffects"]);
     if (auto tj = sj.value ("templates", json::object()); tj.is_object())

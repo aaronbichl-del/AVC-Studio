@@ -119,7 +119,7 @@ Reihenfolge: kleine Lücken zuerst, je Punkt Test + CI-Prüfung, dann Download-O
 - [x] C Fade-Kurven frei zeichnen, Rate-Fades für Video (Bild und Ton), Fades von Effektparametern (VST3; Zustand wird beim nächsten Start wiederhergestellt)
 - [x] D Effekte je Patch-Ausgang (Summenbus je Patch, Einstellungen → Audio-Patches)
 - [x] E Video-Ausgänge: mehrere Ausgänge je Stage, Eckpunkt-Entzerrung (projektiv), weiche Kanten, Masken, Testbild (live unter Xvfb geprüft)
-- [ ] F Licht-Bibliothek (Gerätedefinitionen), Licht-Gruppen, Auto-Patch
+- [x] F Licht-Bibliothek (22 eingebaute + eigene Gerätetypen), Licht-Gruppen in der Befehlszeile, Auto-Patch mit Anzahl (Universumswechsel)
 - [ ] G Mehrere Audiogeräte gleichzeitig (Zusatzgeräte mit Drift-Ausgleich)
 - [ ] H NDI senden (Stage) und empfangen (als Kamera), NDI-Laufzeit wird zur Laufzeit geladen
 - [ ] I Zusammenarbeit mehrerer Rechner (Workspace über Netzwerk teilen)

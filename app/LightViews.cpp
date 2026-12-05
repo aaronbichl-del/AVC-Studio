@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 #include "LightViews.h"
 
+#include <avc/LightLibrary.h>
+
 #include <avc/LightCommand.h>
 
 namespace avc::ui
@@ -143,18 +145,40 @@ LightPatchEditor::LightPatchEditor (app::ShowController& c) : controller (c)
     sacn.setButtonText (tr ("sACN (E1.31) senden"));
     hostLabel.setText (tr ("Art-Net-Ziel (IP oder Broadcast)"), juce::dontSendNotification);
     hostLabel.setColour (juce::Label::textColourId, colours::textDim);
-    help.setText (tr ("Eine Zeile je Scheinwerfer:  Name; Universum; Startadresse; Kanäle\n"
-                      "Beispiel:  1; 0; 1; intensity      oder      Front; 0; 10; intensity, red, green, blue"),
+    help.setText (tr ("Scheinwerfer, eine Zeile je Eintrag:  Name; Universum; Adresse; Typ oder Kanäle; Anzahl\n"
+                      "z. B.  1; 0; 1; Dimmer   ·   11; 0; 20; Dimmer RGBW; 8   ·   Spot; 1; 1; pan, tilt, intensity"),
                   juce::dontSendNotification);
-    help.setColour (juce::Label::textColourId, colours::textDim);
+    groupHelp.setText (tr ("Gruppen:  Name = Scheinwerfer (z. B.  Front = 1-4, 7)"), juce::dontSendNotification);
+    typeHelp.setText (tr ("Eigene Gerätetypen:  Name: Kanal, Kanal, …"), juce::dontSendNotification);
+    for (auto* l : { &help, &groupHelp, &typeHelp }) l->setColour (juce::Label::textColourId, colours::textDim);
     host.setFont (uiFont (15.0f));
-    fixtures.setMultiLine (true, false);
-    fixtures.setReturnKeyStartsNewLine (true);
-    fixtures.setFont (monoFont (14.0f));
+    for (auto* ed : { &fixtures, &groups, &types })
+    {
+        ed->setMultiLine (true, false);
+        ed->setReturnKeyStartsNewLine (true);
+        ed->setFont (monoFont (14.0f));
+    }
+    library.setTextWhenNothingSelected (tr ("Gerätetyp aus der Bibliothek einfügen …"));
+    int id = 1;
+    for (auto& d : builtinLightDefinitions())
+        library.addItem (juce::String::fromUTF8 (d.name.c_str()) + "  (" + juce::String ((int) d.channels.size()) + tr (" Kanäle)"), id++);
+    library.onChange = [this]
+    {
+        const int k = library.getSelectedItemIndex();
+        if (k < 0) return;
+        const auto& d = builtinLightDefinitions()[(size_t) k];
+        auto text = fixtures.getText();
+        if (text.isNotEmpty() && ! text.endsWithChar ('\n')) text << "\n";
+        text << tr ("Name") << "; 0; 1; " << juce::String::fromUTF8 (d.name.c_str()) << "; 1\n";
+        fixtures.setText (text, false);
+        fixtures.moveCaretToEnd();
+        library.setSelectedId (0, juce::dontSendNotification);
+    };
     applyButton.setButtonText (tr ("Übernehmen"));
     applyButton.onClick = [this] { apply(); };
     status.setColour (juce::Label::textColourId, colours::textDim);
-    for (juce::Component* comp : std::initializer_list<juce::Component*> { &artnet, &sacn, &hostLabel, &help, &status, &host, &fixtures, &applyButton })
+    for (juce::Component* comp : std::initializer_list<juce::Component*> { &artnet, &sacn, &hostLabel, &help, &groupHelp, &typeHelp, &status,
+                                                                            &host, &fixtures, &groups, &types, &library, &applyButton })
         addAndMakeVisible (*comp);
     load();
 }
@@ -169,24 +193,80 @@ void LightPatchEditor::load ()
     juce::String t;
     for (auto& f : l.fixtures)
     {
-        juce::StringArray ch;
-        for (auto& c : f.channels) ch.add (juce::String::fromUTF8 (c.c_str()));
-        t << juce::String::fromUTF8 (f.name.c_str()) << "; " << f.universe << "; " << f.address << "; " << ch.joinIntoString (", ") << "\n";
+        juce::String what;
+        const auto* def = f.type.empty() ? nullptr : findLightDefinition (f.type, l.definitions);
+        if (def != nullptr && def->channels == f.channels) what = juce::String::fromUTF8 (f.type.c_str());
+        else
+        {
+            juce::StringArray ch;
+            for (auto& c : f.channels) ch.add (juce::String::fromUTF8 (c.c_str()));
+            what = ch.joinIntoString (", ");
+        }
+        t << juce::String::fromUTF8 (f.name.c_str()) << "; " << f.universe << "; " << f.address << "; " << what << "\n";
     }
     fixtures.setText (t, false);
+    juce::String gt;
+    for (auto& gr : l.groups)
+    {
+        juce::StringArray m;
+        for (auto& n : gr.members) m.add (juce::String::fromUTF8 (n.c_str()));
+        gt << juce::String::fromUTF8 (gr.name.c_str()) << " = " << m.joinIntoString (", ") << "\n";
+    }
+    groups.setText (gt, false);
+    juce::String tt;
+    for (auto& d : l.definitions)
+    {
+        juce::StringArray ch;
+        for (auto& c : d.channels) ch.add (juce::String::fromUTF8 (c.c_str()));
+        tt << juce::String::fromUTF8 (d.name.c_str()) << ": " << ch.joinIntoString (", ") << "\n";
+    }
+    types.setText (tt, false);
 }
 
 void LightPatchEditor::apply ()
 {
-    std::vector<Fixture> list;
-    juce::StringArray lines;
-    lines.addLines (fixtures.getText());
-    int n = 0;
-    std::vector<Fixture> old;
+    auto fail = [this] (const juce::String& msg)
+    {
+        status.setText (msg, juce::dontSendNotification);
+        status.setColour (juce::Label::textColourId, colours::broken);
+    };
+    auto channelList = [] (const juce::String& text)
+    {
+        std::vector<std::string> out;
+        for (auto& c : juce::StringArray::fromTokens (text, ",", ""))
+            if (c.trim().isNotEmpty()) out.push_back (c.trim().toLowerCase().toStdString());
+        return out;
+    };
+
+    // eigene Gerätetypen
+    std::vector<LightDefinition> defs;
+    {
+        juce::StringArray lines;
+        lines.addLines (types.getText());
+        int n = 0;
+        for (auto& line : lines)
+        {
+            ++n;
+            if (line.trim().isEmpty()) continue;
+            const int colon = line.indexOfChar (':');
+            LightDefinition d;
+            d.name = line.substring (0, colon).trim().toStdString();
+            d.channels = colon < 0 ? std::vector<std::string> {} : channelList (line.substring (colon + 1));
+            if (colon < 0 || d.name.empty() || d.channels.empty())
+                return fail (tr ("Gerätetypen, Zeile ") + juce::String (n) + tr (": Name: Kanal, Kanal erwartet"));
+            defs.push_back (d);
+        }
+    }
+
+    // Scheinwerfer (mit Anzahl = Auto-Patch)
+    std::vector<Fixture> list, old;
     {
         app::ShowController::Guard g (controller.modelLock());
         old = controller.workspace().settings.light.fixtures;
     }
+    juce::StringArray lines;
+    lines.addLines (fixtures.getText());
+    int n = 0;
     for (auto& line : lines)
     {
         ++n;
@@ -194,23 +274,70 @@ void LightPatchEditor::apply ()
         juce::StringArray parts;
         parts.addTokens (line, ";", "");
         if (parts.size() < 3)
+            return fail (tr ("Zeile ") + juce::String (n) + tr (": Name; Universum; Adresse; Typ oder Kanäle; Anzahl erwartet"));
+        const auto what = parts.size() > 3 ? parts[3].trim() : juce::String ("Dimmer");
+        std::vector<std::string> channels;
+        std::string type;
+        if (const auto* d = findLightDefinition (what.toStdString(), defs))
         {
-            status.setText (tr ("Zeile ") + juce::String (n) + tr (": Name; Universum; Adresse; Kanäle erwartet"), juce::dontSendNotification);
-            status.setColour (juce::Label::textColourId, colours::broken);
-            return;
+            channels = d->channels;
+            type = d->name;
         }
-        Fixture f;
-        f.name = parts[0].trim().toStdString();
-        for (auto& o : old) if (o.name == f.name) f.id = o.id; // Kennung behalten, damit Cues gültig bleiben
-        f.universe = juce::jlimit (0, 32767, parts[1].trim().getIntValue());
-        f.address = juce::jlimit (1, 512, parts[2].trim().getIntValue());
-        f.channels.clear();
-        juce::StringArray ch;
-        ch.addTokens (parts.size() > 3 ? parts[3] : juce::String ("intensity"), ",", "");
-        for (auto& c : ch) if (c.trim().isNotEmpty()) f.channels.push_back (c.trim().toLowerCase().toStdString());
-        if (f.channels.empty()) f.channels.push_back ("intensity");
-        list.push_back (f);
+        else
+            channels = channelList (what);
+        if (channels.empty()) channels.push_back ("intensity");
+        const int count = parts.size() > 4 && parts[4].trim().isNotEmpty() ? parts[4].trim().getIntValue() : 1;
+        std::string err;
+        auto made = autoPatch (parts[0].trim().toStdString(), juce::jlimit (0, 32767, parts[1].trim().getIntValue()),
+                               parts[2].trim().getIntValue(), channels, type, count, err);
+        if (! err.empty()) return fail (tr ("Zeile ") + juce::String (n) + ": " + juce::String::fromUTF8 (err.c_str()));
+        for (auto& f : made)
+        {
+            for (auto& o : old) if (o.name == f.name) f.id = o.id; // Kennung behalten, damit Cues gültig bleiben
+            for (auto& x : list)
+                if (x.name == f.name) return fail (tr ("Zeile ") + juce::String (n) + tr (": Name doppelt: ") + juce::String::fromUTF8 (f.name.c_str()));
+            list.push_back (f);
+        }
     }
+
+    // Gruppen: Namen und Bereiche numerischer Namen („1-4“)
+    std::vector<LightGroup> grps;
+    {
+        juce::StringArray glines;
+        glines.addLines (groups.getText());
+        int k = 0;
+        for (auto& line : glines)
+        {
+            ++k;
+            if (line.trim().isEmpty()) continue;
+            const int eq = line.indexOfChar ('=');
+            if (eq <= 0) return fail (tr ("Gruppen, Zeile ") + juce::String (k) + tr (": Name = Scheinwerfer erwartet"));
+            LightGroup gr;
+            gr.name = line.substring (0, eq).trim().toStdString();
+            for (auto tok : juce::StringArray::fromTokens (line.substring (eq + 1), ",", ""))
+            {
+                tok = tok.trim();
+                if (tok.isEmpty()) continue;
+                const int dash = tok.indexOfChar ('-');
+                if (dash > 0 && tok.substring (0, dash).trim().containsOnly ("0123456789") && tok.substring (dash + 1).trim().containsOnly ("0123456789"))
+                {
+                    const int a = tok.substring (0, dash).getIntValue(), b = tok.substring (dash + 1).getIntValue();
+                    for (auto& f : list)
+                        if (juce::String (f.name).containsOnly ("0123456789") && juce::String (f.name).isNotEmpty())
+                        {
+                            const int v = juce::String (f.name).getIntValue();
+                            if (v >= std::min (a, b) && v <= std::max (a, b)) gr.members.push_back (f.name);
+                        }
+                    continue;
+                }
+                bool found = false;
+                for (auto& f : list) if (juce::String::fromUTF8 (f.name.c_str()).equalsIgnoreCase (tok)) { gr.members.push_back (f.name); found = true; }
+                if (! found) return fail (tr ("Gruppen, Zeile ") + juce::String (k) + tr (": unbekannter Scheinwerfer ") + tok);
+            }
+            grps.push_back (gr);
+        }
+    }
+
     const bool a = artnet.getToggleState(), s = sacn.getToggleState();
     const auto h = host.getText().trim().toStdString();
     controller.edit (tr ("Licht-Patch ändern"), [&] (Workspace& w)
@@ -219,10 +346,14 @@ void LightPatchEditor::apply ()
         w.settings.light.sacn = s;
         w.settings.light.artnetHost = h.empty() ? "255.255.255.255" : h;
         w.settings.light.fixtures = list;
+        w.settings.light.groups = grps;
+        w.settings.light.definitions = defs;
         app::ShowController::refreshLightLevels (w);
     });
     controller.applyPatchesAndStages();
-    status.setText (juce::String ((int) list.size()) + tr (" Scheinwerfer übernommen."), juce::dontSendNotification);
+    load(); // Auto-Patch ausgeschrieben anzeigen
+    status.setText (juce::String ((int) list.size()) + tr (" Scheinwerfer, ") + juce::String ((int) grps.size()) + tr (" Gruppen übernommen."),
+                    juce::dontSendNotification);
     status.setColour (juce::Label::textColourId, colours::textDim);
 }
 
@@ -236,12 +367,21 @@ void LightPatchEditor::resized ()
     row = r.removeFromTop (30);
     hostLabel.setBounds (row.removeFromLeft (240));
     host.setBounds (row.removeFromLeft (220));
+    row.removeFromLeft (12);
+    library.setBounds (row);
     r.removeFromTop (8);
-    help.setBounds (r.removeFromTop (40));
     auto bottom = r.removeFromBottom (32);
     applyButton.setBounds (bottom.removeFromLeft (140));
     status.setBounds (bottom.withTrimmedLeft (10));
     r.removeFromBottom (8);
+    auto right = r.removeFromRight (juce::jmax (260, r.getWidth() / 3));
+    r.removeFromRight (10);
+    help.setBounds (r.removeFromTop (40));
     fixtures.setBounds (r);
+    groupHelp.setBounds (right.removeFromTop (40));
+    auto half = right.removeFromTop (right.getHeight() / 2);
+    groups.setBounds (half.withTrimmedBottom (6));
+    typeHelp.setBounds (right.removeFromTop (30));
+    types.setBounds (right);
 }
 } // namespace avc::ui

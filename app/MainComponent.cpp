@@ -899,7 +899,7 @@ void MainComponent::newCue (CueType type)
         if (! fromTemplate && type == CueType::Light && ! w.settings.light.fixtures.empty())
         {
             c->light.command = w.settings.light.fixtures.front().name + " @ 100";
-            c->light.levels = parseLightCommand (c->light.command, w.settings.light.fixtures).levels;
+            c->light.levels = parseLightCommand (c->light.command, w.settings.light.fixtures, w.settings.light.groups).levels;
         }
         if (needsCueTarget (type) && sel != nullptr)
             c->target = sel->id;

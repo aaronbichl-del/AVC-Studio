@@ -32,6 +32,7 @@ add_library(avc_core STATIC
     core/avc/Osc.cpp core/avc/Osc.h
     core/avc/MidiFilePlayback.h
     core/avc/StageMath.cpp core/avc/StageMath.h
+    core/avc/LightLibrary.cpp core/avc/LightLibrary.h
     core/avc/UndoStack.h)
 target_include_directories(avc_core PUBLIC core third_party)
 

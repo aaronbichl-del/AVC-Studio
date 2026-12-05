@@ -23,7 +23,9 @@ struct LightCommandResult
 //   Parameter: optional, Standard „intensity“ (z. B. red, green, blue, pan)
 //   Wert:      0–100, „full“/„voll“ (=100), „out“/„aus“ (=0)
 // Leere Zeilen und Kommentare (# oder //) werden übersprungen. Spätere Zeilen überschreiben frühere.
-LightCommandResult parseLightCommand (const std::string& text, const std::vector<Fixture>& fixtures);
+// groups: Licht-Gruppen, deren Namen wie Scheinwerfer verwendet werden können
+LightCommandResult parseLightCommand (const std::string& text, const std::vector<Fixture>& fixtures,
+                                      const std::vector<LightGroup>& groups = {});
 
 // Umgekehrt: Werte als Befehlstext (eine Zeile je Scheinwerfer/Parameter, Bereiche zusammengefasst)
 std::string lightLevelsToCommand (const std::vector<LightLevel>& levels, const std::vector<Fixture>& fixtures);

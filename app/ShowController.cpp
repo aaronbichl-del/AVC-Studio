@@ -227,7 +227,7 @@ void ShowController::refreshLightLevels (Workspace& w)
     w.forEach ([&w] (Cue& c)
     {
         if (c.type != CueType::Light || c.light.command.empty()) return;
-        auto r = parseLightCommand (c.light.command, w.settings.light.fixtures);
+        auto r = parseLightCommand (c.light.command, w.settings.light.fixtures, w.settings.light.groups);
         if (r.ok()) c.light.levels = r.levels;
     });
 }
