@@ -197,6 +197,12 @@ struct TimecodeParams
     double levelDb = -10.0;
 };
 
+// Live-Kamera; Stage, Geometrie, Deckkraft, Ebene, Blend und Effekte kommen aus VideoParams
+struct CameraParams
+{
+    std::string device; // Gerätename (Windows: DirectShow-Anzeigename), „lavfi:…“ = Testbild
+};
+
 struct ScriptParams
 {
     std::string code = "// avc.go(); avc.start(\"5\");";
@@ -242,6 +248,7 @@ struct Cue
     MidiParams midi;
     TimecodeParams timecode;
     ScriptParams script;
+    CameraParams camera;
 
     std::vector<std::unique_ptr<Cue>> children; // Group, CueList, CueCart
     Cue* parent = nullptr;                      // nicht besitzend

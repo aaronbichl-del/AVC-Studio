@@ -65,12 +65,14 @@ add_library(avc_ffmpeg INTERFACE)
 target_include_directories(avc_ffmpeg INTERFACE "${AVC_FFMPEG_DIR}/include")
 if(WIN32)
     target_link_libraries(avc_ffmpeg INTERFACE
+        "${AVC_FFMPEG_DIR}/lib/avdevice.lib" "${AVC_FFMPEG_DIR}/lib/avfilter.lib"
         "${AVC_FFMPEG_DIR}/lib/avformat.lib" "${AVC_FFMPEG_DIR}/lib/avcodec.lib"
         "${AVC_FFMPEG_DIR}/lib/swscale.lib" "${AVC_FFMPEG_DIR}/lib/swresample.lib" "${AVC_FFMPEG_DIR}/lib/avutil.lib")
     file(GLOB AVC_FFMPEG_DLLS "${AVC_FFMPEG_DIR}/bin/*.dll")
 else()
     find_package(Threads REQUIRED)
     target_link_libraries(avc_ffmpeg INTERFACE
+        "${AVC_FFMPEG_DIR}/lib/libavdevice.a" "${AVC_FFMPEG_DIR}/lib/libavfilter.a"
         "${AVC_FFMPEG_DIR}/lib/libavformat.a" "${AVC_FFMPEG_DIR}/lib/libavcodec.a"
         "${AVC_FFMPEG_DIR}/lib/libswscale.a" "${AVC_FFMPEG_DIR}/lib/libswresample.a" "${AVC_FFMPEG_DIR}/lib/libavutil.a"
         Threads::Threads m)
@@ -83,6 +85,7 @@ set(AVC_MEDIA_SOURCES
     media/video/MediaProbe.cpp media/video/MediaProbe.h
     media/video/FfmpegAudio.cpp media/video/FfmpegAudio.h
     media/video/VideoDecoder.cpp media/video/VideoDecoder.h
+    media/video/CameraSource.cpp media/video/CameraSource.h
     media/video/VideoEngine.cpp media/video/VideoEngine.h
     media/light/DmxEngine.cpp media/light/DmxEngine.h)
 

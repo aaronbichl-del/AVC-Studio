@@ -6,6 +6,7 @@
 #include "ShowControl.h"
 
 #include <avc/LightCommand.h>
+#include <video/CameraSource.h>
 
 namespace avc::ui
 {
@@ -334,7 +335,8 @@ void Inspector::rebuild ()
     switch (builtType)
     {
         case CueType::Audio: buildAudio(); break;
-        case CueType::Video: buildVideo(); break;
+        case CueType::Video: buildVideo (false); break;
+        case CueType::Camera: buildVideo (true); break;
         case CueType::Text:
             buildText (*addPage (tr ("Text")));
             buildGeometry (*addPage (tr ("Geometrie")), true);
@@ -791,9 +793,13 @@ void Inspector::buildAudio ()
     buildTiming (*addPage (tr ("Zeit & Loops"), 2), false);
 }
 
-void Inspector::buildVideo ()
+void Inspector::buildVideo (bool camera)
 {
-    auto& io = *addPage (tr ("Datei & Ausgabe"), 1);
+    auto& io = *addPage (camera ? tr ("Kamera & Ausgabe") : tr ("Datei & Ausgabe"), 1);
+    if (camera)
+        buildCameraSource (io);
+    else
+    {
     auto file = std::make_unique<FileChooserRow> (*this, true);
     auto* fileRaw = file.get();
     io.add (std::make_unique<CustomProp> (tr ("Datei"), std::move (file), 28, [fileRaw] { fileRaw->reload(); }));
@@ -808,6 +814,7 @@ void Inspector::buildVideo ()
                    + (c.video.isStill ? tr (", Standbild") : ", " + formatTime (c.video.timing.fileDuration));
         }), juce::dontSendNotification);
     }));
+    }
     juce::StringArray stageNames, patchNames;
     {
         app::ShowController::Guard g (controller.modelLock());
@@ -830,6 +837,8 @@ void Inspector::buildVideo ()
             { app::ShowController::Guard g (controller.modelLock()); id = controller.workspace().settings.stages[(size_t) i].id; }
             write (tr ("Stage ändern"), [id] (Cue& c) { c.video.stage = id; }, nullptr);
         }));
+    if (! camera)
+    {
     io.add (std::make_unique<ChoiceProp> (tr ("Ton über Patch"), patchNames,
         [this]
         {
@@ -848,9 +857,11 @@ void Inspector::buildVideo ()
     auto matrix = std::make_unique<LevelsMatrix> (*this, true);
     auto* m = matrix.get();
     io.add (std::make_unique<CustomProp> (tr ("Tonpegel"), std::move (matrix), m->preferredHeight(), [m] { m->reload(); }));
+    }
 
     buildGeometry (*addPage (tr ("Geometrie")), false);
-    buildTiming (*addPage (tr ("Zeit & Loops")), true);
+    if (! camera)
+        buildTiming (*addPage (tr ("Zeit & Loops")), true);
     auto& fx = *addPage (tr ("Effekte"));
     auto fxNum = [this, &fx] (const char* label, double VideoEffects::*field, double lo, double hi)
     {
@@ -879,6 +890,37 @@ void Inspector::buildVideo ()
     auto reset = std::make_unique<juce::TextButton> (tr ("Effekte zurücksetzen"));
     reset->onClick = [this] { write (tr ("Effekte zurücksetzen"), [] (Cue& c) { c.video.effects = VideoEffects {}; }, nullptr); };
     fx.add (std::make_unique<CustomProp> (juce::String(), std::move (reset)));
+}
+
+void Inspector::buildCameraSource (PropPage& p)
+{
+    // Geräteliste beim Aufbau der Seite (DirectShow-Abfrage dauert nur Millisekunden)
+    const auto devices = media::CameraSource::listDevices();
+    juce::StringArray labels;
+    for (auto& d : devices) labels.add (juce::String::fromUTF8 (d.label.c_str()));
+    p.add (std::make_unique<ChoiceProp> (tr ("Kamera"), labels,
+        [this, devices]
+        {
+            const auto dev = read<std::string> ([] (const Cue& c) { return c.camera.device; });
+            for (int i = 0; i < (int) devices.size(); ++i) if (devices[(size_t) i].device == dev) return i;
+            return -1;
+        },
+        [this, devices] (int i)
+        {
+            const auto dev = devices[(size_t) i].device;
+            write (tr ("Kamera ändern"), [dev] (Cue& c) { c.camera.device = dev; }, nullptr);
+        }));
+    p.add (std::make_unique<TextProp> (tr ("Gerätename"),
+        [this] { return juce::String::fromUTF8 (read<std::string> ([] (const Cue& c) { return c.camera.device; }).c_str()); },
+        [this] (const juce::String& t)
+        {
+            const auto dev = t.trim().toStdString();
+            write (tr ("Kamera ändern"), [dev] (Cue& c) { c.camera.device = dev; }, nullptr);
+            return true;
+        }));
+    auto hint = std::make_unique<juce::Label> (juce::String(), tr ("Live-Bild eines Aufnahmegeräts (Webcam, Capture-Karte). Läuft, bis der Cue gestoppt wird."));
+    hint->setColour (juce::Label::textColourId, colours::textDim);
+    p.add (std::make_unique<CustomProp> (juce::String(), std::move (hint), 24));
 }
 
 void Inspector::buildTiming (PropPage& p, bool video)

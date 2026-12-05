@@ -292,30 +292,8 @@ bool VideoDecoder::decodeSegment (PlaybackProgram& prog, double& cur, std::uint6
         auto out = std::make_shared<VideoFrame>();
         out->width = f->width;
         out->height = f->height;
-        out->rgba.resize ((size_t) f->width * (size_t) f->height * 4);
-        // veraltete „J“-Formate (Vollbereich) auf die normalen Formate mit Bereichsangabe abbilden
-        AVPixelFormat src = (AVPixelFormat) f->format;
-        bool fullRange = f->color_range == AVCOL_RANGE_JPEG;
-        switch (src)
-        {
-            case AV_PIX_FMT_YUVJ420P: src = AV_PIX_FMT_YUV420P; fullRange = true; break;
-            case AV_PIX_FMT_YUVJ422P: src = AV_PIX_FMT_YUV422P; fullRange = true; break;
-            case AV_PIX_FMT_YUVJ444P: src = AV_PIX_FMT_YUV444P; fullRange = true; break;
-            case AV_PIX_FMT_YUVJ440P: src = AV_PIX_FMT_YUV440P; fullRange = true; break;
-            default: break;
-        }
-        impl->sws = sws_getCachedContext (impl->sws, f->width, f->height, src,
-                                          f->width, f->height, AV_PIX_FMT_RGBA, SWS_POINT, nullptr, nullptr, nullptr);
-        if (impl->sws == nullptr)
+        if (! ff::toRgba (f, impl->sws, out->rgba))
             return false;
-        {
-            const int cs = f->colorspace == AVCOL_SPC_BT709 ? SWS_CS_ITU709 : SWS_CS_DEFAULT;
-            sws_setColorspaceDetails (impl->sws, sws_getCoefficients (cs), fullRange ? 1 : 0,
-                                      sws_getCoefficients (SWS_CS_DEFAULT), 1, 0, 1 << 16, 1 << 16);
-        }
-        uint8_t* dst[4] = { out->rgba.data(), nullptr, nullptr, nullptr };
-        int dstStride[4] = { f->width * 4, 0, 0, 0 };
-        sws_scale (impl->sws, f->data, f->linesize, 0, f->height, dst, dstStride);
         out->pts = pts;
         out->stamp = still ? 0.0 : cur + std::max (0.0, pts - from);
         out->serial = serials.fetch_add (1);

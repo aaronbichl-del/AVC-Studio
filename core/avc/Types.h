@@ -20,7 +20,7 @@ enum class CueType
     Audio, Video, Text, Fade,
     Group, CueList, CueCart,
     Start, Stop, Pause, Load, Reset, GoTo, Target, Arm, Disarm, Devamp, Wait, Memo,
-    Mic, Light, Network, Midi, Timecode, Script
+    Mic, Light, Network, Midi, Timecode, Script, Camera
 };
 
 enum class MidiKind { NoteOn, NoteOff, ControlChange, ProgramChange, PitchBend, Msc, SysEx };
@@ -72,7 +72,7 @@ bool parseEnum (const std::string&, TimecodeOutput&);
 // Deutscher Anzeigename eines Cue-Typs (UTF-8)
 const char* displayName (CueType);
 
-bool isMediaCue (CueType);      // Audio, Video, Text, Mic, Light, Timecode (Host spielt sie ab)
+bool isMediaCue (CueType);      // Audio, Video, Text, Mic, Light, Timecode, Camera (Host spielt sie ab)
 bool isInstantHostCue (CueType); // Network, Midi, Script (Host führt sie sofort aus)
 bool needsCueTarget (CueType);  // Fade, Start, Stop, …
 bool isContainer (CueType);     // Group, CueList, CueCart

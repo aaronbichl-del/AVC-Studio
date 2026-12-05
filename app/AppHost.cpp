@@ -117,6 +117,7 @@ std::string AppHost::brokenReason (const Cue& c)
         }
         case CueType::Video:
         case CueType::Text:
+        case CueType::Camera:
             return video.brokenReason (c);
         case CueType::Light:
             return dmx != nullptr ? dmx->brokenReason (c) : "Licht nicht verfügbar";
@@ -228,7 +229,7 @@ void AppHost::start (InstanceId id, const Cue& c, double atTime, double offset)
         if (dmx != nullptr) dmx->start (id, c, atTime);
         return;
     }
-    if (c.type == CueType::Video || c.type == CueType::Text)
+    if (c.type == CueType::Video || c.type == CueType::Text || c.type == CueType::Camera)
     {
         video.start (id, c, atTime, offset);
         if (videoHasAudio (c))
@@ -343,7 +344,7 @@ void AppHost::cueEdited (InstanceId id, const Cue& c)
         s.crosspoints = c.mic.crosspoints;
         audio.updateLevels (id, s);
     }
-    if (c.type == CueType::Video || c.type == CueType::Text)
+    if (c.type == CueType::Video || c.type == CueType::Text || c.type == CueType::Camera)
         video.cueEdited (id, c);
 }
 

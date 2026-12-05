@@ -17,6 +17,7 @@ struct VideoEngine::Instance
     bool isText = false;
     std::string stage;
     DecoderPtr decoder;
+    std::shared_ptr<CameraSource> camera;
     avc::MediaTiming timing;
     double rate = 1.0;
     bool holdAtEnd = false;
@@ -102,7 +103,7 @@ VideoEngine::~VideoEngine()
     {
         std::lock_guard<std::mutex> g (lock);
         for (auto& [id, in] : instances)
-            if (in->decoder) retire (std::move (in->decoder));
+            retireInstance (*in);
         for (auto& [id, p] : prepared)
             if (p.decoder) retire (std::move (p.decoder));
         instances.clear();
@@ -116,7 +117,13 @@ VideoEngine::~VideoEngine()
     if (reaper.joinable()) reaper.join();
 }
 
-void VideoEngine::retire (DecoderPtr d)
+void VideoEngine::retireInstance (Instance& in)
+{
+    retire (std::move (in.decoder));
+    retire (std::move (in.camera));
+}
+
+void VideoEngine::retire (std::shared_ptr<void> d)
 {
     if (! d) return;
     {
@@ -182,6 +189,12 @@ std::string VideoEngine::brokenReason (const avc::Cue& cue)
         std::lock_guard<std::mutex> g (lock);
         return resolveStage (cue.text.stage).empty() ? "Keine Stage gewählt" : "";
     }
+    if (cue.type == avc::CueType::Camera)
+    {
+        if (cue.camera.device.empty()) return "Keine Kamera gewählt";
+        std::lock_guard<std::mutex> g (lock);
+        return resolveStage (cue.video.stage).empty() ? "Keine Stage gewählt" : "";
+    }
     if (cue.type != avc::CueType::Video)
         return {};
     if (cue.video.file.empty())
@@ -239,7 +252,7 @@ void VideoEngine::prepare (const avc::Cue& cue, double offset)
 
 void VideoEngine::start (avc::InstanceId id, const avc::Cue& cue, double atTime, double offset)
 {
-    if (cue.type != avc::CueType::Video && cue.type != avc::CueType::Text)
+    if (cue.type != avc::CueType::Video && cue.type != avc::CueType::Text && cue.type != avc::CueType::Camera)
         return;
     auto in = std::make_unique<Instance>();
     in->id = id;
@@ -285,6 +298,17 @@ void VideoEngine::start (avc::InstanceId id, const avc::Cue& cue, double atTime,
         in->mediaH = dec->height();
         in->setBase (v.geometry, v.opacity, true);
     }
+    else if (cue.type == avc::CueType::Camera)
+    {
+        const auto& v = cue.video;
+        in->camera = CameraSource::acquire (cue.camera.device);
+        in->layer = v.layer;
+        in->blend = v.blend;
+        in->effects = v.effects;
+        in->smooth = v.smooth;
+        in->stage = v.stage;
+        in->setBase (v.geometry, v.opacity, true);
+    }
     else
     {
         const auto& t = cue.text;
@@ -303,8 +327,8 @@ void VideoEngine::start (avc::InstanceId id, const avc::Cue& cue, double atTime,
     in->textVersion = ++textVersions;
     collectGarbage (atTime);
     auto old = instances.find (id);
-    if (old != instances.end() && old->second->decoder)
-        retire (std::move (old->second->decoder));
+    if (old != instances.end())
+        retireInstance (*old->second);
     instances[id] = std::move (in);
 }
 
@@ -321,7 +345,7 @@ void VideoEngine::stopAllNow ()
 {
     std::lock_guard<std::mutex> g (lock);
     for (auto& [id, in] : instances)
-        retire (std::move (in->decoder));
+        retireInstance (*in);
     instances.clear();
 }
 
@@ -391,13 +415,18 @@ void VideoEngine::cueEdited (avc::InstanceId id, const avc::Cue& cue)
         in.setBase (cue.text.geometry, cue.text.opacity, false, now);
         in.fixedDuration = cue.text.duration;
     }
-    else if (! in.isText && cue.type == avc::CueType::Video)
+    else if (! in.isText && (cue.type == avc::CueType::Video || cue.type == avc::CueType::Camera))
     {
         in.layer = cue.video.layer;
         in.blend = cue.video.blend;
         in.effects = cue.video.effects;
         in.smooth = cue.video.smooth;
         in.holdAtEnd = cue.video.holdAtEnd;
+        if (in.camera && in.camera->deviceName() != cue.camera.device)
+        {
+            retire (std::move (in.camera));
+            in.camera = CameraSource::acquire (cue.camera.device);
+        }
         in.setBase (cue.video.geometry, cue.video.opacity, false, now);
         if (in.still) in.fixedDuration = cue.video.imageDuration;
     }
@@ -437,7 +466,7 @@ void VideoEngine::collectGarbage (double now)
         if (auto e = naturalEnd (in); e && (! gone || *e < *gone)) gone = e;
         if (gone && now > *gone + 2.0)
         {
-            retire (std::move (in.decoder));
+            retireInstance (in);
             it = instances.erase (it);
         }
         else
@@ -483,6 +512,13 @@ std::vector<VideoEngine::Layer> VideoEngine::layersFor (const std::string& stage
         {
             l.text = in.text;
             l.textVersion = in.textVersion;
+        }
+        else if (in.camera)
+        {
+            l.frame = in.camera->latest();
+            if (! l.frame) continue; // Kamera liefert noch nichts
+            l.mediaWidth = l.frame->width;
+            l.mediaHeight = l.frame->height;
         }
         else
         {

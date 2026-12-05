@@ -12,7 +12,7 @@ enum class Icon
 {
     Audio, Video, Text, Fade, Group, Memo, Wait, Start, Stop, Pause, Load, Reset, GoTo, Target, Arm, Disarm, Devamp,
     List, Cart, Settings, Warning, Monitor, Plus, Clock, Lock,
-    Mic, Light, Network, Midi, Timecode, Script
+    Mic, Light, Network, Midi, Timecode, Script, Camera
 };
 
 // Zeichnet das Symbol in das Rechteck (Strichstärke passt sich der Größe an)
@@ -148,6 +148,13 @@ inline void draw (juce::Graphics& g, Icon icon, juce::Rectangle<float> r, juce::
             fill.addRoundedRectangle (x + 0.22f * s, y + 0.44f * s, 0.56f * s, 0.42f * s, 0.06f * s);
             p.addCentredArc (x + 0.5f * s, y + 0.44f * s, 0.18f * s, 0.2f * s, 0.0f, -1.5708f, 1.5708f, true);
             break;
+        case Icon::Camera: // Webcam auf Stativ
+            p.addEllipse (x + 0.24f * s, y + 0.12f * s, 0.52f * s, 0.52f * s);
+            fill.addEllipse (x + 0.40f * s, y + 0.28f * s, 0.20f * s, 0.20f * s);
+            line (0.5f, 0.64f, 0.5f, 0.78f);
+            line (0.28f, 0.88f, 0.5f, 0.78f);
+            line (0.72f, 0.88f, 0.5f, 0.78f);
+            break;
         case Icon::Mic: // Mikrofon
             p.addRoundedRectangle (x + 0.36f * s, y + 0.1f * s, 0.28f * s, 0.46f * s, 0.14f * s);
             p.addCentredArc (x + 0.5f * s, y + 0.44f * s, 0.24f * s, 0.24f * s, 0.0f, 1.5708f, 4.7124f, true);
@@ -202,6 +209,7 @@ inline Icon iconFor (CueType t)
         case CueType::CueList: return Icon::List;
         case CueType::Mic: return Icon::Mic;       case CueType::Light: return Icon::Light;   case CueType::Network: return Icon::Network;
         case CueType::Midi: return Icon::Midi;     case CueType::Timecode: return Icon::Timecode; case CueType::Script: return Icon::Script;
+        case CueType::Camera: return Icon::Camera;
     }
     return Icon::Memo;
 }
@@ -212,7 +220,7 @@ inline juce::Colour colourFor (CueType t)
     switch (t)
     {
         case CueType::Audio: return juce::Colour (0xffffa94d);
-        case CueType::Video: return juce::Colour (0xffffc078);
+        case CueType::Video: case CueType::Camera: return juce::Colour (0xffffc078);
         case CueType::Text:  return juce::Colour (0xffe0c9a6);
         case CueType::Fade:  return juce::Colour (0xfff59f6b);
         case CueType::Group: return juce::Colour (0xffb5b5b8);

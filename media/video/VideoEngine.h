@@ -4,6 +4,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 #pragma once
 
+#include "CameraSource.h"
 #include "MediaProbe.h"
 #include "VideoDecoder.h"
 
@@ -76,7 +77,8 @@ private:
     using DecoderPtr = std::shared_ptr<VideoDecoder>;
 
     DecoderPtr openDecoder (const avc::Cue& cue, double offset, std::string& error);
-    void retire (DecoderPtr d);
+    void retire (std::shared_ptr<void> d);
+    void retireInstance (Instance& in);
     void collectGarbage (double now);
     static double elapsedAt (const Instance& in, double t);
     static std::optional<double> naturalEnd (const Instance& in);
@@ -97,7 +99,7 @@ private:
     std::thread reaper;
     std::mutex reaperLock;
     std::condition_variable reaperWake;
-    std::vector<DecoderPtr> graveyard;
+    std::vector<std::shared_ptr<void>> graveyard; // Dekoder und Kameras
     bool reaperQuit = false;
 };
 } // namespace avc::media

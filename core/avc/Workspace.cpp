@@ -184,8 +184,10 @@ namespace
                 break;
             }
             case CueType::Video:
+            case CueType::Camera:
             {
                 const auto& v = c.video;
+                if (c.type == CueType::Camera) j["camera"] = { { "device", c.camera.device } };
                 json outs = json::array();
                 for (double d : v.outputDb) outs.push_back (num (d));
                 j["video"] = { { "file", storePath (v.file) }, { "stage", v.stage }, { "patch", v.patch },
@@ -469,6 +471,8 @@ namespace
             c->timecode.channel = std::clamp ((int) getNum (*it, "channel", 0.0), 0, 63);
             c->timecode.levelDb = getNum (*it, "levelDb", -10.0);
         }
+        if (auto it = j.find ("camera"); it != j.end() && it->is_object())
+            c->camera.device = get<std::string> (*it, "device", "");
         if (j.contains ("script") && j["script"].is_string())
             c->script.code = j["script"].get<std::string>();
         c->control.loadTime = getNum (j, "loadTime", 0.0);

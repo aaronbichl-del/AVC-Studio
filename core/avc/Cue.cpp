@@ -46,6 +46,7 @@ double Cue::actionDuration () const
             if (video.isStill) return video.imageDuration;
             return video.timing.actionDuration();
         case CueType::Text: return text.duration;
+        case CueType::Camera: return kInfinite; // läuft bis Stop
         case CueType::Fade: return fade.duration;
         case CueType::Mic: return mic.duration;
         case CueType::Light: return light.fadeTime;
@@ -100,6 +101,7 @@ std::string Cue::displayName () const
         case CueType::Audio: if (! audio.file.empty()) return baseName (audio.file); break;
         case CueType::Video: if (! video.file.empty()) return baseName (video.file); break;
         case CueType::Text:  return text.text.substr (0, text.text.find ('\n'));
+        case CueType::Camera: if (! camera.device.empty()) return camera.device.rfind ("lavfi:", 0) == 0 ? std::string ("Testbild") : camera.device; break;
         default: break;
     }
     return avc::displayName (type);
@@ -167,7 +169,7 @@ std::unique_ptr<Cue> Cue::clone (bool newIds) const
     c->continueMode = continueMode; c->secondTrigger = secondTrigger; c->hotkey = hotkey; c->target = target;
     c->cartRow = cartRow; c->cartColumn = cartColumn;
     c->audio = audio; c->video = video; c->text = text; c->fade = fade; c->group = group; c->control = control; c->cart = cart;
-    c->mic = mic; c->light = light; c->network = network; c->midi = midi; c->timecode = timecode; c->script = script;
+    c->mic = mic; c->light = light; c->network = network; c->midi = midi; c->timecode = timecode; c->script = script; c->camera = camera;
     c->midiTrigger = midiTrigger; c->timecodeTrigger = timecodeTrigger; c->fadeInTime = fadeInTime; c->fadeOutTime = fadeOutTime;
     for (auto& ch : children)
         c->addChild (ch->clone (newIds));

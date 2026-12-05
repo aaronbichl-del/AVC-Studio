@@ -17,6 +17,7 @@ extern "C"
 }
 
 #include <chrono>
+#include <thread>
 #include <cmath>
 #include <cstring>
 #include <filesystem>
@@ -443,4 +444,46 @@ TEST_CASE ("Video-Engine: kaputte Cues werden erkannt")
     CHECK (ve.brokenReason (t).empty()); // leere Stage → erste Stage
     ve.setStages ({});
     CHECK (ve.brokenReason (t) == "Keine Stage gewählt");
+}
+
+TEST_CASE ("Kamera: Live-Quelle liefert Bilder, wird geteilt und als Ebene gezeigt")
+{
+    const std::string dev = "lavfi:testsrc=size=160x120:rate=25";
+    auto src = avc::media::CameraSource::acquire (dev);
+    const bool got = src->waitForFrames (3, 5000);
+    CAPTURE (src->error());
+    REQUIRE (got);
+    CHECK (src->error().empty());
+    CHECK (avc::media::CameraSource::acquire (dev) == src); // dasselbe Gerät nur einmal geöffnet
+    auto f = src->latest();
+    REQUIRE (f != nullptr);
+    CHECK (f->width == 160);
+    CHECK (f->height == 120);
+
+    avc::media::VideoEngine ve;
+    avc::VideoStage stage;
+    stage.id = "s1";
+    ve.setStages ({ stage });
+    avc::Cue cam;
+    cam.type = avc::CueType::Camera;
+    cam.camera.device = dev;
+    cam.video.stage = "s1";
+    CHECK (ve.brokenReason (cam).empty());
+    ve.start (1, cam, 0.0, 0.0);
+    auto layers = ve.layersFor ("s1", 1.0);
+    REQUIRE (layers.size() == 1);
+    CHECK (layers[0].mediaWidth == 160);
+    CHECK (! ve.finishedAt (1).has_value()); // läuft bis Stop
+    ve.stop (1, 2.0);
+    CHECK (ve.layersFor ("s1", 2.5).empty());
+
+    auto none = cam.clone (false);
+    none->camera.device.clear();
+    CHECK (ve.brokenReason (*none) == "Keine Kamera gewählt");
+
+    // Nicht vorhandenes Gerät: Fehler wird gemeldet, kein Absturz
+    auto bad = avc::media::CameraSource::acquire ("lavfi:gibtesnicht");
+    for (int i = 0; i < 200 && bad->error().empty(); ++i) std::this_thread::sleep_for (std::chrono::milliseconds (10));
+    CHECK (! bad->error().empty());
+    CHECK (bad->latest() == nullptr);
 }
