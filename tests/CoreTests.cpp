@@ -1337,3 +1337,15 @@ TEST_CASE ("Loop-Crossfade: Überblendzone, Rücksprung hinter das Ziel, Dauer")
     REQUIRE (r->fromJson (w->toJson(), err));
     CHECK (r->lists.front()->children.back()->audio.timing.loopCrossfade == doctest::Approx (0.25));
 }
+
+TEST_CASE ("Netzwerk-Ziel ein/aus wird gespeichert")
+{
+    auto w = std::make_unique<Workspace>();
+    NetworkPatch np;
+    np.enabled = false;
+    w->settings.networkPatches = { np };
+    auto r = std::make_unique<Workspace> (false);
+    std::string err;
+    REQUIRE (r->fromJson (w->toJson(), err));
+    CHECK_FALSE (r->settings.networkPatches.front().enabled);
+}

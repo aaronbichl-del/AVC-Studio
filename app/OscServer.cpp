@@ -158,6 +158,23 @@ void OscServer::handle (const OscMessage& m, const juce::String& ip, int port)
             data = nlohmann::json (controller.engine().playhead (list)).dump();
         }
     }
+    else if (cmd == "networkPatch" && parts.size() >= 2)
+    {
+        // /networkPatch/<Name>/enabled [0|1] – Netzwerk-Ziel schalten oder abfragen (AVC-Erweiterung)
+        const auto key = parts[1].toStdString();
+        if (parts.size() >= 3 && parts[2] == "enabled" && ! m.args.empty())
+        {
+            if (! controller.setNetworkPatchEnabled (key, m.args[0].asNumber() != 0.0)) status = "error";
+        }
+        else
+        {
+            isQuery = true;
+            ShowController::Guard g (controller.modelLock());
+            status = "error";
+            for (auto& n : controller.workspace().settings.networkPatches)
+                if (n.id == key || u8 (n.name).equalsIgnoreCase (parts[1])) { data = n.enabled ? "1" : "0"; status = "ok"; }
+        }
+    }
     else if (cmd == "select" && parts.size() >= 2) isQuery = false; // Auswahl ist Sache der Oberfläche
     else if ((cmd == "cue" || cmd == "cue_id") && parts.size() >= 2) isQuery = handleCue (parts, m, data, status);
     else known = false;

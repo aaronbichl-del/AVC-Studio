@@ -57,6 +57,8 @@ public:
     // Zusatzgeräte (Audio-Patch auf ein weiteres Gerät)
     ExtraAudioDevices& extraAudio () { return *extraDevices; }
     void updateExtraDevices (bool rebuild);
+    // Netzwerk-Ziel (Name oder Kennung) ein-/ausschalten; nur Message-Thread. false, wenn es das Ziel nicht gibt
+    bool setNetworkPatchEnabled (const std::string& nameOrId, bool enabled);
     juce::AudioDeviceManager& devices () { return deviceManager; }
     double now () const { return engineClock.now(); }
 

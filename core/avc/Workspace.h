@@ -71,6 +71,7 @@ struct NetworkPatch
     int port = 53000;
     bool osc = true;            // false = reiner Text
     bool tcp = false;           // TCP statt UDP (OSC dann mit SLIP-Rahmung wie QLab)
+    bool enabled = true;        // ausgeschaltet: Nachrichten an dieses Ziel werden verworfen
 };
 
 // Scheinwerfer im Licht-Patch

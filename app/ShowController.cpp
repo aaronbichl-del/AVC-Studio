@@ -229,6 +229,30 @@ void ShowController::applyPatchesAndStages ()
     updateExtraDevices (false); // Geräte öffnen kann dauern: außerhalb der Sperre
 }
 
+bool ShowController::setNetworkPatchEnabled (const std::string& key, bool enabled)
+{
+    bool found = false, changed = false;
+    {
+        Guard g (lock);
+        for (auto& n : ws.settings.networkPatches)
+            if (n.id == key || juce::String::fromUTF8 (n.name.c_str()).equalsIgnoreCase (juce::String::fromUTF8 (key.c_str())))
+            {
+                found = true;
+                changed = changed || n.enabled != enabled;
+            }
+    }
+    if (! changed) return found;
+    edit (enabled ? tr ("Netzwerk-Ziel einschalten") : tr ("Netzwerk-Ziel ausschalten"), [key, enabled] (Workspace& w)
+    {
+        for (auto& n : w.settings.networkPatches)
+            if (n.id == key || juce::String::fromUTF8 (n.name.c_str()).equalsIgnoreCase (juce::String::fromUTF8 (key.c_str())))
+                n.enabled = enabled;
+    });
+    applyPatchesAndStages();
+    log ((enabled ? tr ("Netzwerk-Ziel eingeschaltet: ") : tr ("Netzwerk-Ziel ausgeschaltet: ")) + juce::String::fromUTF8 (key.c_str()));
+    return true;
+}
+
 void ShowController::updateExtraDevices (bool rebuild)
 {
     std::vector<AudioPatch> patches;

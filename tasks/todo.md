@@ -130,7 +130,7 @@ Reihenfolge: kleine Lücken zuerst, je Punkt Test + CI-Prüfung, dann Download-O
   - [ ] Browser als Video-Eingang (Webseite mit Alpha und Ton als Cue/Ebene)
   - [ ] NDI als Eingang (zusammen mit H)
   - [x] Loop-Crossfade für Audio (Überblendzeit am Loop-Punkt; Zeit & Loops → Loop-Überblendung)
-  - [ ] Netzwerk-Patches einzeln ein-/ausschalten (Häkchen, per OSC/MIDI/Script steuerbar)
+  - [x] Netzwerk-Patches einzeln ein-/ausschalten (Häkchen; OSC /networkPatch/<Name>/enabled; Script avc.setNetworkPatch; MIDI über Script-Cue) – live geprüft
   - [ ] Playhead in Playlist-Gruppen halten (Option statt „KEEP“ im Namen)
   - [ ] Während der Wiedergabe zu Slice-Markern springen
   - [ ] Einfache Bedienoberfläche (Play/Stop/Pause/Panic für Laien) und Backup-Abgleich mit zweitem Rechner

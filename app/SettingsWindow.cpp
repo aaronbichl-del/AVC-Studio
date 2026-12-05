@@ -822,11 +822,16 @@ namespace
     };
 
     // ----------------------------------------------------------- Netzwerk-Patches
-    class NetworkPage : public juce::Component
+    class NetworkPage : public juce::Component, private juce::ChangeListener
     {
     public:
+        ~NetworkPage() override { controller.removeChangeListener (this); }
         explicit NetworkPage (app::ShowController& c) : controller (c)
         {
+            activeLabel.setText (tr ("Aktiv (sofort, auch per OSC /networkPatch/<Name>/enabled 0|1):"), juce::dontSendNotification);
+            activeLabel.setColour (juce::Label::textColourId, colours::textDim);
+            addAndMakeVisible (activeLabel);
+            controller.addChangeListener (this);
             help.setText (tr ("Eine Zeile je Ziel:  Name; Host; Port; osc|text; udp|tcp      Beispiel:  Lichtpult; 192.168.1.20; 8000; osc; tcp"),
                           juce::dontSendNotification);
             help.setColour (juce::Label::textColourId, colours::textDim);
@@ -842,7 +847,37 @@ namespace
             for (auto& n : controller.workspace().settings.networkPatches)
                 t << juce::String::fromUTF8 (n.name.c_str()) << "; " << juce::String::fromUTF8 (n.host.c_str()) << "; " << n.port << "; " << (n.osc ? "osc" : "text") << "; " << (n.tcp ? "tcp" : "udp") << "\n";
             editor.setText (t, false);
+            refreshToggles();
         }
+        // Häkchen je Netzwerk-Ziel: schaltet sofort (rückgängig machbar), ohne „Übernehmen“
+        void refreshToggles ()
+        {
+            std::vector<std::pair<std::string, bool>> now;
+            {
+                app::ShowController::Guard g (controller.modelLock());
+                for (auto& n : controller.workspace().settings.networkPatches) now.push_back ({ n.name, n.enabled });
+            }
+            if (now == shown) return;
+            bool sameNames = now.size() == shown.size() && (int) now.size() == toggles.size();
+            for (size_t k = 0; sameNames && k < now.size(); ++k) sameNames = now[k].first == shown[k].first;
+            shown = now;
+            if (sameNames) // nur Zustände nachführen (Knopf nicht löschen, während er gerade klickt)
+            {
+                for (size_t k = 0; k < now.size(); ++k) toggles[(int) k]->setToggleState (now[k].second, juce::dontSendNotification);
+                return;
+            }
+            toggles.clear();
+            for (auto& [name, on] : now)
+            {
+                auto* b = toggles.add (new juce::ToggleButton (juce::String::fromUTF8 (name.c_str())));
+                b->setToggleState (on, juce::dontSendNotification);
+                const std::string n = name;
+                b->onClick = [this, n, b] { controller.setNetworkPatchEnabled (n, b->getToggleState()); };
+                addAndMakeVisible (b);
+            }
+            resized();
+        }
+        void changeListenerCallback (juce::ChangeBroadcaster*) override { refreshToggles(); }
         void store ()
         {
             std::vector<NetworkPatch> old, list;
@@ -870,6 +905,7 @@ namespace
                 // 4. Feld: osc oder text („udp“ = Text, frühere Schreibweise); 5. Feld: udp oder tcp
                 np.osc = p.size() < 4 || p[3].trim().equalsIgnoreCase ("osc") || p[3].trim().isEmpty();
                 np.tcp = p.size() >= 5 && p[4].trim().equalsIgnoreCase ("tcp");
+                for (auto& o : old) if (o.name == np.name) np.enabled = o.enabled; // Ein/Aus bleibt erhalten
                 list.push_back (np);
             }
             controller.edit (tr ("Netzwerk-Patches ändern"), [&] (Workspace& w) { w.settings.networkPatches = list; });
@@ -881,6 +917,15 @@ namespace
         {
             auto r = getLocalBounds().reduced (12);
             help.setBounds (r.removeFromTop (28));
+            activeLabel.setBounds (r.removeFromTop (24));
+            auto row = r.removeFromTop (28);
+            for (auto* b : toggles)
+            {
+                const int w = 40 + b->getButtonText().length() * 8;
+                if (row.getWidth() < w) row = r.removeFromTop (28);
+                b->setBounds (row.removeFromLeft (w));
+            }
+            r.removeFromTop (6);
             auto bottom = r.removeFromBottom (32);
             apply.setBounds (bottom.removeFromLeft (140));
             status.setBounds (bottom.withTrimmedLeft (10));
@@ -891,9 +936,11 @@ namespace
 
     private:
         app::ShowController& controller;
-        juce::Label help, status;
+        juce::Label help, status, activeLabel;
         juce::TextEditor editor;
         juce::TextButton apply;
+        juce::OwnedArray<juce::ToggleButton> toggles;
+        std::vector<std::pair<std::string, bool>> shown;
     };
 } // namespace
 

@@ -502,7 +502,7 @@ void ShowControl::sendNetwork (const std::string& patchId, const std::string& te
     juce::String host;
     {
         std::lock_guard<std::mutex> g (lock);
-        for (auto& n : networkPatches) if (n.id == patchId) host = u8 (n.host);
+        for (auto& n : networkPatches) if (n.id == patchId && n.enabled) host = u8 (n.host); // ausgeschaltet: verwerfen
     }
     if (host.isEmpty() || networkSuspended (host)) return;
     net->send (patchId, text);
@@ -913,6 +913,15 @@ void ShowControl::runScript (const std::string& code, const std::string& cueName
                 if (u8 (n.name) == a.arguments[0].toString()) id = n.id;
         }
         if (! id.empty()) sendNetwork (id, a.arguments[1].toString().toStdString());
+        return juce::var();
+    });
+    api->setMethod ("setNetworkPatch", [this] (const juce::var::NativeFunctionArgs& a)
+    {
+        // avc.setNetworkPatch("Lichtpult", false) – Netzwerk-Ziel aus- oder einschalten
+        if (a.numArguments < 2) return juce::var();
+        const auto name = a.arguments[0].toString().toStdString();
+        const bool on = (bool) a.arguments[1];
+        juce::MessageManager::callAsync ([this, name, on] { controller.setNetworkPatchEnabled (name, on); });
         return juce::var();
     });
     js.registerNativeObject ("avc", api);
