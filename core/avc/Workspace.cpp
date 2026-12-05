@@ -96,13 +96,14 @@ namespace
             case ParamId::Kind::Rate: return "rate";
             case ParamId::Kind::ObjectX: return "objectX";
             case ParamId::Kind::ObjectY: return "objectY";
+            case ParamId::Kind::EffectParam: return "effect";
         }
         return "main";
     }
 
     bool paramKindFrom (const std::string& s, ParamId::Kind& k)
     {
-        for (int i = 0; i <= (int) ParamId::Kind::ObjectY; ++i)
+        for (int i = 0; i <= (int) ParamId::Kind::EffectParam; ++i)
             if (s == paramKindName ((ParamId::Kind) i)) { k = (ParamId::Kind) i; return true; }
         return false;
     }
@@ -275,6 +276,7 @@ namespace
                 j["fade"] = { { "duration", c.fade.duration }, { "curve", enumName (c.fade.curve) },
                               { "relative", c.fade.relative }, { "stopTarget", c.fade.stopTargetWhenDone }, { "targets", targets } };
                 if (c.fade.curve == FadeCurve::Parametric) j["fade"]["shape"] = c.fade.curveShape;
+                if (c.fade.curve == FadeCurve::Custom) j["fade"]["custom"] = c.fade.customCurve;
                 if (c.fade.usePath || ! c.fade.path.empty())
                     j["fade"]["path"] = { { "on", c.fade.usePath }, { "x", { paramKindName (c.fade.pathX.kind), c.fade.pathX.a } },
                                           { "y", { paramKindName (c.fade.pathY.kind), c.fade.pathY.a } }, { "points", c.fade.path } };
@@ -473,6 +475,9 @@ namespace
             f.relative = get (o, "relative", false);
             f.stopTargetWhenDone = get (o, "stopTarget", false);
             f.curveShape = std::clamp (getNum (o, "shape", 0.0), -1.0, 1.0);
+            f.customCurve.clear();
+            for (auto& v : o.value ("custom", json::array()))
+                if (v.is_number() && f.customCurve.size() < 1024) f.customCurve.push_back (std::clamp (v.get<double>(), 0.0, 1.0));
             if (auto pj = o.find ("path"); pj != o.end() && pj->is_object())
             {
                 f.usePath = get (*pj, "on", false);

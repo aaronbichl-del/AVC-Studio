@@ -572,8 +572,7 @@ void Engine::applyFade (Instance& in, double at)
             r.relative = c.fade.relative;
             r.startTime = at;
             r.duration = c.fade.duration;
-            r.curve = c.fade.curve;
-            r.shape = c.fade.curveShape;
+            c.fade.applyCurve (r);
             host.automate (x->id, r);
             in.fadeApplied.push_back ({ x->id, t.param });
         }
@@ -588,8 +587,7 @@ void Engine::applyFade (Instance& in, double at)
                 r->relative = c.fade.relative;
                 r->startTime = at;
                 r->duration = c.fade.duration;
-                r->curve = c.fade.curve;
-                r->shape = c.fade.curveShape;
+                c.fade.applyCurve (*r);
                 host.automate (x->id, *r);
                 in.fadeApplied.push_back ({ x->id, r->param });
             }
@@ -616,6 +614,7 @@ void Engine::revertFade (const CueId& fadeId, double now, double duration)
             continue;
         for (auto& t : c->fade.targets)
         {
+            if (t.param.kind == ParamId::Kind::EffectParam) continue; // Ausgangswert liegt im Plugin-Zustand
             ParamRamp r;
             r.param = t.param;
             r.to = cueParamValue (*x->cue, t.param);

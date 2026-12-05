@@ -16,7 +16,7 @@ namespace
               chain (std::move (c)), index (i), closed (std::move (onClose))
         {
             setUsingNativeTitleBar (true);
-            auto& p = *chain->plugins[index];
+            auto& p = *chain->pluginForSlot ((int) index);
             juce::AudioProcessorEditor* ed = p.hasEditor() ? p.createEditorIfNeeded() : nullptr;
             if (ed != nullptr) setContentOwned (ed, true);
             else setContentOwned (new juce::GenericAudioProcessorEditor (p), true);
@@ -161,7 +161,7 @@ void EffectsEditor::addEffect ()
 void EffectsEditor::openEditor (size_t index)
 {
     auto chain = controller.editorChain (cue);
-    if (chain == nullptr || index >= chain->plugins.size() || chain->config != slots)
+    if (chain == nullptr || chain->config != slots || chain->pluginForSlot ((int) index) == nullptr)
     {
         // Kette wird gerade (neu) gebaut oder ein Plugin fehlt
         juce::AlertWindow::showMessageBoxAsync (juce::MessageBoxIconType::InfoIcon, tr ("Effekt"),

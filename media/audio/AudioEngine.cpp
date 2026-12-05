@@ -130,6 +130,8 @@ struct AudioEngine::Voice
     bool isLtc = false;
     AutomatedValue rateAuto; // Rate-Fades
     EffectProcessor* fx = nullptr; // Cue-Effekte (gehalten von Slot::fx)
+    struct FxParam { int slot = -1, index = -1; AutomatedValue value; };
+    std::array<FxParam, 16> fxParams {}; // Fades von Plugin-Parametern
     LtcEncoder ltc;
     std::int64_t ltcRemaining = -1; // Samples bis zum Ende (-1 = endlos)
     std::array<int, kMaxFileChannels> micInputs {};
@@ -788,6 +790,7 @@ void AudioEngine::applyCommand (const Command& c)
     switch (c.type)
     {
         case Command::Type::Start:
+            for (auto& fp : v.fxParams) fp.slot = -1;
             v.state = Voice::State::Waiting;
             v.stopTime = v.pauseTime = v.resumeTime = kInfinite;
             v.stopping = v.pausing = false;
@@ -818,6 +821,27 @@ void AudioEngine::applyCommand (const Command& c)
                 v.outs[(size_t) r.param.a].applyRamp (r);
             else if (r.param.kind == ParamId::Kind::Rate)
                 v.rateAuto.applyRamp (r);
+            else if (r.param.kind == ParamId::Kind::EffectParam && v.fx != nullptr)
+            {
+                Voice::FxParam* slot = nullptr;
+                for (auto& fp : v.fxParams)
+                    if (fp.slot == r.param.a && fp.index == r.param.b) { slot = &fp; break; }
+                if (slot == nullptr)
+                    for (auto& fp : v.fxParams)
+                        if (fp.slot < 0)
+                        {
+                            slot = &fp;
+                            slot->slot = r.param.a;
+                            slot->index = r.param.b;
+                            slot->value.reset (v.fx->getParameter (r.param.a, r.param.b)); // Startwert: aktueller Plugin-Wert
+                            break;
+                        }
+                if (slot != nullptr)
+                {
+                    r.to = std::clamp (r.to, r.relative ? -1.0 : 0.0, 1.0);
+                    slot->value.applyRamp (r);
+                }
+            }
             else if (r.param.isObject() && r.param.a >= 0 && r.param.a < v.numObjects)
                 (r.param.kind == ParamId::Kind::ObjectX ? v.objects[(size_t) r.param.a].x : v.objects[(size_t) r.param.a].y).applyRamp (r);
             else if (r.param.kind == ParamId::Kind::Crosspoint && r.param.a >= 0 && r.param.a < kMaxFileChannels
@@ -1177,6 +1201,9 @@ void AudioEngine::renderVoice (Voice& v, float* const* outputs, int numOutputs, 
                     for (int i = 0; i < n; ++i, g += dg) bus[(size_t) o][i] += in[i] * g;
                 }
             }
+            for (auto& fp : v.fxParams)
+                if (fp.slot >= 0)
+                    v.fx->setParameter (fp.slot, fp.index, (float) std::clamp (fp.value.valueAt (t1), 0.0, 1.0));
             v.fx->process (bus.data(), v.cueOutputs, n);
             for (int r = 0; r < patch.numRoutes; ++r)
             {

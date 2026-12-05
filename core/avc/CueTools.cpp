@@ -143,6 +143,8 @@ double cueParamValue (const Cue& c, const ParamId& p)
             if (p.a >= 0 && p.a < (int) c.audio.objects.size())
                 return p.kind == ParamId::Kind::ObjectX ? c.audio.objects[(size_t) p.a].x : c.audio.objects[(size_t) p.a].y;
             return 0.0;
+        case ParamId::Kind::EffectParam:
+            return 0.0; // steckt im Plugin-Zustand, nicht im Cue
     }
     return 0.0;
 }

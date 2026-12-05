@@ -55,7 +55,7 @@ namespace
         { SecondTrigger::Panic, "panic" }, { SecondTrigger::HardStopAndRestart, "hardStopAndRestart" }, { SecondTrigger::Parallel, "parallel" }
     };
     const std::pair<FadeCurve, const char*> fadeCurves[] = {
-        { FadeCurve::SCurve, "sCurve" }, { FadeCurve::Linear, "linear" }, { FadeCurve::Sharp, "sharp" }, { FadeCurve::Slow, "slow" }, { FadeCurve::Parametric, "parametric" }
+        { FadeCurve::SCurve, "sCurve" }, { FadeCurve::Linear, "linear" }, { FadeCurve::Sharp, "sharp" }, { FadeCurve::Slow, "slow" }, { FadeCurve::Parametric, "parametric" }, { FadeCurve::Custom, "custom" }
     };
     const std::pair<DevampMode, const char*> devampModes[] = {
         { DevampMode::NextSlice, "nextSlice" }, { DevampMode::StopAfterSlice, "stopAfterSlice" }, { DevampMode::EndCueLoop, "endCueLoop" }

@@ -16,8 +16,23 @@ double shapeCurve (FadeCurve curve, double t, double shape)
         case FadeCurve::SCurve: return t * t * (3.0 - 2.0 * t);
         case FadeCurve::Sharp:  { const double u = 1.0 - t; return 1.0 - u * u * u; }
         case FadeCurve::Slow:   return t * t * t;
+        case FadeCurve::Custom: break; // braucht die Tabelle: rampProgress/customCurve
     }
     return t;
+}
+
+double customCurve (const float* table, int count, double t)
+{
+    if (table == nullptr || count < 2) return std::clamp (t, 0.0, 1.0);
+    const double pos = std::clamp (t, 0.0, 1.0) * (count - 1);
+    const int i = std::min ((int) pos, count - 2);
+    return table[i] + (table[i + 1] - table[i]) * (pos - i);
+}
+
+double rampProgress (const ParamRamp& r, double t)
+{
+    if (r.curve == FadeCurve::Custom) return customCurve (r.curveTable.data(), kCurveSamples, t);
+    return shapeCurve (r.curve, t, r.shape);
 }
 
 double evaluateRamp (const ParamRamp& r, double startValue, double time)
@@ -32,7 +47,7 @@ double evaluateRamp (const ParamRamp& r, double startValue, double time)
     {
         const double p0 = r.hasFrom ? r.from : startValue;
         const double tp = r.duration <= 0.0 ? (time >= r.startTime ? 1.0 : 0.0) : std::clamp ((time - r.startTime) / r.duration, 0.0, 1.0);
-        const double k = shapeCurve (r.curve, tp, r.shape);
+        const double k = rampProgress (r, tp);
         const double pos = k * (r.pathLen - 1);
         const int i = std::min ((int) pos, r.pathLen - 2);
         const double v = r.path[(size_t) i] + (r.path[(size_t) i + 1] - r.path[(size_t) i]) * (pos - i);
@@ -46,7 +61,7 @@ double evaluateRamp (const ParamRamp& r, double startValue, double time)
     if (t <= 0.0) return startValue;
     if (t >= 1.0) return endValue;
 
-    const double k = shapeCurve (r.curve, t, r.shape);
+    const double k = rampProgress (r, t);
     if (r.param.isLevel())
     {
         const double a = std::max (startValue, kMinFadeDb);
@@ -83,6 +98,73 @@ double AutomatedValue::valueAt (double time) const
     if (time < ramp.startTime)
         return base;
     return evaluateRamp (ramp, startValue, time);
+}
+
+// ---------------------------------------------------------------- RateTimeline
+
+namespace
+{
+    constexpr double kMinRate = 0.03, kMaxRate = 33.0;
+}
+
+void RateTimeline::reset (double r)
+{
+    rate.reset (std::clamp (r, kMinRate, kMaxRate));
+    anchorElapsed = anchorPosition = 0.0;
+    ramped = false;
+}
+
+double RateTimeline::rateAt (double e) const { return std::clamp (rate.valueAt (e), kMinRate, kMaxRate); }
+
+void RateTimeline::applyRamp (const ParamRamp& r)
+{
+    anchorPosition = positionAt (r.startTime);
+    anchorElapsed = r.startTime;
+    rate.applyRamp (r);
+    ramped = true;
+    rampStart = r.startTime;
+    rampEnd = r.startTime + std::max (0.0, r.duration);
+}
+
+double RateTimeline::integrate (double a, double b) const
+{
+    if (b <= a) return 0.0;
+    double sum = 0.0;
+    // konstante Abschnitte vor und nach der Rampe exakt, die Rampe selbst nach Simpson
+    const double rs = ramped ? std::clamp (rampStart, a, b) : b;
+    const double re = ramped ? std::clamp (rampEnd, a, b) : b;
+    sum += (rs - a) * rateAt (a);
+    if (re > rs)
+    {
+        constexpr int n = 32;
+        const double h = (re - rs) / n;
+        double s = rateAt (rs) + rateAt (re);
+        for (int i = 1; i < n; ++i) s += rateAt (rs + i * h) * (i % 2 ? 4.0 : 2.0);
+        sum += s * h / 3.0;
+    }
+    if (b > re) sum += (b - re) * rateAt (b);
+    return sum;
+}
+
+double RateTimeline::positionAt (double e) const
+{
+    if (e >= anchorElapsed) return anchorPosition + integrate (anchorElapsed, e);
+    return anchorPosition - (anchorElapsed - e) * rateAt (e); // vor dem Anker: Rate davor war konstant
+}
+
+double RateTimeline::elapsedForPosition (double p) const
+{
+    if (p <= anchorPosition) return anchorElapsed - (anchorPosition - p) / rateAt (anchorElapsed - 1e-9);
+    const double end = std::max (anchorElapsed, ramped ? rampEnd : anchorElapsed);
+    const double atEnd = positionAt (end);
+    if (p >= atEnd) return end + (p - atEnd) / rateAt (end + 1e-9);
+    double lo = anchorElapsed, hi = end; // Position wächst streng (Rate > 0): Halbierung
+    for (int i = 0; i < 60; ++i)
+    {
+        const double mid = 0.5 * (lo + hi);
+        (positionAt (mid) < p ? lo : hi) = mid;
+    }
+    return 0.5 * (lo + hi);
 }
 
 // ---------------------------------------------------------------- MediaTiming

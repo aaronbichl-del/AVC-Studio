@@ -153,7 +153,7 @@ namespace
         juce::String show (double v) const
         {
             if (isLevel) return formatDb (v);
-            if (param.kind == ParamId::Kind::Opacity) return num (v * 100.0, 1) + " %";
+            if (param.kind == ParamId::Kind::Opacity || param.kind == ParamId::Kind::EffectParam) return num (v * 100.0, 1) + " %";
             return num (v, 3);
         }
         double currentValue ()
@@ -164,7 +164,7 @@ namespace
         bool parse (const juce::String& t, double& v) const
         {
             if (isLevel) return parseDb (t, v);
-            if (param.kind == ParamId::Kind::Opacity)
+            if (param.kind == ParamId::Kind::Opacity || param.kind == ParamId::Kind::EffectParam)
             {
                 if (! parseNumber (t.upToFirstOccurrenceOf ("%", false, false), v)) return false;
                 v = juce::jlimit (0.0, 1.0, v / 100.0);
@@ -1466,21 +1466,27 @@ void Inspector::buildFade (PropPage& p)
     p.add (std::make_unique<TextProp> (tr ("Dauer"),
         [this] { return formatTime (read<double> ([] (const Cue& c) { return c.fade.duration; })); },
         [this] (const juce::String& t) { double v; if (! parseTime (t, v) || ! std::isfinite (v) || v < 0) return false; write (tr ("Fade-Dauer ändern"), [v] (Cue& c) { c.fade.duration = v; }, nullptr); return true; }));
-    p.add (std::make_unique<ChoiceProp> (tr ("Kurve"), items ({ "Linear", "S-Kurve", "Schnell", "Langsam", "Parametrisch" }),
+    p.add (std::make_unique<ChoiceProp> (tr ("Kurve"), items ({ "Linear", "S-Kurve", "Schnell", "Langsam", "Parametrisch", "Eigene (gezeichnet)" }),
         [this]
         {
             switch (read<FadeCurve> ([] (const Cue& c) { return c.fade.curve; }))
             {
                 case FadeCurve::Linear: return 0; case FadeCurve::SCurve: return 1; case FadeCurve::Sharp: return 2; case FadeCurve::Slow: return 3;
-                case FadeCurve::Parametric: return 4;
+                case FadeCurve::Parametric: return 4; case FadeCurve::Custom: return 5;
             }
             return 1;
         },
         [this] (int i)
         {
-            const FadeCurve fc = i == 0 ? FadeCurve::Linear : i == 1 ? FadeCurve::SCurve : i == 2 ? FadeCurve::Sharp : i == 3 ? FadeCurve::Slow : FadeCurve::Parametric;
+            static const FadeCurve curves[] = { FadeCurve::Linear, FadeCurve::SCurve, FadeCurve::Sharp, FadeCurve::Slow, FadeCurve::Parametric, FadeCurve::Custom };
+            const FadeCurve fc = curves[juce::jlimit (0, 5, i)];
             write (tr ("Kurve ändern"), [fc] (Cue& c) { c.fade.curve = fc; }, nullptr);
         }));
+    {
+        auto ed = std::make_unique<CurveEditor> (*this);
+        auto* raw = ed.get();
+        p.add (std::make_unique<CustomProp> (tr ("Verlauf"), std::move (ed), 110, [raw] { raw->reload(); }));
+    }
     p.add (std::make_unique<TextProp> (tr ("Kurvenform"),
         [this] { return num (read<double> ([] (const Cue& c) { return c.fade.curveShape; }), 2); },
         [this] (const juce::String& t)
@@ -1561,6 +1567,9 @@ void Inspector::buildFade (PropPage& p)
     int outputs = 2;
     std::vector<AudioObject> objects;
     bool audioTarget = false;
+    CueId targetId;
+    std::vector<std::string> effectNames;  // Effektliste des Ziels
+    std::vector<ParamId> effectTargets;    // schon überblendete Plugin-Parameter
     {
         app::ShowController::Guard g (controller.modelLock());
         auto& w = controller.workspace();
@@ -1569,7 +1578,12 @@ void Inspector::buildFade (PropPage& p)
             {
                 if (const AudioPatch* pa = w.findPatch (t->type == CueType::Video ? t->video.patch : t->audio.patch))
                     outputs = pa->cueOutputs;
-                audioTarget = t->type == CueType::Audio;
+                audioTarget = t->type == CueType::Audio || t->type == CueType::Video; // Rate-Fade möglich
+                targetId = t->id;
+                if (t->type == CueType::Audio)
+                    for (auto& e : t->audio.effects) effectNames.push_back (e.name);
+                for (auto& ft : c->fade.targets)
+                    if (ft.param.kind == ParamId::Kind::EffectParam) effectTargets.push_back (ft.param);
                 if (t->type == CueType::Audio && t->audio.objectAudio)
                     objects = t->audio.objects.empty() ? defaultObjects (std::max (1, t->audio.fileChannels)) : t->audio.objects;
             }
@@ -1591,6 +1605,44 @@ void Inspector::buildFade (PropPage& p)
         addParam (name + " Y", { ParamId::Kind::ObjectY, k }, false, objects[(size_t) k].y);
     }
     if (audioTarget) addParam (tr ("Rate"), { ParamId::Kind::Rate }, false, 1.0);
+    if (! effectNames.empty())
+    {
+        // Plugin-Parameter: Namen aus der geladenen Effektkette des Ziels
+        auto chain = controller.editorChain (targetId);
+        auto paramName = [&] (int slot, int index)
+        {
+            juce::String n = slot < (int) effectNames.size() ? juce::String::fromUTF8 (effectNames[(size_t) slot].c_str()) : tr ("Effekt");
+            if (auto* pl = chain != nullptr ? chain->pluginForSlot (slot) : nullptr)
+                if (index < pl->getParameters().size()) return n + ": " + pl->getParameters()[index]->getName (40);
+            return n + ": " + tr ("Parameter ") + juce::String (index + 1);
+        };
+        for (auto& id : effectTargets)
+            addParam (paramName (id.a, id.b), id, false, 0.5);
+        juce::StringArray names;
+        std::vector<ParamId> ids;
+        for (int s = 0; s < (int) effectNames.size(); ++s)
+            if (auto* pl = chain != nullptr ? chain->pluginForSlot (s) : nullptr)
+                for (int k = 0; k < std::min (pl->getParameters().size(), 256); ++k)
+                {
+                    names.add (paramName (s, k));
+                    ids.push_back ({ ParamId::Kind::EffectParam, s, k });
+                }
+        if (! ids.empty())
+            p.add (std::make_unique<ChoiceProp> (tr ("Effekt-Parameter"), names, [] { return -1; },
+                [this, ids, chain] (int i)
+                {
+                    if (i < 0 || i >= (int) ids.size()) return;
+                    const ParamId id = ids[(size_t) i];
+                    const double cur = chain != nullptr ? chain->getParameter (id.a, id.b) : 0.5;
+                    write (tr ("Effekt-Parameter überblenden"), [id, cur] (Cue& c)
+                    {
+                        for (auto& t : c.fade.targets)
+                            if (t.param == id) return;
+                        c.fade.targets.push_back ({ id, cur });
+                    }, nullptr, false);
+                    juce::MessageManager::callAsync ([safe = juce::Component::SafePointer<Inspector> (this)] { if (safe != nullptr) safe->rebuild(); });
+                }));
+    }
     addParam (tr ("Deckkraft"), { ParamId::Kind::Opacity }, false, 0.0);
     addParam (tr ("Position X"), { ParamId::Kind::TranslateX }, false, 0.0);
     addParam (tr ("Position Y"), { ParamId::Kind::TranslateY }, false, 0.0);

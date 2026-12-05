@@ -487,3 +487,30 @@ TEST_CASE ("Kamera: Live-Quelle liefert Bilder, wird geteilt und als Ebene gezei
     CHECK (! bad->error().empty());
     CHECK (bad->latest() == nullptr);
 }
+
+TEST_CASE ("Video-Engine: Rate-Fade beschleunigt das Bild und verschiebt das Ende")
+{
+    auto& c = avc_video_test::Clips::get();
+    avc::media::VideoEngine ve;
+    avc::VideoStage stage;
+    stage.id = "s1";
+    ve.setStages ({ stage });
+    auto cue = avc_video_test::videoCue (c.clip);
+    avc::media::VideoEngine::applyMediaInfo (cue, ve.info (c.clip));
+    ve.prepare (cue, 0.0);
+    ve.start (1, cue, 10.0, 0.0);
+    avc::ParamRamp r;
+    r.param = { avc::ParamId::Kind::Rate };
+    r.to = 2.0;
+    r.startTime = 10.5;
+    r.duration = 0.5;
+    r.curve = avc::FadeCurve::Linear;
+    ve.automate (1, r);
+    avc_video_test::renderTo (ve, "s1", 10.0, 11.0);
+    // 0,5 s bei Rate 1, dann 0,5 s Rampe 1 → 2 (0,75 s Medienzeit) = 1,25 s → Bild 30
+    CHECK (avc_video_test::frameNumber (avc_video_test::layerFrame (ve, "s1", 11.0)) == 30);
+    avc_video_test::renderTo (ve, "s1", 11.0, 11.5);
+    auto end = ve.finishedAt (1);
+    REQUIRE (end.has_value());
+    CHECK (*end == doctest::Approx (11.375).epsilon (0.002)); // Rest 0,75 s bei Rate 2
+}

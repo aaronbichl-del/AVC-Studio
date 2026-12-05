@@ -544,3 +544,43 @@ TEST_CASE ("Audio: Cue-Effekte und Effekte auf allen Ausgängen")
     r.engine.isPlaying (1);      // räumt Rückmeldungen ab
     CHECK (fx.use_count() == 1); // Kette wieder frei (auf dem Engine-Thread freigegeben)
 }
+
+namespace audiotest
+{
+    // Test-Effekt mit einem Parameter (0 … 1) = Verstärkung
+    struct ParamFx : EffectProcessor
+    {
+        float gain = 1.0f;
+        void prepare (double, int, int) override {}
+        void process (float* const* ch, int n, int samples) override
+        {
+            for (int c = 0; c < n; ++c) juce::FloatVectorOperations::multiply (ch[c], gain, samples);
+        }
+        void setParameter (int slot, int index, float v) override { if (slot == 0 && index == 3) gain = v; }
+        float getParameter (int slot, int index) const override { return slot == 0 && index == 3 ? gain : 0.0f; }
+    };
+}
+
+TEST_CASE ("Audio: Fade eines Plugin-Parameters folgt der Rampe")
+{
+    using namespace audiotest;
+    Renderer r (2, 256);
+    auto fx = std::make_shared<ParamFx>();
+    auto s = setupFor (makeDc (3.0, 1));
+    s.effects = fx;
+    REQUIRE (r.engine.start (1, s, 0.0, 0.0));
+    s.effects.reset();
+    r.renderUntil (0.2);
+    CHECK (r.out.getSample (0, (int) (0.1 * kSr)) == doctest::Approx (1.0f).epsilon (1e-4));
+    ParamRamp p;
+    p.param = { ParamId::Kind::EffectParam, 0, 3 };
+    p.to = 0.0;
+    p.startTime = 0.5;
+    p.duration = 1.0;
+    p.curve = FadeCurve::Linear;
+    r.engine.automate (1, p);
+    r.renderUntil (2.0);
+    CHECK (r.out.getSample (0, (int) (0.4 * kSr)) == doctest::Approx (1.0f).epsilon (1e-3));
+    CHECK (r.out.getSample (0, (int) (1.0 * kSr)) == doctest::Approx (0.5f).epsilon (0.02));
+    CHECK (r.out.getSample (0, (int) (1.8 * kSr)) == doctest::Approx (0.0f).epsilon (1e-3));
+}

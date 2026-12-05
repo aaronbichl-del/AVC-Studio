@@ -38,6 +38,26 @@ namespace
     }
 } // namespace
 
+void FadeParams::applyCurve (ParamRamp& r) const
+{
+    r.curve = curve;
+    r.shape = curveShape;
+    if (curve != FadeCurve::Custom) return;
+    for (int i = 0; i < kCurveSamples; ++i)
+    {
+        // gespeicherte Kurve auf kCurveSamples umrechnen (fehlend = linear)
+        const double t = (double) i / (kCurveSamples - 1);
+        double v = t;
+        if (customCurve.size() >= 2)
+        {
+            const double pos = t * (double) (customCurve.size() - 1);
+            const size_t k = std::min ((size_t) pos, customCurve.size() - 2);
+            v = customCurve[k] + (customCurve[k + 1] - customCurve[k]) * (pos - (double) k);
+        }
+        r.curveTable[(size_t) i] = (float) std::clamp (v, 0.0, 1.0);
+    }
+}
+
 double ValueFade::valueAt (double t) const
 {
     if (duration <= 0.0 || t >= duration) return to;

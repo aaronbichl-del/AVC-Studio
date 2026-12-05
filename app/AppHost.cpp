@@ -217,7 +217,12 @@ void AppHost::start (InstanceId id, const Cue& c, double atTime, double offset)
             // freie Effektkette (nur im Pool gehalten) für diese Stimme nehmen
             if (auto it = effectPool.find (c.id); it != effectPool.end())
                 for (auto& chain : it->second)
-                    if (chain.use_count() == 1) { s.effects = chain; break; }
+                    if (chain.use_count() == 1)
+                    {
+                        chain->restoreIfFaded(); // Parameter-Fades der letzten Wiedergabe zurücknehmen
+                        s.effects = chain;
+                        break;
+                    }
             if (s.effects == nullptr && log)
                 log (juce::String::fromUTF8 ("Effekte nicht bereit für Cue ") + juce::String::fromUTF8 (c.number.c_str()) + juce::String::fromUTF8 (" – spielt ohne Effekte"));
         }
@@ -364,8 +369,12 @@ void AppHost::automate (InstanceId id, const ParamRamp& r)
         audio.automate (id, r);
     else if (r.param.kind == ParamId::Kind::Rate)
     {
-        // Rate-Fades nur für Audio-Cues (bei Video blieben Bild und Ton sonst nicht synchron)
-        if (auto it = kinds.find (id); it != kinds.end() && it->second == CueType::Audio) audio.automate (id, r);
+        // Rate-Fades: Audio-Cues in der AudioEngine; Video-Cues im Bild und – falls vorhanden – im Ton der Videodatei
+        // (beide integrieren dieselbe Kurve, Bild und Ton bleiben dadurch zusammen)
+        auto it = kinds.find (id);
+        if (it == kinds.end()) return;
+        if (it->second == CueType::Audio) audio.automate (id, r);
+        else if (it->second == CueType::Video) { video.automate (id, r); audio.automate (id, r); }
     }
     else
         video.automate (id, r);

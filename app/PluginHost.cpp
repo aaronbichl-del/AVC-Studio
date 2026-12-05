@@ -75,8 +75,10 @@ std::shared_ptr<PluginChain> PluginChain::build (PluginLibrary& lib, const std::
         if (p == nullptr)
         {
             errors.push_back (s.name + ": " + err);
+            chain->slotToPlugin.push_back (-1);
             continue;
         }
+        chain->slotToPlugin.push_back ((int) chain->plugins.size());
         if (! s.state.empty())
         {
             juce::MemoryBlock mb;
@@ -119,6 +121,46 @@ void PluginChain::prepare (double sampleRate, int maxBlock, int numChannels)
     midi.ensureSize (256);
 }
 
+juce::AudioPluginInstance* PluginChain::pluginForSlot (int slot) const
+{
+    if (slot < 0 || slot >= (int) slotToPlugin.size() || slotToPlugin[(size_t) slot] < 0) return nullptr;
+    return plugins[(size_t) slotToPlugin[(size_t) slot]].get();
+}
+
+void PluginChain::setParameter (int slot, int index, float value)
+{
+    if (auto* p = pluginForSlot (slot))
+    {
+        const auto& params = p->getParameters();
+        if (index >= 0 && index < params.size())
+        {
+            params[index]->setValue (value);
+            faded.store (true, std::memory_order_relaxed);
+        }
+    }
+}
+
+float PluginChain::getParameter (int slot, int index) const
+{
+    if (auto* p = pluginForSlot (slot))
+    {
+        const auto& params = p->getParameters();
+        if (index >= 0 && index < params.size()) return params[index]->getValue();
+    }
+    return 0.0f;
+}
+
+void PluginChain::restoreIfFaded ()
+{
+    if (! faded.exchange (false)) return;
+    for (size_t s = 0; s < config.size(); ++s)
+        if (auto* p = pluginForSlot ((int) s); p != nullptr && ! config[s].state.empty())
+        {
+            juce::MemoryBlock mb;
+            if (mb.fromBase64Encoding (config[s].state)) p->setStateInformation (mb.getData(), (int) mb.getSize());
+        }
+}
+
 void PluginChain::reset ()
 {
     for (auto& p : plugins) p->reset();
@@ -148,11 +190,12 @@ void PluginChain::process (float* const* channels, int numChannels, int numSampl
     }
 }
 
-std::string PluginChain::stateOf (size_t index) const
+std::string PluginChain::stateOf (size_t slot) const
 {
-    if (index >= plugins.size()) return {};
+    auto* p = pluginForSlot ((int) slot);
+    if (p == nullptr) return {};
     juce::MemoryBlock mb;
-    plugins[index]->getStateInformation (mb);
+    p->getStateInformation (mb);
     return mb.toBase64Encoding().toStdString();
 }
 } // namespace avc::app

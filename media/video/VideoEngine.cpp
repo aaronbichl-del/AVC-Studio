@@ -20,6 +20,7 @@ struct VideoEngine::Instance
     std::shared_ptr<CameraSource> camera;
     avc::MediaTiming timing;
     double rate = 1.0;
+    avc::RateTimeline rateLine;            // Medienposition aus Aktionszeit (Rate-Fades)
     bool holdAtEnd = false;
     bool still = false;
     double fixedDuration = avc::kInfinite; // Standbild- bzw. Textdauer
@@ -286,6 +287,7 @@ void VideoEngine::start (avc::InstanceId id, const avc::Cue& cue, double atTime,
         in->timing = v.timing;
         if (in->timing.fileDuration <= 0.0) in->timing.fileDuration = dec->fileDuration();
         in->rate = std::max (v.timing.rate, 1e-6);
+        in->rateLine.reset (in->rate);
         in->holdAtEnd = v.holdAtEnd;
         in->still = dec->isStill() || v.isStill;
         in->fixedDuration = in->still ? v.imageDuration : avc::kInfinite;
@@ -372,6 +374,18 @@ void VideoEngine::automate (avc::InstanceId id, const avc::ParamRamp& r)
     std::lock_guard<std::mutex> g (lock);
     auto it = instances.find (id);
     if (it == instances.end()) return;
+    if (r.param.kind == avc::ParamId::Kind::Rate)
+    {
+        // Rate-Fade: Zeiten in Aktionszeit umrechnen, Medienposition folgt dem Integral der Rate
+        auto& in = *it->second;
+        if (in.still || in.isText || in.camera) return;
+        avc::ParamRamp rr = r;
+        rr.startTime = elapsedAt (in, r.startTime);
+        if (! rr.hasFrom) { rr.hasFrom = true; rr.from = in.rateLine.rateAt (rr.startTime); }
+        if (rr.relative) { rr.relative = false; rr.to = rr.from + r.to; }
+        in.rateLine.applyRamp (rr);
+        return;
+    }
     if (auto* v = it->second->param (r.param.kind))
     {
         avc::ParamRamp rr = r;
@@ -396,7 +410,7 @@ void VideoEngine::devamp (avc::InstanceId id, avc::DevampMode mode, double at)
     auto it = instances.find (id);
     if (it == instances.end() || ! it->second->decoder || it->second->still) return;
     auto& in = *it->second;
-    in.decoder->devamp (mode, elapsedAt (in, at) * in.rate);
+    in.decoder->devamp (mode, in.rateLine.positionAt (elapsedAt (in, at)));
 }
 
 void VideoEngine::cueEdited (avc::InstanceId id, const avc::Cue& cue)
@@ -443,7 +457,7 @@ std::optional<double> VideoEngine::naturalEnd (const Instance& in)
     if (in.holdAtEnd || ! in.decoder) return std::nullopt;
     const double end = in.decoder->endElapsed();
     if (end < 0.0) return std::nullopt;
-    return in.startAt + in.pausedTotal + std::max (0.0, end / in.rate - in.offset);
+    return in.startAt + in.pausedTotal + std::max (0.0, in.rateLine.elapsedForPosition (end) - in.offset);
 }
 
 std::optional<double> VideoEngine::finishedAt (avc::InstanceId id)
@@ -523,7 +537,7 @@ std::vector<VideoEngine::Layer> VideoEngine::layersFor (const std::string& stage
         else
         {
             if (! in.decoder) continue;
-            l.frame = in.still ? in.decoder->lastFrame() : in.decoder->frameFor (elapsedAt (in, time) * in.rate);
+            l.frame = in.still ? in.decoder->lastFrame() : in.decoder->frameFor (in.rateLine.positionAt (elapsedAt (in, time)));
             if (! l.frame) continue; // erstes Bild noch nicht da
             l.mediaWidth = l.frame->width;
             l.mediaHeight = l.frame->height;

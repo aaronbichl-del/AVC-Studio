@@ -7,6 +7,8 @@
 
 #include <juce_audio_processors/juce_audio_processors.h>
 
+#include <atomic>
+
 #include <memory>
 #include <string>
 #include <vector>
@@ -46,15 +48,23 @@ public:
     void prepare (double sampleRate, int maxBlock, int numChannels) override;
     void reset () override;
     void process (float* const* channels, int numChannels, int numSamples) override;
+    void setParameter (int slot, int index, float value) override;
+    float getParameter (int slot, int index) const override;
+    // Plugin zum Eintrag slot der Effektliste (nullptr, wenn es fehlt)
+    juce::AudioPluginInstance* pluginForSlot (int slot) const;
+    // Nach Parameter-Fades: gespeicherte Zustände wiederherstellen (außerhalb des Audio-Threads, Kette frei)
+    void restoreIfFaded ();
 
-    // Zustand eines Plugins als Base64 (für EffectSlot::state)
-    std::string stateOf (size_t index) const;
+    // Zustand des Plugins zum Eintrag slot der Effektliste als Base64 (für EffectSlot::state)
+    std::string stateOf (size_t slot) const;
 
     // Baut eine Kette; fehlende Plugins werden ausgelassen und in errors gemeldet
     static std::shared_ptr<PluginChain> build (PluginLibrary& lib, const std::vector<EffectSlot>& slots, double sampleRate, int block,
                                                int channels, std::vector<std::string>& errors);
 
 private:
+    std::vector<int> slotToPlugin;          // Effektliste → Index in plugins (−1 = fehlt)
+    std::atomic<bool> faded { false };
     double rate = 0.0;
     int block = 0, chans = 0;
     juce::MidiBuffer midi;

@@ -444,6 +444,119 @@ void PathEditor::commit (const juce::String& label, bool merge)
     inspector.write (label, [pts] (Cue& c) { c.fade.path = pts; if (pts.size() >= 2) c.fade.usePath = true; }, merge ? this : nullptr, false);
 }
 
+// ===================================================================== Eigene Fade-Kurve
+
+CurveEditor::CurveEditor (Inspector& i) : inspector (i)
+{
+    setTooltip (tr ("Kurve mit der Maus zeichnen; Doppelklick setzt sie auf linear zurück"));
+    reload();
+}
+
+void CurveEditor::reload ()
+{
+    FadeParams f;
+    {
+        app::ShowController::Guard g (inspector.controller.modelLock());
+        const Cue* c = inspector.controller.workspace().find (inspector.cueId);
+        if (c == nullptr) return;
+        f = c->fade;
+    }
+    active = f.curve == FadeCurve::Custom;
+    // Anzeige: die gerade wirksame Kurve (auch vordefinierte), damit man von ihr aus weiterzeichnen kann
+    ParamRamp r;
+    if (! active) { f.customCurve.clear(); }
+    if (active) f.applyCurve (r);
+    values.assign ((size_t) kCurveSamples, 0.0);
+    for (int k = 0; k < kCurveSamples; ++k)
+    {
+        const double t = (double) k / (kCurveSamples - 1);
+        values[(size_t) k] = active ? r.curveTable[(size_t) k] : shapeCurve (f.curve, t, f.curveShape);
+    }
+    repaint();
+}
+
+void CurveEditor::paint (juce::Graphics& g)
+{
+    const auto a = area();
+    g.setColour (colours::field);
+    g.fillRoundedRectangle (getLocalBounds().toFloat(), 4.0f);
+    g.setColour (colours::outline);
+    for (int k = 1; k < 4; ++k)
+    {
+        g.drawHorizontalLine ((int) (a.getY() + a.getHeight() * k / 4.0f), a.getX(), a.getRight());
+        g.drawVerticalLine ((int) (a.getX() + a.getWidth() * k / 4.0f), a.getY(), a.getBottom());
+    }
+    juce::Path p;
+    for (size_t k = 0; k < values.size(); ++k)
+    {
+        const float x = a.getX() + a.getWidth() * (float) k / (float) (values.size() - 1);
+        const float y = a.getBottom() - a.getHeight() * (float) values[k];
+        if (k == 0) p.startNewSubPath (x, y); else p.lineTo (x, y);
+    }
+    g.setColour (active ? colours::accent : colours::textDim);
+    g.strokePath (p, juce::PathStrokeType (2.0f));
+    if (! active)
+    {
+        g.setColour (colours::textDim);
+        g.setFont (uiFont (12.0f));
+        g.drawText (tr ("zum Zeichnen hineinziehen"), getLocalBounds().reduced (8, 4), juce::Justification::bottomRight);
+    }
+}
+
+void CurveEditor::drawTo (juce::Point<float> p)
+{
+    const auto a = area();
+    auto toIndex = [&] (float x) { return juce::jlimit (0.0f, (float) (kCurveSamples - 1), (x - a.getX()) / a.getWidth() * (kCurveSamples - 1)); };
+    auto toValue = [&] (float y) { return juce::jlimit (0.0, 1.0, (double) ((a.getBottom() - y) / a.getHeight())); };
+    const auto from = last.value_or (p);
+    const float i0 = toIndex (from.x), i1 = toIndex (p.x);
+    const double v0 = toValue (from.y), v1 = toValue (p.y);
+    // alle Stützstellen zwischen letzter und aktueller Mausposition setzen (keine Lücken bei schnellen Bewegungen)
+    const int lo = (int) std::ceil (std::min (i0, i1)), hi = (int) std::floor (std::max (i0, i1));
+    for (int k = lo; k <= hi; ++k)
+    {
+        const double t = i1 == i0 ? 1.0 : ((double) k - i0) / (double) (i1 - i0);
+        values[(size_t) k] = v0 + (v1 - v0) * juce::jlimit (0.0, 1.0, t);
+    }
+    if (lo > hi) values[(size_t) juce::roundToInt (i1)] = v1;
+    last = p;
+    active = true;
+    repaint();
+}
+
+void CurveEditor::commit (bool merge)
+{
+    const auto v = values;
+    inspector.write (tr ("Fade-Kurve zeichnen"), [v] (Cue& c) { c.fade.customCurve = v; c.fade.curve = FadeCurve::Custom; }, merge ? this : nullptr, false);
+}
+
+void CurveEditor::mouseDown (const juce::MouseEvent& e)
+{
+    if (inspector.controller.showMode) return;
+    last.reset();
+    drawTo (e.position);
+}
+
+void CurveEditor::mouseDrag (const juce::MouseEvent& e)
+{
+    if (inspector.controller.showMode) return;
+    drawTo (e.position);
+}
+
+void CurveEditor::mouseUp (const juce::MouseEvent&)
+{
+    if (inspector.controller.showMode || ! last) return;
+    last.reset();
+    commit (false);
+}
+
+void CurveEditor::mouseDoubleClick (const juce::MouseEvent&)
+{
+    if (inspector.controller.showMode) return;
+    for (int k = 0; k < kCurveSamples; ++k) values[(size_t) k] = (double) k / (kCurveSamples - 1);
+    commit (false);
+}
+
 // ===================================================================== Wellenform
 
 WaveformView::WaveformView (Inspector& i) : inspector (i)

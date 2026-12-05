@@ -16,6 +16,10 @@ namespace avc
 // shape: nur für Parametric, −1 (schnell am Anfang) … 0 (linear) … 1 (langsam am Anfang)
 double shapeCurve (FadeCurve curve, double t, double shape = 0.0);
 
+// Frei gezeichnete Kurve: Werte bei gleichmäßig verteiltem Fortschritt (0 … 1), linear verbunden
+constexpr int kCurveSamples = 33;
+double customCurve (const float* table, int count, double t);
+
 // 2D-Pfad-Fades: Verlauf eines Parameters entlang eines Pfades, gleichmäßig abgetastet
 constexpr int kRampPathSamples = 64;
 
@@ -32,14 +36,15 @@ struct ParamId
         ScaleX, ScaleY,         // Faktor
         RotateX, RotateY, RotateZ, // Grad
         Rate,        // Abspielgeschwindigkeit
-        ObjectX, ObjectY // Objekt-Audio: Position im Raum (−1 … 1), a = Objekt
+        ObjectX, ObjectY, // Objekt-Audio: Position im Raum (−1 … 1), a = Objekt
+        EffectParam      // Plugin-Parameter (normiert 0 … 1), a = Effekt in der Liste des Cues, b = Parameter
     };
     Kind kind = Kind::MainLevel;
     int a = 0, b = 0;
 
     bool isLevel () const { return kind == Kind::MainLevel || kind == Kind::OutputLevel || kind == Kind::Crosspoint; }
     bool isObject () const { return kind == Kind::ObjectX || kind == Kind::ObjectY; }
-    bool isAudio () const { return isLevel() || isObject(); }
+    bool isAudio () const { return isLevel() || isObject() || kind == Kind::EffectParam; }
     bool operator== (const ParamId& o) const { return kind == o.kind && a == o.a && b == o.b; }
 };
 
@@ -55,6 +60,7 @@ struct ParamRamp
     double duration = 0.0;
     FadeCurve curve = FadeCurve::SCurve;
     double shape = 0.0;    // Parametric
+    std::array<float, kCurveSamples> curveTable {}; // Custom (feste Größe: keine Allokation im Audio-Thread)
     // Pfad: Werte bei gleichmäßigem Fortschritt (pathLen ≥ 2 ersetzt from/to); feste Größe, damit
     // Rampen ohne Allokation durch die Audio-Warteschlange gehen
     std::array<float, kRampPathSamples> path {};
@@ -84,6 +90,28 @@ private:
     ParamRamp ramp;
     double startValue = 0.0;
     double endValue = 0.0;
+};
+
+// Fortschritt (0 … 1) einer Rampe gemäß ihrer Kurve
+double rampProgress (const ParamRamp& r, double t);
+
+// Medienposition bei veränderlicher Rate (Rate-Fades bei Video): Position = ∫ Rate dt.
+// Zeiten sind Aktionszeit (Sekunden seit Start der Wiedergabe, ohne Pausen).
+class RateTimeline
+{
+public:
+    void reset (double rate);
+    void applyRamp (const ParamRamp& r);               // r.startTime/duration in Aktionszeit
+    double positionAt (double elapsed) const;
+    double elapsedForPosition (double position) const; // wann die Position erreicht ist
+    double rateAt (double elapsed) const;
+
+private:
+    double integrate (double a, double b) const;       // ∫ Rate von a bis b (b ≥ a)
+    double anchorElapsed = 0.0, anchorPosition = 0.0;
+    AutomatedValue rate;
+    bool ramped = false;
+    double rampStart = 0.0, rampEnd = 0.0;
 };
 
 // Wiedergabe-Abschnitt einer Mediendatei: Start/Ende, Wiederholungen, Slices

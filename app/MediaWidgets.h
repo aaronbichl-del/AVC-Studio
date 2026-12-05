@@ -97,6 +97,29 @@ private:
     juce::TextButton circle { juce::String::fromUTF8 ("Kreis") }, clear { juce::String::fromUTF8 ("Löschen") }, reverse { juce::String::fromUTF8 ("Umkehren") };
 };
 
+// Fade-Kurve frei zeichnen (Kurve „Eigene“): Maus ziehen setzt die Werte, Doppelklick = linear
+class CurveEditor : public juce::Component, public juce::SettableTooltipClient
+{
+public:
+    explicit CurveEditor (Inspector& inspector);
+    void reload ();
+    void paint (juce::Graphics&) override;
+    void mouseDown (const juce::MouseEvent&) override;
+    void mouseDrag (const juce::MouseEvent&) override;
+    void mouseUp (const juce::MouseEvent&) override;
+    void mouseDoubleClick (const juce::MouseEvent&) override;
+
+private:
+    juce::Rectangle<float> area () const { return getLocalBounds().toFloat().reduced (6.0f); }
+    void drawTo (juce::Point<float> p);
+    void commit (bool merge);
+
+    Inspector& inspector;
+    std::vector<double> values;          // kCurveSamples Werte 0 … 1
+    bool active = false;                 // Kurve „Eigene“ gewählt
+    std::optional<juce::Point<float>> last;
+};
+
 // Wellenform mit Start/Ende, Slices und Abspielposition
 class WaveformView : public juce::Component, private juce::Timer
 {

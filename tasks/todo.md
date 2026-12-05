@@ -116,7 +116,7 @@ Werkzeuge
 Reihenfolge: kleine Lücken zuerst, je Punkt Test + CI-Prüfung, dann Download-Ordner aktualisieren.
 - [x] A Cue-Vorlagen (Standardwerte je Cue-Typ), Kennwortschutz (Passcodes für Bearbeiten/Show-Modus/Einstellungen), Playhead folgt Auswahl, Auto-Load (Playhead-Kopplung und Vorladen gab es schon)
 - [x] B Netzwerk-Cues: OSC-Fades (Zahlwert über Zeit mit Kurve), TCP (SLIP), Befehlsauswahl für AVC/QLab; MIDI-Cues: Fades für Controller/Pitch-Bend (OSC über UDP/TCP live geprüft)
-- [ ] C Fade-Kurven frei zeichnen, Rate-Fades für Video, Fades von Effektparametern (VST3)
+- [x] C Fade-Kurven frei zeichnen, Rate-Fades für Video (Bild und Ton), Fades von Effektparametern (VST3; Zustand wird beim nächsten Start wiederhergestellt)
 - [ ] D Effekte je Patch-Ausgang
 - [ ] E Video-Ausgänge: Eckpunkt-Entzerrung (Corner Pin), Kantenüberblendung (Edge Blend), Masken
 - [ ] F Licht-Bibliothek (Gerätedefinitionen), Licht-Gruppen, Auto-Patch

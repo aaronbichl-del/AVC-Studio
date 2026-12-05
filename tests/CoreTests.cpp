@@ -1132,3 +1132,56 @@ TEST_CASE ("Engine: Netzwerk-Cue mit Fade läuft über den Host und endet nach d
     r.run (2.2);
     CHECK (r.host.first ("2") == nullptr); // Sofort-Cue geht über fire(), nicht start()
 }
+
+TEST_CASE ("Eigene Fade-Kurve und Rate-Zeitlinie")
+{
+    FadeParams f;
+    f.curve = FadeCurve::Custom;
+    f.customCurve = { 0.0, 1.0, 0.0 }; // hoch und wieder runter
+    ParamRamp r;
+    r.param = { ParamId::Kind::Opacity };
+    r.hasFrom = true;
+    r.from = 0.0;
+    r.to = 1.0;
+    r.startTime = 0.0;
+    r.duration = 2.0;
+    f.applyCurve (r);
+    CHECK (r.curve == FadeCurve::Custom);
+    CHECK (evaluateRamp (r, 0.0, 1.0) == doctest::Approx (1.0));
+    CHECK (evaluateRamp (r, 0.0, 0.5) == doctest::Approx (0.5));
+    CHECK (evaluateRamp (r, 0.0, 1.99) == doctest::Approx (0.01).epsilon (0.02));
+    FadeParams lin;
+    lin.curve = FadeCurve::Custom; // ohne Punkte: linear
+    lin.applyCurve (r);
+    CHECK (evaluateRamp (r, 0.0, 0.5) == doctest::Approx (0.25));
+
+    auto w = std::make_unique<Workspace>();
+    auto c = makeCue (CueType::Fade);
+    c->fade.curve = FadeCurve::Custom;
+    c->fade.customCurve = { 0.0, 0.8, 1.0 };
+    w->lists.front()->addChild (std::move (c));
+    auto rw = std::make_unique<Workspace> (false);
+    std::string err;
+    REQUIRE (rw->fromJson (w->toJson(), err));
+    CHECK (rw->lists.front()->children.back()->fade.customCurve == std::vector<double> { 0.0, 0.8, 1.0 });
+    CHECK (rw->lists.front()->children.back()->fade.curve == FadeCurve::Custom);
+
+    // Rate 1 → 2 linear über 2 s ab Sekunde 1: Position = 1 + 3 (Fläche) + danach 2/s
+    RateTimeline t;
+    t.reset (1.0);
+    CHECK (t.positionAt (0.5) == doctest::Approx (0.5));
+    ParamRamp rr;
+    rr.param = { ParamId::Kind::Rate };
+    rr.to = 2.0;
+    rr.startTime = 1.0;
+    rr.duration = 2.0;
+    rr.curve = FadeCurve::Linear;
+    t.applyRamp (rr);
+    CHECK (t.positionAt (1.0) == doctest::Approx (1.0));
+    CHECK (t.positionAt (2.0) == doctest::Approx (2.25));
+    CHECK (t.positionAt (3.0) == doctest::Approx (4.0));
+    CHECK (t.positionAt (4.0) == doctest::Approx (6.0));
+    CHECK (t.elapsedForPosition (6.0) == doctest::Approx (4.0));
+    CHECK (t.elapsedForPosition (2.25) == doctest::Approx (2.0));
+    CHECK (t.elapsedForPosition (0.5) == doctest::Approx (0.5));
+}

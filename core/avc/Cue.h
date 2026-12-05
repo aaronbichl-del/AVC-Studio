@@ -146,6 +146,8 @@ struct FadeParams
     bool usePath = false;
     ParamId pathX { ParamId::Kind::TranslateX }, pathY { ParamId::Kind::TranslateY };
     std::vector<std::array<double, 2>> path; // Punkte in Parameterwerten
+    std::vector<double> customCurve;  // Kurve „Eigene“: kCurveSamples Werte 0 … 1 bei gleichmäßigem Fortschritt
+    void applyCurve (ParamRamp& r) const; // Kurve (auch eigene) in eine Rampe übernehmen
 };
 
 // Pfad gleichmäßig nach Weglänge abtasten (für 2D-Pfad-Fades)

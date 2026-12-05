@@ -37,6 +37,9 @@ public:
     virtual void reset () {}
     // Audio-Thread: in place, ohne Allokation
     virtual void process (float* const* channels, int numChannels, int numSamples) = 0;
+    // Audio-Thread: Parameter (normiert 0 … 1) eines Effekts; slot = Index in der Effektliste des Cues
+    virtual void setParameter (int /*slot*/, int /*index*/, float /*value*/) {}
+    virtual float getParameter (int /*slot*/, int /*index*/) const { return 0.0f; }
 };
 
 // Was eine Stimme zum Start braucht (aus Audio-Cue oder Tonspur eines Video-Cues)
