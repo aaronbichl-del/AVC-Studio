@@ -95,6 +95,8 @@ public:
     void startCue (const CueId& id);
     void stopCue (const CueId& id);
     void pauseOrResumeCue (const CueId& id);
+    // laufenden Cue zu einem Slice springen lassen (relative: +1 nächster, −1 vorheriger; sonst Index ab 0)
+    void jumpToSlice (const CueId& id, int slice, bool relative);
     void loadCue (const CueId& id, double time);
     void audition (const CueId& id);
     void revertFade (const CueId& fadeId);

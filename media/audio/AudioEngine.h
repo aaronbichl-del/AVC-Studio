@@ -111,6 +111,7 @@ public:
     void resume (InstanceId id, double atTime);
     void automate (InstanceId id, const ParamRamp& ramp);
     void devamp (InstanceId id, DevampMode mode, double atTime);
+    void jumpToSlice (InstanceId id, int slice, bool relative, double atTime);
     void updateLevels (InstanceId id, const VoiceSetup& setup); // Live-Bearbeitung
     std::optional<double> finishedAt (InstanceId id);
     bool isPlaying (InstanceId id);

@@ -386,6 +386,12 @@ void AppHost::devamp (InstanceId id, DevampMode m, double at)
     video.devamp (id, m, at);
 }
 
+void AppHost::jumpToSlice (InstanceId id, int slice, bool relative, double at)
+{
+    audio.jumpToSlice (id, slice, relative, at);
+    video.jumpToSlice (id, slice, relative, at);
+}
+
 void AppHost::cueEdited (InstanceId id, const Cue& c)
 {
     if (c.type == CueType::Audio || c.type == CueType::Video)

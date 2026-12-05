@@ -131,8 +131,8 @@ Reihenfolge: kleine Lücken zuerst, je Punkt Test + CI-Prüfung, dann Download-O
   - [ ] NDI als Eingang (zusammen mit H)
   - [x] Loop-Crossfade für Audio (Überblendzeit am Loop-Punkt; Zeit & Loops → Loop-Überblendung)
   - [x] Netzwerk-Patches einzeln ein-/ausschalten (Häkchen; OSC /networkPatch/<Name>/enabled; Script avc.setNetworkPatch; MIDI über Script-Cue) – live geprüft
-  - [ ] Playhead in Playlist-Gruppen halten (Option statt „KEEP“ im Namen)
-  - [ ] Während der Wiedergabe zu Slice-Markern springen
+  - [x] Playhead in Playlist-Gruppen halten (Gruppe → „Playhead halten“)
+  - [x] Während der Wiedergabe zu Slice-Markern springen (Alt+→/←, OSC /cue/<n>/nextSlice, previousSlice, sliceJump; Audio und Video)
   - [ ] Einfache Bedienoberfläche (Play/Stop/Pause/Panic für Laien) und Backup-Abgleich mit zweitem Rechner
 
 ## Spätere Stufen

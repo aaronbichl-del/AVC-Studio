@@ -701,6 +701,12 @@ void ShowController::stopCue (const CueId& id)
     cueEngine->stopCue (id, now());
 }
 
+void ShowController::jumpToSlice (const CueId& id, int slice, bool relative)
+{
+    Guard g (lock);
+    cueEngine->jumpToSlice (id, slice, relative, now());
+}
+
 void ShowController::pauseOrResumeCue (const CueId& id)
 {
     Guard g (lock);

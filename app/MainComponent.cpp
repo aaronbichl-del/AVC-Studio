@@ -29,7 +29,7 @@ namespace cmd
         qEditNumber = 0x7000, qEditName, qEditNotes, qEditTarget, qEditPreWait, qEditAction, qEditPostWait, qCycleContinue, qFlag,
         qDeleteNumbers, qMoveUp, qMoveDown, qLoadSelected, qSelectNext, qSelectPrev, qPlayheadNextSeq, qPlayheadPrevSeq,
         qExpandAll, qCollapseAll, qEditMode, qShowModeOn, qSelectCue, qPlayheadToCue, qLevelsFromTarget, qGeometryFromTarget,
-        qToggleInspector, qToggleSidebar, qPanicSelected
+        qToggleInspector, qToggleSidebar, qPanicSelected, qSliceNext, qSlicePrev
     };
 
     CueType typeFor (juce::CommandID id)
@@ -368,7 +368,7 @@ void MainComponent::getAllCommands (juce::Array<juce::CommandID>& c)
                   qEditNumber, qEditName, qEditNotes, qEditTarget, qEditPreWait, qEditAction, qEditPostWait, qCycleContinue, qFlag,
                   qDeleteNumbers, qMoveUp, qMoveDown, qLoadSelected, qSelectNext, qSelectPrev, qPlayheadNextSeq, qPlayheadPrevSeq,
                   qExpandAll, qCollapseAll, qEditMode, qShowModeOn, qSelectCue, qPlayheadToCue, qLevelsFromTarget, qGeometryFromTarget,
-                  qToggleInspector, qToggleSidebar, qPanicSelected });
+                  qToggleInspector, qToggleSidebar, qPanicSelected, qSliceNext, qSlicePrev });
 }
 
 void MainComponent::getCommandInfo (juce::CommandID id, juce::ApplicationCommandInfo& info)
@@ -510,6 +510,8 @@ void MainComponent::getCommandInfo (juce::CommandID id, juce::ApplicationCommand
         case qGeometryFromTarget: set ("Geometrie vom Ziel übernehmen (Fade-Cue)", "Werkzeuge", edit && sel); info.addDefaultKeypress ('v', ctrl | alt | shift); break;
         case qToggleInspector: set ("Inspector", "Fenster"); info.setTicked (! inspectorHidden); info.addDefaultKeypress ('i', ctrl); break;
         case qToggleSidebar: set ("Listen und laufende Cues", "Fenster"); info.setTicked (! sidebarHidden); info.addDefaultKeypress ('l', ctrl); break;
+        case qSliceNext: set ("Laufende Auswahl: zum nächsten Slice springen", "Wiedergabe", sel); info.addDefaultKeypress (KP::rightKey, alt); break;
+        case qSlicePrev: set ("Laufende Auswahl: zum vorherigen Slice springen", "Wiedergabe", sel); info.addDefaultKeypress (KP::leftKey, alt); break;
         default: break;
     }
 }
@@ -701,6 +703,8 @@ bool MainComponent::perform (const InvocationInfo& info)
         case qLevelsFromTarget: inspector.fadeFromTarget (true); break;
         case qGeometryFromTarget: inspector.fadeFromTarget (false); break;
         case qToggleInspector: inspectorHidden = ! inspectorHidden; inspector.setVisible (! inspectorHidden); resized(); repaint(); break;
+        case qSliceNext: for (auto& id : topLevelSelection()) controller.jumpToSlice (id, 1, true); break;
+        case qSlicePrev: for (auto& id : topLevelSelection()) controller.jumpToSlice (id, -1, true); break;
         case qToggleSidebar: sidebarHidden = ! sidebarHidden; activePanel.setVisible (! sidebarHidden); resized(); repaint(); break;
 
         case viewSettings:
@@ -794,6 +798,14 @@ juce::PopupMenu MainComponent::getMenuForIndex (int index, const juce::String&)
             add (editUndo); add (editRedo); m.addSeparator(); add (editCut); add (editCopy); add (editPaste); add (editDuplicate);
             add (editDelete); add (editPasteProps); m.addSeparator(); add (editSelectAll); add (editRename); add (editRenumber); add (editGroup);
             m.addSeparator(); add (editFind);
+            {
+                // Zellen bearbeiten wie in QLab (N, Q, O, T, E, D, W, C, F)
+                juce::PopupMenu cell;
+                for (auto id : { qEditNumber, qEditName, qEditNotes, qEditTarget, qEditPreWait, qEditAction, qEditPostWait, qCycleContinue, qFlag,
+                                 qDeleteNumbers, qMoveUp, qMoveDown })
+                    cell.addCommandItem (&commands, id);
+                m.addSubMenu (tr ("Cue bearbeiten"), cell);
+            }
             break;
         case 2:
             add (cueAudio); add (cueVideo); add (cueText); m.addSeparator(); add (cueFade); add (cueGroup); add (cueMemo); add (cueWait);
@@ -804,13 +816,18 @@ juce::PopupMenu MainComponent::getMenuForIndex (int index, const juce::String&)
             break;
         case 3:
             add (playGo); add (playPanic); add (playStopAll); m.addSeparator(); add (playPauseAll); add (playResumeAll);
-            m.addSeparator(); add (playStartSelected); add (playStopSelected); add (playPauseSelected); add (playAudition); add (playLoadToTime);
-            m.addSeparator(); add (playheadUp); add (playheadDown);
+            m.addSeparator(); add (playStartSelected); add (qPanicSelected); add (playStopSelected); add (playPauseSelected); add (qLoadSelected);
+            add (playAudition); add (playLoadToTime); m.addSeparator(); add (qSliceNext); add (qSlicePrev);
+            m.addSeparator(); add (playheadUp); add (playheadDown); add (qPlayheadNextSeq); add (qPlayheadPrevSeq); add (qPlayheadToCue);
             break;
         case 4:
-            add (toolsLauncher); m.addSeparator(); add (toolsRecord); add (toolsRevertFade); m.addSeparator(); add (toolsJumpToTarget); add (toolsHighlightRelated); m.addSeparator(); add (toolsMakeTemplate); add (toolsClearTemplate); m.addSeparator(); add (toolsStreamDeck);
+            add (toolsLauncher); m.addSeparator(); add (toolsRecord); add (toolsRevertFade); m.addSeparator(); add (toolsJumpToTarget); add (toolsHighlightRelated); add (qLevelsFromTarget); add (qGeometryFromTarget); m.addSeparator(); add (toolsMakeTemplate); add (toolsClearTemplate); m.addSeparator(); add (toolsStreamDeck);
             break;
-        case 5: add (viewSettings); add (viewStatus); add (viewDashboard); add (viewOverrides); add (viewTimecode); m.addSeparator(); add (viewOutputs); add (viewShowMode); add (viewFollowPlayhead); break;
+        case 5:
+            add (viewSettings); add (viewStatus); add (viewDashboard); add (viewOverrides); add (viewTimecode); m.addSeparator();
+            add (qToggleInspector); add (qToggleSidebar); add (qSelectCue); add (qExpandAll); add (qCollapseAll); m.addSeparator();
+            add (viewOutputs); add (qEditMode); add (qShowModeOn); add (viewShowMode); add (viewFollowPlayhead);
+            break;
         default: break;
     }
     return m;

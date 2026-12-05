@@ -1349,3 +1349,46 @@ TEST_CASE ("Netzwerk-Ziel ein/aus wird gespeichert")
     REQUIRE (r->fromJson (w->toJson(), err));
     CHECK_FALSE (r->settings.networkPatches.front().enabled);
 }
+
+TEST_CASE ("Playlist-Gruppe: Playhead bleibt in der Gruppe")
+{
+    Rig r;
+    Cue* g = add (r.list, CueType::Group, "1");
+    g->group.mode = GroupMode::Playlist;
+    g->group.keepPlayhead = true;
+    Cue* a = add (*g, CueType::Memo, "1.1");
+    Cue* b = add (*g, CueType::Memo, "1.2");
+    add (r.list, CueType::Memo, "2");
+    r.e().setPlayhead (r.list.id, a->id);
+    r.go();
+    CHECK (r.e().playhead (r.list.id) == b->id);
+    r.go();
+    CHECK (r.e().playhead (r.list.id) == a->id); // am Ende wieder das erste Kind
+    r.e().setPlayhead (r.list.id, g->id);
+    r.go();
+    CHECK (r.e().playhead (r.list.id) == g->id);
+    g->group.keepPlayhead = false;
+    r.go();
+    CHECK (r.e().playhead (r.list.id) != g->id); // ohne Option: weiter zum nächsten Cue
+}
+
+TEST_CASE ("Slice-Sprung während der Wiedergabe")
+{
+    MediaTiming t;
+    t.fileDuration = 10.0;
+    t.sliceMarkers = { 2.0, 5.0 };
+    t.sliceCounts = { 1, -1, 1 }; // Mitte endlos
+    PlaybackProgram p;
+    p.setup (t);
+    p.advance (1.0, [] (double, double) {});
+    p.jumpToSegment (1, true);
+    CHECK (p.position() == doctest::Approx (2.0));
+    p.jumpToSegment (1, true);
+    CHECK (p.position() == doctest::Approx (5.0));
+    p.jumpToSegment (-2, true);
+    CHECK (p.position() == doctest::Approx (0.0));
+    p.jumpToSegment (2, false);
+    CHECK (p.segmentIndex() == 2);
+    p.jumpToSegment (5, true); // darüber hinaus: bleibt im letzten
+    CHECK (p.segmentIndex() == 2);
+}

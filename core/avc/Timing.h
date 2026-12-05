@@ -173,6 +173,9 @@ public:
 
     // Devamp: aktuelle Slice-Schleife bzw. Cue-Schleife nach dem laufenden Durchgang verlassen
     void devamp (DevampMode mode);
+    // Sofort an den Anfang eines Abschnitts springen (Slice-Marker): relative = gegenüber dem aktuellen.
+    // Abschnitte, die übersprungen werden (0 Durchgänge), werden in Sprungrichtung ausgelassen.
+    void jumpToSegment (int index, bool relative);
 
     int segmentIndex () const { return seg; }
     int segmentCount () const { return numSegs; }

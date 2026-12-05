@@ -672,3 +672,19 @@ TEST_CASE ("Audio: Loop-Crossfade überblendet am Loop-Punkt und kürzt jeden Du
     REQUIRE (end.has_value());
     CHECK (*end == doctest::Approx (1.8).epsilon (0.002)); // 2 × 1 s − 0,2 s
 }
+
+TEST_CASE ("Audio: Sprung zum nächsten Slice verlässt eine Endlosschleife sofort")
+{
+    using namespace audiotest;
+    Renderer r (2, 256);
+    auto s = setupFor (makeDc (3.0, 1));
+    s.timing.sliceMarkers = { 1.0, 2.0 };
+    s.timing.sliceCounts = { 1, -1, 1 };
+    REQUIRE (r.engine.start (1, s, 0.0, 0.0));
+    r.renderUntil (1.5);
+    r.engine.jumpToSlice (1, 1, true, 1.5);
+    r.renderUntil (4.0);
+    auto end = r.engine.finishedAt (1);
+    REQUIRE (end.has_value());
+    CHECK (*end == doctest::Approx (2.5).epsilon (0.01)); // letzter Abschnitt 2–3 s ab 1,5 s
+}

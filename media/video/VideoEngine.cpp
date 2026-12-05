@@ -413,6 +413,15 @@ void VideoEngine::devamp (avc::InstanceId id, avc::DevampMode mode, double at)
     in.decoder->devamp (mode, in.rateLine.positionAt (elapsedAt (in, at)));
 }
 
+void VideoEngine::jumpToSlice (avc::InstanceId id, int slice, bool relative, double at)
+{
+    std::lock_guard<std::mutex> g (lock);
+    auto it = instances.find (id);
+    if (it == instances.end() || ! it->second->decoder || it->second->still) return;
+    auto& in = *it->second;
+    in.decoder->jumpToSlice (slice, relative, in.rateLine.positionAt (elapsedAt (in, at)));
+}
+
 void VideoEngine::cueEdited (avc::InstanceId id, const avc::Cue& cue)
 {
     std::lock_guard<std::mutex> g (lock);

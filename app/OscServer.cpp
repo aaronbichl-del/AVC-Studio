@@ -204,6 +204,10 @@ bool OscServer::handleCue (const std::vector<juce::String>& parts, const OscMess
     if (action == "start" || action == "go") { controller.startCue (id); return false; }
     if (action == "stop" || action == "hardStop" || action == "hardstop") { controller.stopCue (id); return false; }
     if (action == "pause" || action == "resume" || action == "togglePause") { controller.pauseOrResumeCue (id); return false; }
+    // Slice-Sprung während der Wiedergabe (AVC-Erweiterung): /cue/<n>/sliceJump <Nr ab 1>, /nextSlice, /previousSlice
+    if (action == "nextSlice") { controller.jumpToSlice (id, 1, true); return false; }
+    if (action == "previousSlice") { controller.jumpToSlice (id, -1, true); return false; }
+    if (action == "sliceJump" && ! m.args.empty()) { controller.jumpToSlice (id, (int) m.args[0].asNumber() - 1, false); return false; }
     if (action == "panic") { controller.panicCue (id); return false; }
     if (action == "load" || action == "loadAt")
     {

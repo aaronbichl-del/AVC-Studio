@@ -57,6 +57,7 @@ public:
     void resume (avc::InstanceId id, double at);
     void automate (avc::InstanceId id, const avc::ParamRamp& ramp);
     void devamp (avc::InstanceId id, avc::DevampMode mode, double at);
+    void jumpToSlice (avc::InstanceId id, int slice, bool relative, double at);
     void cueEdited (avc::InstanceId id, const avc::Cue& cue);
     std::optional<double> finishedAt (avc::InstanceId id);
     void stopAllNow ();

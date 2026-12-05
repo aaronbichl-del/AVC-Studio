@@ -131,9 +131,28 @@ void VideoDecoder::start (const MediaTiming& t, double elapsed)
 
 void VideoDecoder::devamp (DevampMode mode, double elapsed)
 {
+    ProgramEvent e;
+    e.at = elapsed;
+    e.mode = mode;
+    addEvent (e);
+}
+
+void VideoDecoder::jumpToSlice (int slice, bool relative, double elapsed)
+{
+    ProgramEvent e;
+    e.at = elapsed;
+    e.jump = true;
+    e.relative = relative;
+    e.slice = slice;
+    addEvent (e);
+}
+
+void VideoDecoder::addEvent (const ProgramEvent& ev)
+{
+    const double elapsed = ev.at;
     {
         std::lock_guard<std::mutex> g (lock);
-        devamps.push_back ({ elapsed, mode });
+        devamps.push_back (ev);
         restartAt = elapsed;
         // Bilder nach dem Devamp-Zeitpunkt verwerfen, das aktuelle bleibt stehen
         while (! ring.empty() && ring.back()->stamp > elapsed && ring.size() > 1)
@@ -205,7 +224,7 @@ void VideoDecoder::threadLoop ()
         std::uint64_t gen;
         double startElapsed;
         MediaTiming t;
-        std::vector<std::pair<double, DevampMode>> hist;
+        std::vector<ProgramEvent> hist;
         {
             std::lock_guard<std::mutex> g (lock);
             gen = generation.load();
@@ -237,13 +256,14 @@ void VideoDecoder::threadLoop ()
             prog.setup (t);
             // Devamp-Verlauf nachspielen, dann an die Startposition
             double replayed = 0.0;
-            std::sort (hist.begin(), hist.end(), [] (auto& a, auto& b) { return a.first < b.first; });
-            for (auto& [e, m] : hist)
+            std::stable_sort (hist.begin(), hist.end(), [] (const ProgramEvent& a, const ProgramEvent& b) { return a.at < b.at; });
+            for (auto& ev : hist)
             {
-                if (e > startElapsed + 1e-9) break;
-                prog.advance (e - replayed, [] (double, double) {});
-                prog.devamp (m);
-                replayed = e;
+                if (ev.at > startElapsed + 1e-9) break;
+                prog.advance (ev.at - replayed, [] (double, double) {});
+                if (ev.jump) prog.jumpToSegment (ev.slice, ev.relative);
+                else prog.devamp (ev.mode);
+                replayed = ev.at;
             }
             prog.advance (std::max (0.0, startElapsed - replayed), [] (double, double) {});
             double cur = startElapsed;

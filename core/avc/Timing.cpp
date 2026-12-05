@@ -308,6 +308,18 @@ bool PlaybackProgram::crossfadeAt (double& otherPos, double& g) const
     return true;
 }
 
+void PlaybackProgram::jumpToSegment (int index, bool relative)
+{
+    if (done || numSegs <= 0) return;
+    int target = std::clamp (relative ? seg + index : index, 0, numSegs - 1);
+    const int dir = relative && index < 0 ? -1 : 1;
+    auto playable = [this] (int s) { return segCount[(size_t) s] != 0 && segEnd[(size_t) s] > segStart[(size_t) s]; };
+    while (target >= 0 && target < numSegs && ! playable (target)) target += dir;
+    if (target < 0 || target >= numSegs) return; // nichts Spielbares in dieser Richtung
+    stopAfterSegment = false;
+    enterSegment (target);
+}
+
 bool PlaybackProgram::findPlayableFrom (int s)
 {
     for (int i = s; i < numSegs; ++i)

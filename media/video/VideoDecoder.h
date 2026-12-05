@@ -47,6 +47,8 @@ public:
     VideoFramePtr frameFor (double elapsed);
     // Devamp ab Spielzeit elapsed
     void devamp (DevampMode mode, double elapsed);
+    // zu einem Slice-Abschnitt springen (relative: gegenüber dem aktuellen)
+    void jumpToSlice (int slice, bool relative, double elapsed);
     // Spielzeit, zu der die Wiedergabe endet (< 0 = noch unbekannt)
     double endElapsed () const { return endStamp.load(); }
     // Letztes Bild (für „Hold at end“ und Standbilder)
@@ -75,7 +77,16 @@ private:
     int capacity = 8;
 
     MediaTiming timing;
-    std::vector<std::pair<double, DevampMode>> devamps; // Verlauf, zum Nachspielen beim Neuaufsetzen
+    // Verlauf von Devamps und Slice-Sprüngen, zum Nachspielen beim Neuaufsetzen
+    struct ProgramEvent
+    {
+        double at = 0.0;
+        DevampMode mode = DevampMode::NextSlice;
+        bool jump = false, relative = false;
+        int slice = 0;
+    };
+    std::vector<ProgramEvent> devamps;
+    void addEvent (const ProgramEvent& e);
     double restartAt = 0.0;
 
     std::thread worker;

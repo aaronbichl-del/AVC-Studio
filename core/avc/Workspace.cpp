@@ -288,6 +288,7 @@ namespace
             case CueType::Group:
                 j["group"] = { { "mode", enumName (c.group.mode) }, { "shuffle", c.group.shuffle }, { "loop", c.group.loop },
                                { "crossfade", c.group.crossfade }, { "crossfadeCurve", enumName (c.group.crossfadeCurve) } };
+                if (c.group.keepPlayhead) j["group"]["keepPlayhead"] = true;
                 break;
             case CueType::CueCart:
                 j["grid"] = { c.cart.columns, c.cart.rows };
@@ -513,6 +514,7 @@ namespace
             g.loop = get (o, "loop", false);
             g.crossfade = std::max (0.0, getNum (o, "crossfade", 0.0));
             g.crossfadeCurve = getEnum (o, "crossfadeCurve", FadeCurve::SCurve);
+            g.keepPlayhead = get (o, "keepPlayhead", false);
         }
         if (auto it = j.find ("grid"); it != j.end() && it->is_array() && it->size() == 2)
         {

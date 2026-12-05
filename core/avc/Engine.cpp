@@ -76,6 +76,20 @@ void Engine::advancePlayhead (Cue& fired)
     Cue* list = ws.listOf (&fired);
     if (list == nullptr) return;
 
+    // Playlist-Gruppe mit „Playhead halten“: Playhead verlässt die Gruppe nicht
+    auto keeps = [] (const Cue* g) { return g != nullptr && g->type == CueType::Group && g->group.mode == GroupMode::Playlist && g->group.keepPlayhead; };
+    if (keeps (&fired) && ! fired.children.empty())
+    {
+        playheads[list->id] = fired.id; // GO auf die Gruppe: Playhead bleibt auf ihr
+        return;
+    }
+    if (keeps (fired.parent))
+    {
+        Cue* n = fired.nextSibling();
+        playheads[list->id] = (n != nullptr ? n : fired.parent->children.front().get())->id; // am Ende wieder das erste Kind
+        return;
+    }
+
     Cue* q = &fired;
     while (isSfae (q) && ! q->children.empty())
         q = q->children.front().get();
@@ -204,6 +218,22 @@ void Engine::devampCue (const CueId& id, DevampMode mode, double now)
         {
             host.devamp (in->id, mode, now);
             in->endFromHost = true;
+            in->actionEnd = kInfinite;
+        }
+}
+
+void Engine::jumpToSlice (const CueId& id, int slice, bool relative, double now)
+{
+    Cue* c = resolve (id);
+    if (c == nullptr) return;
+    std::vector<Instance*> v;
+    collectUnder (*c, v);
+    for (auto* in : v)
+        if (in->media && in->didAction && ! in->actionDone
+            && (in->cue->type == CueType::Audio || in->cue->type == CueType::Video))
+        {
+            host.jumpToSlice (in->id, slice, relative, now);
+            in->endFromHost = true; // Dauer ändert sich: das Ende meldet die Wiedergabe
             in->actionEnd = kInfinite;
         }
 }

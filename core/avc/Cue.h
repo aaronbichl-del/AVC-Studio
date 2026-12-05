@@ -160,6 +160,7 @@ struct GroupParams
     bool loop = false;              // Playlist
     double crossfade = 0.0;         // Playlist, Sekunden
     FadeCurve crossfadeCurve = FadeCurve::SCurve;
+    bool keepPlayhead = false;      // Playlist: Playhead bleibt in der Gruppe (nach GO auf ein Kind: nächstes Kind)
 };
 
 struct ControlParams

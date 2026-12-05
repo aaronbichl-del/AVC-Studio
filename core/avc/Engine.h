@@ -37,6 +37,8 @@ public:
     virtual void resume (InstanceId, double atTime) = 0;
     virtual void automate (InstanceId, const ParamRamp&) = 0;
     virtual void devamp (InstanceId, DevampMode, double atTime) = 0;
+    // Während der Wiedergabe zu einem Slice-Abschnitt springen (relative: +1 nächster, −1 vorheriger)
+    virtual void jumpToSlice (InstanceId, int /*slice*/, bool /*relative*/, double /*atTime*/) {}
     // Live-Änderung der Cue-Einstellungen (Pegel, Geometrie …) während der Wiedergabe
     virtual void cueEdited (InstanceId, const Cue&) {}
     // Genaue Endzeit (Engine-Uhr), sobald die Wiedergabe von selbst geendet hat
@@ -83,6 +85,8 @@ public:
     void loadCue (const CueId& id, double offset); // „Load to time“
     void resetCue (const CueId& id, double now);
     void devampCue (const CueId& id, DevampMode mode, double now);
+    // Laufende Medien-Cues (auch in Gruppen) zu einem Slice springen lassen
+    void jumpToSlice (const CueId& id, int slice, bool relative, double now);
     // Playlist: zum nächsten/vorherigen Titel springen
     void playlistStep (const CueId& groupId, int direction, double now);
 

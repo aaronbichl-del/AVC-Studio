@@ -31,6 +31,7 @@ public:
     void resume (InstanceId, double atTime) override;
     void automate (InstanceId, const ParamRamp&) override;
     void devamp (InstanceId, DevampMode, double atTime) override;
+    void jumpToSlice (InstanceId id, int slice, bool relative, double at) override;
     void cueEdited (InstanceId, const Cue&) override;
     std::optional<double> finishedAt (InstanceId) override;
     void fire (const Cue&, double atTime) override;

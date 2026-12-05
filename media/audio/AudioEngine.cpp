@@ -65,7 +65,7 @@ struct AudioEngine::RtPatches
 
 struct AudioEngine::Command
 {
-    enum class Type : std::uint8_t { Start, Stop, Pause, Resume, Ramp, Devamp, SetCrosspoint, SetPatches, StopAll };
+    enum class Type : std::uint8_t { Start, Stop, Pause, Resume, Ramp, Devamp, SetCrosspoint, SetPatches, StopAll, Jump };
     Type type = Type::Start;
     int voice = -1;
     InstanceId id = 0;
@@ -199,6 +199,8 @@ struct AudioEngine::Voice
     bool stopping = false, pausing = false;
     bool devampPending = false;
     DevampMode devampMode = DevampMode::NextSlice;
+    bool jumpPending = false, jumpRelative = false;
+    int jumpSlice = 0;
 
     float crosspointGain (int in, int out, double t) const
     {
@@ -772,6 +774,20 @@ void AudioEngine::devamp (InstanceId id, DevampMode mode, double atTime)
     pushCommand (c);
 }
 
+void AudioEngine::jumpToSlice (InstanceId id, int slice, bool relative, double atTime)
+{
+    const int v = findVoice (id);
+    if (v < 0) return;
+    Command c;
+    c.type = Command::Type::Jump;
+    c.voice = v;
+    c.id = id;
+    c.a = slice;
+    c.b = relative ? 1 : 0;
+    c.time = atTime;
+    pushCommand (c);
+}
+
 void AudioEngine::updateLevels (InstanceId id, const VoiceSetup& s)
 {
     const int v = findVoice (id);
@@ -917,6 +933,7 @@ void AudioEngine::applyCommand (const Command& c)
             v.stopTime = v.pauseTime = v.resumeTime = kInfinite;
             v.stopping = v.pausing = false;
             v.devampPending = false;
+            v.jumpPending = false;
             v.env = v.fadeInAtStart ? 0.0f : 1.0f;
             v.envStep = v.fadeInAtStart ? 1.0f / kDeclickSamples : 0.0f;
             active[(size_t) numActive++] = c.voice;
@@ -990,6 +1007,11 @@ void AudioEngine::applyCommand (const Command& c)
         case Command::Type::Devamp:
             v.devampPending = true;
             v.devampMode = c.mode;
+            break;
+        case Command::Type::Jump:
+            v.jumpPending = true;
+            v.jumpSlice = c.a;
+            v.jumpRelative = c.b != 0;
             break;
         case Command::Type::SetCrosspoint:
             if (c.a >= 0 && c.a < kMaxFileChannels && c.b >= 0 && c.b < kMaxCueOutputs)
@@ -1131,6 +1153,11 @@ void AudioEngine::renderVoice (Voice& v, float* const* outputs, int numOutputs, 
     {
         v.program.devamp (v.devampMode);
         v.devampPending = false;
+    }
+    if (v.jumpPending && ! live)
+    {
+        v.program.jumpToSegment (v.jumpSlice, v.jumpRelative); // Sprung zum Blockbeginn
+        v.jumpPending = false;
     }
 
     const int stopIdx = v.stopTime < blockEnd ? sampleAt (v.stopTime) : numSamples + 1;

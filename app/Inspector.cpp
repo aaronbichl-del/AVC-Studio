@@ -1719,6 +1719,9 @@ void Inspector::buildGroup (PropPage& p)
     p.add (std::make_unique<BoolProp> (juce::String(), tr ("wiederholen, bis gestoppt"),
         [this] { return read<bool> ([] (const Cue& c) { return c.group.loop; }); },
         [this] (bool b) { write (tr ("Playlist wiederholen"), [b] (Cue& c) { c.group.loop = b; }, nullptr); }));
+    p.add (std::make_unique<BoolProp> (tr ("Playhead halten"), tr ("Playlist: Playhead bleibt in der Gruppe"),
+        [this] { return read<bool> ([] (const Cue& c) { return c.group.keepPlayhead; }); },
+        [this] (bool b) { write (tr ("Playhead halten"), [b] (Cue& c) { c.group.keepPlayhead = b; }, nullptr); }));
     p.add (std::make_unique<TextProp> (tr ("Crossfade"),
         [this] { return formatTime (read<double> ([] (const Cue& c) { return c.group.crossfade; })); },
         [this] (const juce::String& t) { double v; if (! parseTime (t, v) || ! std::isfinite (v) || v < 0) return false; write (tr ("Crossfade ändern"), [v] (Cue& c) { c.group.crossfade = v; }, nullptr); return true; }));
