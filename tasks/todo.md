@@ -129,7 +129,7 @@ Reihenfolge: kleine Lücken zuerst, je Punkt Test + CI-Prüfung, dann Download-O
 - [ ] M Wünsche aus der QLab-Gemeinde (Auftrag 05.12., 22:11):
   - [ ] Browser als Video-Eingang (Webseite mit Alpha und Ton als Cue/Ebene)
   - [ ] NDI als Eingang (zusammen mit H)
-  - [ ] Loop-Crossfade für Audio (Überblendzeit am Loop-Punkt)
+  - [x] Loop-Crossfade für Audio (Überblendzeit am Loop-Punkt; Zeit & Loops → Loop-Überblendung)
   - [ ] Netzwerk-Patches einzeln ein-/ausschalten (Häkchen, per OSC/MIDI/Script steuerbar)
   - [ ] Playhead in Playlist-Gruppen halten (Option statt „KEEP“ im Namen)
   - [ ] Während der Wiedergabe zu Slice-Markern springen
