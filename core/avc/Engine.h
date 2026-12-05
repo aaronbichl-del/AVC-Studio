@@ -30,6 +30,8 @@ public:
     // Medien vorladen, damit der Start ohne Verzögerung gelingt (offset = Sekunden in die Aktion)
     virtual void prepare (const Cue&, double /*offset*/) {}
     virtual void start (InstanceId, const Cue&, double atTime, double offset) = 0;
+    // Sofort-Aktionen (Netzwerk, MIDI, Script) zum Zeitpunkt atTime ausführen
+    virtual void fire (const Cue&, double /*atTime*/) {}
     virtual void stop (InstanceId, double atTime) = 0;
     virtual void pause (InstanceId, double atTime) = 0;
     virtual void resume (InstanceId, double atTime) = 0;

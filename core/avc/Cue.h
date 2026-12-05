@@ -124,6 +124,66 @@ struct ControlParams
     double stopFade = 0.0;          // Stop-Cue: optionales Ausblenden (0 = sofort)
 };
 
+// Mic-Cue: Live-Eingänge des Audiogeräts über Matrix und Patch ausgeben
+struct MicParams
+{
+    std::string patch;
+    std::vector<int> inputs { 0 };      // Eingangskanäle des Geräts (0-basiert), je ein Matrix-Eingang
+    double mainDb = 0.0;
+    std::vector<double> outputDb;
+    std::vector<Crosspoint> crosspoints; // leer = Eingang n → Ausgang n (Mono auf 1+2)
+    double duration = kInfinite;
+};
+
+// Licht: Zielwerte für Parameter von Scheinwerfern (0–100 %)
+struct LightLevel
+{
+    std::string fixture;        // Kennung des Scheinwerfers im Licht-Patch
+    std::string param = "intensity";
+    double value = 0.0;
+};
+
+struct LightParams
+{
+    std::vector<LightLevel> levels;
+    double fadeTime = 3.0;
+    FadeCurve curve = FadeCurve::Linear;
+    std::string command;        // Licht-Befehlszeile (z. B. „1-4 @ 50“), wird in levels übersetzt
+};
+
+// Netzwerk-Cue: OSC- oder UDP-Nachricht senden
+struct NetworkParams
+{
+    std::string patch;          // Kennung des Netzwerk-Patches (Ziel)
+    std::string message = "/cue/1/start"; // OSC: Adresse und Argumente; UDP: Klartext
+};
+
+struct MidiParams
+{
+    MidiKind kind = MidiKind::NoteOn;
+    int channel = 1;            // 1–16
+    int data1 = 60;             // Note, Controller, Programm
+    int data2 = 127;            // Velocity, Wert
+    // MIDI Show Control
+    int mscDevice = 0;          // 0–127 (127 = alle)
+    int mscCommandFormat = 1;   // 1 = Licht, 0x10 = Ton …
+    int mscCommand = 1;         // 1 = GO, 2 = STOP, 3 = RESUME, 0x0A = RESET …
+    std::string mscCue, mscList;
+    std::string sysex;          // Hex-Bytes ohne F0/F7
+};
+
+struct TimecodeParams
+{
+    TimecodeFormat format = TimecodeFormat::Fps25;
+    double startTime = 3600.0;  // 01:00:00:00
+    double duration = kInfinite;
+};
+
+struct ScriptParams
+{
+    std::string code = "// avc.go(); avc.start(\"5\");";
+};
+
 struct CartParams
 {
     int columns = 4, rows = 3;
@@ -144,6 +204,10 @@ struct Cue
     ContinueMode continueMode = ContinueMode::None;
     SecondTrigger secondTrigger = SecondTrigger::DoNothing;
     std::string hotkey;       // z. B. "F5" oder "Ctrl+1"
+    std::string midiTrigger;  // z. B. "note 1 60", "cc 1 20 127", "pc 1 5" (leer = keiner)
+    double timecodeTrigger = -1.0; // Sekunden; < 0 = kein Auslöser
+    double fadeInTime = 0.0;  // integrierte Ein-/Ausblendung (Audio, Video)
+    double fadeOutTime = 0.0;
     CueId target;             // Ziel-Cue für Steuer- und Fade-Cues
     int cartRow = 0, cartColumn = 0; // Position in einem Cue-Cart
 
@@ -154,6 +218,12 @@ struct Cue
     GroupParams group;
     ControlParams control;
     CartParams cart;
+    MicParams mic;
+    LightParams light;
+    NetworkParams network;
+    MidiParams midi;
+    TimecodeParams timecode;
+    ScriptParams script;
 
     std::vector<std::unique_ptr<Cue>> children; // Group, CueList, CueCart
     Cue* parent = nullptr;                      // nicht besitzend

@@ -31,7 +31,16 @@ namespace
         { CueType::Group, "group" }, { CueType::CueList, "cueList" }, { CueType::CueCart, "cueCart" },
         { CueType::Start, "start" }, { CueType::Stop, "stop" }, { CueType::Pause, "pause" }, { CueType::Load, "load" },
         { CueType::Reset, "reset" }, { CueType::GoTo, "goto" }, { CueType::Target, "target" }, { CueType::Arm, "arm" },
-        { CueType::Disarm, "disarm" }, { CueType::Devamp, "devamp" }, { CueType::Wait, "wait" }, { CueType::Memo, "memo" }
+        { CueType::Disarm, "disarm" }, { CueType::Devamp, "devamp" }, { CueType::Wait, "wait" }, { CueType::Memo, "memo" },
+        { CueType::Mic, "mic" }, { CueType::Light, "light" }, { CueType::Network, "network" }, { CueType::Midi, "midi" },
+        { CueType::Timecode, "timecode" }, { CueType::Script, "script" }
+    };
+    const std::pair<MidiKind, const char*> midiKinds[] = {
+        { MidiKind::NoteOn, "noteOn" }, { MidiKind::NoteOff, "noteOff" }, { MidiKind::ControlChange, "cc" },
+        { MidiKind::ProgramChange, "programChange" }, { MidiKind::PitchBend, "pitchBend" }, { MidiKind::Msc, "msc" }, { MidiKind::SysEx, "sysex" }
+    };
+    const std::pair<TimecodeFormat, const char*> tcFormats[] = {
+        { TimecodeFormat::Fps25, "25" }, { TimecodeFormat::Fps24, "24" }, { TimecodeFormat::Fps2997Drop, "29.97df" }, { TimecodeFormat::Fps30, "30" }
     };
     const std::pair<ContinueMode, const char*> continueModes[] = {
         { ContinueMode::None, "none" }, { ContinueMode::AutoContinue, "autoContinue" }, { ContinueMode::AutoFollow, "autoFollow" }
@@ -81,6 +90,11 @@ bool parseEnum (const std::string& s, BlendMode& v) { return reverse (blendModes
 const char* enumName (TextAlign v) { return lookup (textAligns, v); }
 bool parseEnum (const std::string& s, TextAlign& v) { return reverse (textAligns, s, v); }
 
+const char* enumName (MidiKind v) { return lookup (midiKinds, v); }
+bool parseEnum (const std::string& s, MidiKind& v) { return reverse (midiKinds, s, v); }
+const char* enumName (TimecodeFormat v) { return lookup (tcFormats, v); }
+bool parseEnum (const std::string& s, TimecodeFormat& v) { return reverse (tcFormats, s, v); }
+
 const char* displayName (CueType t)
 {
     switch (t)
@@ -104,11 +118,21 @@ const char* displayName (CueType t)
         case CueType::Devamp:  return "Devamp";
         case CueType::Wait:    return "Wait";
         case CueType::Memo:    return "Memo";
+        case CueType::Mic:     return "Mic";
+        case CueType::Light:   return "Licht";
+        case CueType::Network: return "Netzwerk";
+        case CueType::Midi:    return "MIDI";
+        case CueType::Timecode: return "Timecode";
+        case CueType::Script:  return "Script";
     }
     return "?";
 }
 
-bool isMediaCue (CueType t) { return t == CueType::Audio || t == CueType::Video || t == CueType::Text; }
+bool isMediaCue (CueType t)
+{
+    return t == CueType::Audio || t == CueType::Video || t == CueType::Text || t == CueType::Mic || t == CueType::Light || t == CueType::Timecode;
+}
+bool isInstantHostCue (CueType t) { return t == CueType::Network || t == CueType::Midi || t == CueType::Script; }
 
 bool needsCueTarget (CueType t)
 {
@@ -124,7 +148,7 @@ bool needsCueTarget (CueType t)
 }
 
 bool isContainer (CueType t) { return t == CueType::Group || t == CueType::CueList || t == CueType::CueCart; }
-bool hasDuration (CueType t) { return t == CueType::Fade || t == CueType::Wait || t == CueType::Text; }
+bool hasDuration (CueType t) { return t == CueType::Fade || t == CueType::Wait || t == CueType::Text || t == CueType::Light; }
 
 double dbToGain (double db) { return db <= -150.0 ? 0.0 : std::pow (10.0, db / 20.0); }
 double gainToDb (double g) { return g <= 1e-8 ? kSilentDb : 20.0 * std::log10 (g); }

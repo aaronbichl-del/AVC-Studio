@@ -404,6 +404,19 @@ void Engine::beginAction (Instance& in, double at)
         return;
     }
 
+    if (isInstantHostCue (c.type))
+    {
+        const std::string why = host.brokenReason (c);
+        if (! why.empty())
+        {
+            log ("Cue " + (c.number.empty() ? c.displayName() : c.number) + " wird übersprungen: " + why);
+            return;
+        }
+        host.fire (c, at);
+        in.didAction = true;
+        return;
+    }
+
     Cue* target = needsCueTarget (c.type) ? resolve (effectiveTarget (c)) : nullptr;
     if (needsCueTarget (c.type) && target == nullptr)
     {
@@ -884,7 +897,7 @@ CueStatus Engine::status (const Cue& cue, double now) const
         return action ? CueStatus::Running : (paused ? CueStatus::Paused : CueStatus::PreWait);
     if (loaded.count (cue.id))
         return CueStatus::Loaded;
-    if (isMediaCue (cue.type) && ! host.brokenReason (cue).empty())
+    if ((isMediaCue (cue.type) || isInstantHostCue (cue.type)) && ! host.brokenReason (cue).empty())
         return CueStatus::Broken;
     if (needsCueTarget (cue.type) && resolve (effectiveTarget (cue)) == nullptr)
         return CueStatus::Broken;

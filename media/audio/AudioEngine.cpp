@@ -79,6 +79,8 @@ struct AudioEngine::Voice
     std::array<XRamp, kMaxCrosspointRamps> xramps;
     double startTime = 0.0;
     bool fadeInAtStart = false;
+    bool isMic = false;
+    std::array<int, kMaxFileChannels> micInputs {};
 
     // nur Audio-Thread
     State state = State::Idle;
@@ -270,6 +272,7 @@ bool AudioEngine::start (InstanceId id, const VoiceSetup& s, double atTime, doub
 
     Voice& voice = *voices[(size_t) v];
     voice.id = id;
+    voice.isMic = false;
     voice.data = s.data.get();
     voice.inChannels = std::min (s.data->numChannels(), kMaxFileChannels);
     voice.fileRate = s.data->sampleRate > 0.0 ? s.data->sampleRate : sr;
@@ -298,6 +301,52 @@ bool AudioEngine::start (InstanceId id, const VoiceSetup& s, double atTime, doub
     slot.data = s.data;
     finished.erase (id);
 
+    Command c;
+    c.type = Command::Type::Start;
+    c.voice = v;
+    c.id = id;
+    c.time = atTime;
+    pushCommand (c);
+    return true;
+}
+
+bool AudioEngine::startMic (InstanceId id, const MicSetup& m, double atTime)
+{
+    drainReturns();
+    if (m.inputs.empty())
+        return false;
+    int v = -1;
+    for (int i = 0; i < kMaxVoices; ++i)
+        if (! slots[(size_t) i].busy) { v = i; break; }
+    if (v < 0)
+    {
+        dropped.fetch_add (1);
+        return false;
+    }
+    Voice& voice = *voices[(size_t) v];
+    voice.id = id;
+    voice.isMic = true;
+    voice.data = nullptr;
+    voice.inChannels = std::min ((int) m.inputs.size(), kMaxFileChannels);
+    for (int i = 0; i < voice.inChannels; ++i) voice.micInputs[(size_t) i] = m.inputs[(size_t) i];
+    voice.rate = 1.0;
+    auto it = patchIndex.find (m.patch);
+    voice.patch = it != patchIndex.end() ? it->second : 0;
+    voice.cueOutputs = voice.patch < (int) patchOutputs.size() ? patchOutputs[(size_t) voice.patch] : 2;
+    VoiceSetup vs;
+    vs.crosspoints = m.crosspoints;
+    buildStaticMatrix (voice, vs, voice.cueOutputs);
+    voice.main.reset (m.mainDb);
+    for (int o = 0; o < kMaxCueOutputs; ++o)
+        voice.outs[(size_t) o].reset (o < (int) m.outputDb.size() ? m.outputDb[(size_t) o] : 0.0);
+    for (auto& x : voice.xramps) x.in = x.out = -1;
+    voice.startTime = atTime;
+    voice.fadeInAtStart = true;
+    auto& slot = slots[(size_t) v];
+    slot.busy = true;
+    slot.id = id;
+    slot.data.reset();
+    finished.erase (id);
     Command c;
     c.type = Command::Type::Start;
     c.voice = v;
@@ -549,8 +598,10 @@ void AudioEngine::applyCommand (const Command& c)
     }
 }
 
-void AudioEngine::process (float* const* outputs, int numOutputs, int numSamples, double blockStartTime)
+void AudioEngine::process (const float* const* inputs, int numInputs, float* const* outputs, int numOutputs, int numSamples, double blockStartTime)
 {
+    currentInputs = inputs;
+    currentNumInputs = inputs != nullptr ? numInputs : 0;
     // große Blöcke in Teilstücke zerlegen
     if (numSamples > maxBlock)
     {
@@ -559,9 +610,13 @@ void AudioEngine::process (float* const* outputs, int numOutputs, int numSamples
         while (done < numSamples)
         {
             const int n = std::min (maxBlock, numSamples - done);
+            std::array<const float*, kMaxDeviceOutputs> subIn {};
             for (int c = 0; c < std::min (numOutputs, kMaxDeviceOutputs); ++c)
                 sub[(size_t) c] = outputs[c] + done;
-            process (sub.data(), std::min (numOutputs, kMaxDeviceOutputs), n, blockStartTime + done / sr);
+            for (int c = 0; c < std::min (numInputs, kMaxDeviceOutputs); ++c)
+                subIn[(size_t) c] = inputs != nullptr && inputs[c] != nullptr ? inputs[c] + done : nullptr;
+            process (inputs != nullptr ? subIn.data() : nullptr, std::min (numInputs, kMaxDeviceOutputs), sub.data(),
+                     std::min (numOutputs, kMaxDeviceOutputs), n, blockStartTime + done / sr);
             done += n;
         }
         return;
@@ -659,7 +714,7 @@ void AudioEngine::renderVoice (Voice& v, float* const* outputs, int numOutputs, 
         v.envStep = 1.0f / kDeclickSamples;
     }
 
-    if (v.devampPending)
+    if (v.devampPending && ! v.isMic)
     {
         v.program.devamp (v.devampMode);
         v.devampPending = false;
@@ -668,10 +723,9 @@ void AudioEngine::renderVoice (Voice& v, float* const* outputs, int numOutputs, 
     const int stopIdx = v.stopTime < blockEnd ? sampleAt (v.stopTime) : numSamples + 1;
     const int pauseIdx = v.pauseTime < blockEnd ? sampleAt (v.pauseTime) : numSamples + 1;
 
-    const AudioData& d = *v.data;
-    const int frames = (int) d.numFrames();
+    const int frames = v.isMic ? 0 : (int) v.data->numFrames();
     const int inCh = v.inChannels;
-    const float* const* src = d.samples.getArrayOfReadPointers();
+    const float* const* src = v.isMic ? nullptr : v.data->samples.getArrayOfReadPointers();
     const double step = v.rate / sr; // Dateisekunden je Ausgabesample
     float* tmp = scratch.data();
     const int stride = maxBlock;
@@ -689,6 +743,30 @@ void AudioEngine::renderVoice (Voice& v, float* const* outputs, int numOutputs, 
         {
             v.pausing = true;
             v.envStep = -1.0f / kDeclickSamples;
+        }
+        if (v.isMic)
+        {
+            for (int c = 0; c < inCh; ++c)
+            {
+                const int dev = v.micInputs[(size_t) c];
+                const float y = (dev >= 0 && dev < currentNumInputs && currentInputs[dev] != nullptr) ? currentInputs[dev][i] : 0.0f;
+                tmp[(size_t) c * (size_t) stride + (size_t) i] = y * v.env;
+            }
+            if (v.envStep != 0.0f)
+            {
+                v.env += v.envStep;
+                if (v.env >= 1.0f) { v.env = 1.0f; v.envStep = 0.0f; }
+                if (v.env <= 0.0f)
+                {
+                    v.env = 0.0f;
+                    v.envStep = 0.0f;
+                    e = i + 1;
+                    if (v.stopping) { done = true; break; }
+                    if (v.pausing) { paused = true; break; }
+                }
+            }
+            e = i + 1;
+            continue;
         }
         if (v.program.finished())
         {

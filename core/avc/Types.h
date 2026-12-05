@@ -19,8 +19,12 @@ enum class CueType
 {
     Audio, Video, Text, Fade,
     Group, CueList, CueCart,
-    Start, Stop, Pause, Load, Reset, GoTo, Target, Arm, Disarm, Devamp, Wait, Memo
+    Start, Stop, Pause, Load, Reset, GoTo, Target, Arm, Disarm, Devamp, Wait, Memo,
+    Mic, Light, Network, Midi, Timecode, Script
 };
+
+enum class MidiKind { NoteOn, NoteOff, ControlChange, ProgramChange, PitchBend, Msc, SysEx };
+enum class TimecodeFormat { Fps24, Fps25, Fps2997Drop, Fps30 };
 
 enum class ContinueMode { None, AutoContinue, AutoFollow };
 
@@ -57,11 +61,16 @@ const char* enumName (BlendMode);
 bool parseEnum (const std::string&, BlendMode&);
 const char* enumName (TextAlign);
 bool parseEnum (const std::string&, TextAlign&);
+const char* enumName (MidiKind);
+bool parseEnum (const std::string&, MidiKind&);
+const char* enumName (TimecodeFormat);
+bool parseEnum (const std::string&, TimecodeFormat&);
 
 // Deutscher Anzeigename eines Cue-Typs (UTF-8)
 const char* displayName (CueType);
 
-bool isMediaCue (CueType);      // Audio, Video, Text
+bool isMediaCue (CueType);      // Audio, Video, Text, Mic, Light, Timecode (Host spielt sie ab)
+bool isInstantHostCue (CueType); // Network, Midi, Script (Host führt sie sofort aus)
 bool needsCueTarget (CueType);  // Fade, Start, Stop, …
 bool isContainer (CueType);     // Group, CueList, CueCart
 bool hasDuration (CueType);     // Typen, deren Dauer der Nutzer einstellt (Fade, Wait, Text)

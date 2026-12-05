@@ -44,6 +44,45 @@ struct VideoStage
     std::vector<StageOutput> outputs { StageOutput {} };
 };
 
+// Netzwerk-Ziel für Netzwerk-Cues
+struct NetworkPatch
+{
+    std::string id = makeId();
+    std::string name = "Netzwerk 1";
+    std::string host = "127.0.0.1";
+    int port = 53000;
+    bool osc = true;            // false = reiner UDP-Text
+};
+
+// Scheinwerfer im Licht-Patch
+struct Fixture
+{
+    std::string id = makeId();
+    std::string name = "1";     // Kurzname, in der Befehlszeile verwendet (z. B. „1“, „Front“)
+    int universe = 0;           // Art-Net-Universum (0-basiert) bzw. sACN-Universum − 1
+    int address = 1;            // DMX-Startadresse 1–512
+    std::vector<std::string> channels { "intensity" }; // Parameter je Kanal, z. B. intensity, red, green, blue
+};
+
+struct LightSettings
+{
+    bool artnet = true;
+    bool sacn = false;
+    std::string artnetHost = "255.255.255.255"; // Broadcast oder Knoten-IP
+    std::vector<Fixture> fixtures;
+};
+
+struct ControlSettings
+{
+    bool oscEnabled = true;
+    int oscPort = 53000;        // wie QLab
+    std::string midiInput;      // Name des MIDI-Eingangs (leer = alle)
+    std::string midiOutput;     // Name des MIDI-Ausgangs
+    bool mscReceive = true;
+    int mscDeviceId = 0;
+    bool timecodeEnabled = false; // MTC empfangen und Timecode-Auslöser auswerten
+};
+
 struct WorkspaceSettings
 {
     std::vector<AudioPatch> patches;
@@ -57,6 +96,10 @@ struct WorkspaceSettings
     double sampleRate = 48000.0;
     int bufferSize = 256;
     int deviceOutputs = 2;          // Anzahl genutzter Gerätekanäle (Anzeige, Patch-Editor)
+    int deviceInputs = 0;           // Anzahl genutzter Eingänge (Mic-Cues)
+    std::vector<NetworkPatch> networkPatches;
+    LightSettings light;
+    ControlSettings control;
 };
 
 class Workspace
@@ -79,6 +122,8 @@ public:
 
     const AudioPatch* findPatch (const std::string& id) const;
     const VideoStage* findStage (const std::string& id) const;
+    const NetworkPatch* findNetworkPatch (const std::string& id) const;
+    const Fixture* findFixture (const std::string& idOrName) const;
 
     Cue* addList (CueType type = CueType::CueList);
 

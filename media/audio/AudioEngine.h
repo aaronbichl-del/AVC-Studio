@@ -37,6 +37,16 @@ struct VoiceSetup
     double trimDb = 0.0;
 };
 
+// Live-Eingang (Mic-Cue)
+struct MicSetup
+{
+    std::string patch;
+    std::vector<int> inputs;             // Gerätekanäle
+    double mainDb = 0.0;
+    std::vector<double> outputDb;
+    std::vector<Crosspoint> crosspoints; // leer = Eingang n → Ausgang n
+};
+
 class AudioEngine
 {
 public:
@@ -50,6 +60,7 @@ public:
 
     // ---- Steuerung (Engine-Thread)
     bool start (InstanceId id, const VoiceSetup& setup, double atTime, double offset);
+    bool startMic (InstanceId id, const MicSetup& setup, double atTime);
     void stop (InstanceId id, double atTime);
     void pause (InstanceId id, double atTime);
     void resume (InstanceId id, double atTime);
@@ -62,7 +73,11 @@ public:
     int activeVoiceCount () const { return activeCount.load(); }
 
     // ---- Verarbeitung (Audio-Thread)
-    void process (float* const* outputs, int numOutputs, int numSamples, double blockStartTime);
+    void process (float* const* outputs, int numOutputs, int numSamples, double blockStartTime)
+    {
+        process (nullptr, 0, outputs, numOutputs, numSamples, blockStartTime);
+    }
+    void process (const float* const* inputs, int numInputs, float* const* outputs, int numOutputs, int numSamples, double blockStartTime);
 
     // Pegelanzeige je Gerätekanal (linear, Spitzenwert seit letzter Abfrage)
     float takePeak (int channel);
@@ -78,6 +93,8 @@ private:
     void pushCommand (const Command& c);
     void applyCommand (const Command& c);
     void renderVoice (Voice& v, float* const* outputs, int numOutputs, int numSamples, double blockStart);
+    const float* const* currentInputs = nullptr;
+    int currentNumInputs = 0;
     void buildStaticMatrix (Voice& v, const VoiceSetup& s, int cueOutputs);
     int findVoice (InstanceId id) const;
 

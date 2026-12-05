@@ -1,0 +1,105 @@
+// AVC Studio – Show Control: OSC (QLab-kompatibel), MIDI/MSC, Timecode (MTC), Netzwerk- und Script-Cues
+// SPDX-License-Identifier: AGPL-3.0-or-later
+#pragma once
+
+#include <avc/Workspace.h>
+
+#include <juce_audio_devices/juce_audio_devices.h>
+#include <juce_osc/juce_osc.h>
+
+#include <map>
+#include <mutex>
+#include <optional>
+
+namespace avc::media { class EngineClock; }
+
+namespace avc::app
+{
+class ShowController;
+
+// Zeitangabe in Timecode-Rahmen
+struct Timecode
+{
+    int hours = 0, minutes = 0, seconds = 0, frames = 0;
+    static double fps (TimecodeFormat f);
+    static Timecode fromSeconds (double s, TimecodeFormat f);
+    double toSeconds (TimecodeFormat f) const;
+    juce::String toString () const;
+};
+
+// Bausteine, die sich ohne Geräte prüfen lassen
+namespace showcontrol
+{
+    // „/cue/1/start 1 2.5 "Text"“ → OSC-Nachricht; false bei Syntaxfehler
+    bool parseOscMessage (const juce::String& text, juce::OSCMessage& out, juce::String& error);
+    // MIDI-Nachricht(en) für einen MIDI-Cue
+    std::vector<juce::MidiMessage> buildMidi (const MidiParams& p, juce::String& error);
+    // MIDI-Auslöser eines Cues prüfen („note 1 60“, „cc 1 20 127“, „pc 1 5“)
+    bool matchesTrigger (const std::string& trigger, const juce::MidiMessage& m);
+    // MTC-Viertelbild k (0–7) für eine Zeit
+    juce::MidiMessage quarterFrame (int piece, const Timecode& tc, TimecodeFormat f);
+    // MSC-Befehl auslesen (GO/STOP/…); liefert false, wenn keine MSC-Nachricht
+    struct Msc
+    {
+        int device = 0, format = 0, command = 0;
+        juce::String cue, list;
+    };
+    bool parseMsc (const juce::MidiMessage& m, Msc& out);
+}
+
+class ShowControl : private juce::OSCReceiver::Listener<juce::OSCReceiver::MessageLoopCallback>,
+                    private juce::MidiInputCallback
+{
+public:
+    ShowControl (ShowController& controller, const media::EngineClock& clock);
+    ~ShowControl() override;
+
+    // Einstellungen übernehmen (OSC-Port, MIDI-Geräte, Netzwerk-Patches)
+    void configure (const WorkspaceSettings& settings);
+
+    // ---- vom Engine-Thread
+    std::string brokenReason (const Cue& c) const;
+    void fire (const Cue& c, double atTime);                 // Netzwerk, MIDI, Script
+    void startTimecode (InstanceId id, const Cue& c, double atTime, double offset);
+    void stopTimecode (InstanceId id, double atTime);
+    void pauseTimecode (InstanceId id, double atTime);
+    void resumeTimecode (InstanceId id, double atTime);
+    std::optional<double> timecodeFinishedAt (InstanceId id);
+
+    // Anzeige
+    juce::String lastIncoming () const;
+    juce::String receivedTimecode () const;
+    static juce::StringArray midiInputNames ();
+    static juce::StringArray midiOutputNames ();
+
+private:
+    void oscMessageReceived (const juce::OSCMessage&) override;
+    void oscBundleReceived (const juce::OSCBundle&) override;
+    void handleIncomingMidiMessage (juce::MidiInput*, const juce::MidiMessage&) override;
+    void handleMidiOnMessageThread (const juce::MidiMessage&);
+    void handleTimecode (double seconds);
+    void runScript (const std::string& code, const std::string& cueName);
+    void sendMidi (const juce::MidiMessage& m);
+    void noteIncoming (const juce::String& text);
+
+    class TimecodeThread;
+
+    ShowController& controller;
+    const media::EngineClock& clock;
+    juce::OSCReceiver oscIn;
+    int oscPort = 0;
+    std::map<std::string, std::unique_ptr<juce::OSCSender>> senders; // je Netzwerk-Patch
+    std::vector<NetworkPatch> networkPatches;
+    std::vector<std::unique_ptr<juce::MidiInput>> midiInputs;
+    std::unique_ptr<juce::MidiOutput> midiOut;
+    mutable std::mutex lock;
+    ControlSettings settings;
+    juce::String incoming;
+    // MTC-Empfang
+    int mtcPieces[8] {};
+    int mtcMask = 0;
+    TimecodeFormat mtcFormat = TimecodeFormat::Fps25;
+    double lastTimecode = -1.0;
+    std::unique_ptr<TimecodeThread> tcThread;
+};
+} // namespace avc::app

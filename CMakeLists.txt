@@ -25,6 +25,7 @@ add_library(avc_core STATIC
     core/avc/Cue.cpp core/avc/Cue.h
     core/avc/Workspace.cpp core/avc/Workspace.h
     core/avc/Engine.cpp core/avc/Engine.h
+    core/avc/LightCommand.cpp core/avc/LightCommand.h
     core/avc/UndoStack.h)
 target_include_directories(avc_core PUBLIC core third_party)
 
@@ -81,7 +82,8 @@ set(AVC_MEDIA_SOURCES
     media/video/MediaProbe.cpp media/video/MediaProbe.h
     media/video/FfmpegAudio.cpp media/video/FfmpegAudio.h
     media/video/VideoDecoder.cpp media/video/VideoDecoder.h
-    media/video/VideoEngine.cpp media/video/VideoEngine.h)
+    media/video/VideoEngine.cpp media/video/VideoEngine.h
+    media/light/DmxEngine.cpp media/light/DmxEngine.h)
 
 set(AVC_JUCE_DEFS
     JUCE_USE_CURL=0
@@ -117,6 +119,8 @@ if(AVC_BUILD_APP)
         avc_core avc_ffmpeg AVCFonts
         juce::juce_gui_extra
         juce::juce_opengl
+        juce::juce_osc
+        juce::juce_javascript
         juce::juce_audio_utils
         juce::juce_audio_devices
         juce::juce_audio_formats

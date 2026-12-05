@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 #include "AppHost.h"
 
+#include "ShowControl.h"
+
 #include <juce_core/juce_core.h>
 
 namespace avc::app
@@ -116,6 +118,17 @@ std::string AppHost::brokenReason (const Cue& c)
         case CueType::Video:
         case CueType::Text:
             return video.brokenReason (c);
+        case CueType::Light:
+            return dmx != nullptr ? dmx->brokenReason (c) : "Licht nicht verfügbar";
+        case CueType::Mic:
+            if (c.mic.inputs.empty()) return "Keine Eingänge gewählt";
+            if (ws.findPatch (c.mic.patch) == nullptr) return "Kein Audio-Patch gewählt";
+            return {};
+        case CueType::Network:
+        case CueType::Midi:
+        case CueType::Script:
+        case CueType::Timecode:
+            return control != nullptr ? control->brokenReason (c) : "Show Control nicht verfügbar";
         default:
             return {};
     }
@@ -169,6 +182,28 @@ void AppHost::start (InstanceId id, const Cue& c, double atTime, double offset)
             s.data = files.loadNow (c.audio.file, err);
         }
         audio.start (id, s, atTime, offset);
+        scheduleIntegratedFades (id, c, atTime, offset);
+        return;
+    }
+    if (c.type == CueType::Mic)
+    {
+        media::MicSetup m;
+        m.patch = c.mic.patch;
+        m.inputs = c.mic.inputs;
+        m.mainDb = c.mic.mainDb;
+        m.outputDb = c.mic.outputDb;
+        m.crosspoints = c.mic.crosspoints;
+        audio.startMic (id, m, atTime);
+        return;
+    }
+    if (c.type == CueType::Timecode)
+    {
+        if (control != nullptr) control->startTimecode (id, c, atTime, offset);
+        return;
+    }
+    if (c.type == CueType::Light)
+    {
+        if (dmx != nullptr) dmx->start (id, c, atTime);
         return;
     }
     if (c.type == CueType::Video || c.type == CueType::Text)
@@ -181,7 +216,48 @@ void AppHost::start (InstanceId id, const Cue& c, double atTime, double offset)
             if (s.data != nullptr)
                 audio.start (id, s, atTime, offset);
         }
+        scheduleIntegratedFades (id, c, atTime, offset);
     }
+}
+
+void AppHost::scheduleIntegratedFades (InstanceId id, const Cue& c, double atTime, double offset)
+{
+    // Ein-/Ausblendung direkt im Cue: als Rampen auf Pegel und Deckkraft
+    const double fin = c.fadeInTime, fout = c.fadeOutTime;
+    if (fin <= 0.0 && fout <= 0.0) return;
+    const double mainDb = c.type == CueType::Audio ? c.audio.mainDb : c.video.mainDb;
+    const double opacity = c.type == CueType::Text ? c.text.opacity : c.video.opacity;
+    auto ramp = [&] (ParamId::Kind k, bool hasFrom, double from, double to, double start, double dur)
+    {
+        ParamRamp r;
+        r.param = { k };
+        r.hasFrom = hasFrom;
+        r.from = from;
+        r.to = to;
+        r.startTime = start;
+        r.duration = dur;
+        r.curve = FadeCurve::SCurve;
+        automate (id, r);
+    };
+    if (fin > offset)
+    {
+        const double remaining = fin - offset;
+        const double progress = offset / fin;
+        ramp (ParamId::Kind::MainLevel, true, kMinFadeDb + (mainDb - kMinFadeDb) * progress, mainDb, atTime, remaining);
+        if (c.type != CueType::Audio) ramp (ParamId::Kind::Opacity, true, opacity * progress, opacity, atTime, remaining);
+    }
+    const double dur = c.actionDuration();
+    if (fout > 0.0 && std::isfinite (dur) && dur - offset > 0.0)
+    {
+        const double start = atTime + std::max (0.0, dur - offset - fout);
+        ramp (ParamId::Kind::MainLevel, false, 0.0, kSilentDb, start, std::min (fout, dur - offset));
+        if (c.type != CueType::Audio) ramp (ParamId::Kind::Opacity, false, 0.0, 0.0, start, std::min (fout, dur - offset));
+    }
+}
+
+void AppHost::fire (const Cue& c, double atTime)
+{
+    if (control != nullptr) control->fire (c, atTime);
 }
 
 void AppHost::audition (InstanceId id, const Cue& c, double atTime)
@@ -199,18 +275,24 @@ void AppHost::stop (InstanceId id, double at)
 {
     audio.stop (id, at);
     video.stop (id, at);
+    if (control != nullptr) control->stopTimecode (id, at);
+    if (dmx != nullptr) dmx->stop (id, at);
 }
 
 void AppHost::pause (InstanceId id, double at)
 {
     audio.pause (id, at);
     video.pause (id, at);
+    if (control != nullptr) control->pauseTimecode (id, at);
+    if (dmx != nullptr) dmx->pause (id, at);
 }
 
 void AppHost::resume (InstanceId id, double at)
 {
     audio.resume (id, at);
     video.resume (id, at);
+    if (control != nullptr) control->resumeTimecode (id, at);
+    if (dmx != nullptr) dmx->resume (id, at);
 }
 
 void AppHost::automate (InstanceId id, const ParamRamp& r)
@@ -231,6 +313,14 @@ void AppHost::cueEdited (InstanceId id, const Cue& c)
 {
     if (c.type == CueType::Audio || c.type == CueType::Video)
         audio.updateLevels (id, audioSetup (c));
+    if (c.type == CueType::Mic)
+    {
+        media::VoiceSetup s;
+        s.mainDb = c.mic.mainDb;
+        s.outputDb = c.mic.outputDb;
+        s.crosspoints = c.mic.crosspoints;
+        audio.updateLevels (id, s);
+    }
     if (c.type == CueType::Video || c.type == CueType::Text)
         video.cueEdited (id, c);
 }
@@ -240,7 +330,11 @@ std::optional<double> AppHost::finishedAt (InstanceId id)
     auto it = kinds.find (id);
     const CueType t = it != kinds.end() ? it->second : CueType::Audio;
     std::optional<double> r;
-    if (t == CueType::Audio)
+    if (t == CueType::Light)
+        r = dmx != nullptr ? dmx->finishedAt (id) : std::optional<double> (0.0);
+    else if (t == CueType::Timecode)
+        r = control != nullptr ? control->timecodeFinishedAt (id) : std::optional<double> (0.0);
+    else if (t == CueType::Audio || t == CueType::Mic)
     {
         r = audio.finishedAt (id);
         if (! r && ! audio.isPlaying (id))

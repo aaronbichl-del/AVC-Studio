@@ -76,7 +76,7 @@ Cue* add (Cue& parent, CueType t, const std::string& number)
     return parent.addChild (std::move (c));
 }
 
-struct Fixture
+struct Rig
 {
     Workspace ws;
     FakeHost host;
@@ -85,7 +85,7 @@ struct Fixture
     double now = 0.0;
     std::vector<std::string> logs;
 
-    Fixture() : list (*ws.lists.front()) {}
+    Rig() : list (*ws.lists.front()) {}
 
     Engine& e ()
     {
@@ -223,7 +223,7 @@ TEST_CASE ("Wiedergabeprogramm folgt Slices und Devamp")
 
 TEST_CASE ("GO startet den Standby-Cue und rückt den Playhead weiter")
 {
-    Fixture f;
+    Rig f;
     addAudio (f.list, "1", 5.0);
     addAudio (f.list, "2", 5.0);
     f.e();
@@ -240,7 +240,7 @@ TEST_CASE ("GO startet den Standby-Cue und rückt den Playhead weiter")
 
 TEST_CASE ("Pre-Wait verzögert die Aktion, Vorlauf liefert den genauen Zeitpunkt")
 {
-    Fixture f;
+    Rig f;
     addAudio (f.list, "1", 5.0)->preWait = 0.5;
     f.e().setLookahead (0.05);
     f.go();
@@ -253,7 +253,7 @@ TEST_CASE ("Pre-Wait verzögert die Aktion, Vorlauf liefert den genauen Zeitpunk
 
 TEST_CASE ("Auto-Continue und Auto-Follow: Zeiten und Playhead")
 {
-    Fixture f;
+    Rig f;
     auto* a = addAudio (f.list, "1", 4.0);
     a->continueMode = ContinueMode::AutoContinue;
     a->postWait = 1.5;
@@ -274,7 +274,7 @@ TEST_CASE ("Auto-Continue und Auto-Follow: Zeiten und Playhead")
 
 TEST_CASE ("Deaktivierte und kaputte Cues spielen nicht, die Kette läuft weiter")
 {
-    Fixture f;
+    Rig f;
     auto* a = addAudio (f.list, "1", 4.0);
     a->armed = false;
     a->continueMode = ContinueMode::AutoFollow;
@@ -292,7 +292,7 @@ TEST_CASE ("Deaktivierte und kaputte Cues spielen nicht, die Kette läuft weiter
 
 TEST_CASE ("Erneuter Start: Standard ignoriert, Parallel startet zweite Instanz, Pause wird fortgesetzt")
 {
-    Fixture f;
+    Rig f;
     auto* a = addAudio (f.list, "1", 10.0);
     f.e().startCue (a->id, 0.0);
     f.e().startCue (a->id, 0.5);
@@ -310,7 +310,7 @@ TEST_CASE ("Erneuter Start: Standard ignoriert, Parallel startet zweite Instanz,
 
 TEST_CASE ("Pause verschiebt alle Wartezeiten")
 {
-    Fixture f;
+    Rig f;
     auto* a = addAudio (f.list, "1", 10.0);
     a->continueMode = ContinueMode::AutoContinue;
     a->postWait = 2.0;
@@ -330,7 +330,7 @@ TEST_CASE ("Pause verschiebt alle Wartezeiten")
 
 TEST_CASE ("Fade-Cue übergibt Rampen und stoppt das Ziel auf Wunsch")
 {
-    Fixture f;
+    Rig f;
     auto* a = addAudio (f.list, "1", 60.0);
     a->continueMode = ContinueMode::AutoContinue;
     auto* fade = add (f.list, CueType::Fade, "2");
@@ -354,7 +354,7 @@ TEST_CASE ("Fade-Cue übergibt Rampen und stoppt das Ziel auf Wunsch")
 
 TEST_CASE ("Panik blendet aus und stoppt, doppelte Panik stoppt sofort")
 {
-    Fixture f;
+    Rig f;
     f.ws.settings.panicDuration = 2.0;
     auto* a = addAudio (f.list, "1", 60.0);
     auto* b = addAudio (f.list, "2", 60.0);
@@ -376,7 +376,7 @@ TEST_CASE ("Panik blendet aus und stoppt, doppelte Panik stoppt sofort")
 
 TEST_CASE ("Gruppe Start First And Enter: Playhead betritt die Gruppe")
 {
-    Fixture f;
+    Rig f;
     auto* g = add (f.list, CueType::Group, "G");
     addAudio (*g, "1", 2.0);
     addAudio (*g, "2", 2.0);
@@ -394,7 +394,7 @@ TEST_CASE ("Gruppe Start First And Enter: Playhead betritt die Gruppe")
 
 TEST_CASE ("Gruppe Start First: Kinder per Continue, Playhead springt hinter die Gruppe")
 {
-    Fixture f;
+    Rig f;
     auto* g = add (f.list, CueType::Group, "G");
     g->group.mode = GroupMode::StartFirst;
     g->continueMode = ContinueMode::AutoFollow;
@@ -417,7 +417,7 @@ TEST_CASE ("Gruppe Start First: Kinder per Continue, Playhead springt hinter die
 
 TEST_CASE ("Gruppe Timeline startet alle Kinder mit ihrem Pre-Wait")
 {
-    Fixture f;
+    Rig f;
     auto* g = add (f.list, CueType::Group, "G");
     g->group.mode = GroupMode::Timeline;
     addAudio (*g, "1", 2.0)->preWait = 1.0;
@@ -435,7 +435,7 @@ TEST_CASE ("Gruppe Timeline startet alle Kinder mit ihrem Pre-Wait")
 
 TEST_CASE ("Gruppe Start Random spielt jedes Kind einmal, bevor sich eines wiederholt")
 {
-    Fixture f;
+    Rig f;
     auto* g = add (f.list, CueType::Group, "G");
     g->group.mode = GroupMode::StartRandom;
     for (int i = 1; i <= 4; ++i) addAudio (*g, std::to_string (i), 0.01);
@@ -453,7 +453,7 @@ TEST_CASE ("Gruppe Start Random spielt jedes Kind einmal, bevor sich eines wiede
 
 TEST_CASE ("Playlist spielt nacheinander, mit Crossfade überlappend")
 {
-    Fixture f;
+    Rig f;
     auto* g = add (f.list, CueType::Group, "P");
     g->group.mode = GroupMode::Playlist;
     g->group.crossfade = 1.0;
@@ -484,7 +484,7 @@ TEST_CASE ("Playlist spielt nacheinander, mit Crossfade überlappend")
 
 TEST_CASE ("Steuer-Cues: GoTo, Arm/Disarm, Target, Load, Devamp, Stop, Start")
 {
-    Fixture f;
+    Rig f;
     auto* a = addAudio (f.list, "1", 10.0);
     auto* b = addAudio (f.list, "2", 10.0);
     auto* c = addAudio (f.list, "3", 10.0);
@@ -524,7 +524,7 @@ TEST_CASE ("Steuer-Cues: GoTo, Arm/Disarm, Target, Load, Devamp, Stop, Start")
 
 TEST_CASE ("Endlosschleife ohne Wartezeit wird erkannt und abgebrochen")
 {
-    Fixture f;
+    Rig f;
     auto* a = add (f.list, CueType::Memo, "1");
     a->continueMode = ContinueMode::AutoContinue;
     auto* s = add (f.list, CueType::Start, "2");
@@ -537,7 +537,7 @@ TEST_CASE ("Endlosschleife ohne Wartezeit wird erkannt und abgebrochen")
 
 TEST_CASE ("Gelöschte Cues werden beim Rebind gestoppt")
 {
-    Fixture f;
+    Rig f;
     auto* a = addAudio (f.list, "1", 10.0);
     f.go();
     const InstanceId id = f.host.idOf ("1");

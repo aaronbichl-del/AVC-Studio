@@ -160,6 +160,10 @@ namespace
         };
         if (c.color.isSet()) j["color"] = colorToJson (c.color);
         if (! c.hotkey.empty()) j["hotkey"] = c.hotkey;
+        if (! c.midiTrigger.empty()) j["midiTrigger"] = c.midiTrigger;
+        if (c.timecodeTrigger >= 0.0) j["timecodeTrigger"] = c.timecodeTrigger;
+        if (c.fadeInTime > 0.0) j["fadeIn"] = c.fadeInTime;
+        if (c.fadeOutTime > 0.0) j["fadeOut"] = c.fadeOutTime;
         if (! c.target.empty()) j["target"] = c.target;
         if (c.parent != nullptr && c.parent->type == CueType::CueCart)
             j["cart"] = { c.cartRow, c.cartColumn };
@@ -219,6 +223,37 @@ namespace
             case CueType::CueCart:
                 j["grid"] = { c.cart.columns, c.cart.rows };
                 break;
+            case CueType::Mic:
+            {
+                json xp = json::array();
+                for (auto& p : c.mic.crosspoints) xp.push_back ({ p.input, p.output, num (p.db) });
+                json outs = json::array();
+                for (double d : c.mic.outputDb) outs.push_back (num (d));
+                j["mic"] = { { "patch", c.mic.patch }, { "inputs", c.mic.inputs }, { "main", num (c.mic.mainDb) },
+                             { "outputs", outs }, { "crosspoints", xp }, { "duration", num (c.mic.duration) } };
+                break;
+            }
+            case CueType::Light:
+            {
+                json lv = json::array();
+                for (auto& l : c.light.levels) lv.push_back ({ l.fixture, l.param, l.value });
+                j["light"] = { { "levels", lv }, { "fadeTime", c.light.fadeTime }, { "curve", enumName (c.light.curve) }, { "command", c.light.command } };
+                break;
+            }
+            case CueType::Network:
+                j["network"] = { { "patch", c.network.patch }, { "message", c.network.message } };
+                break;
+            case CueType::Midi:
+                j["midi"] = { { "kind", enumName (c.midi.kind) }, { "channel", c.midi.channel }, { "data1", c.midi.data1 }, { "data2", c.midi.data2 },
+                              { "mscDevice", c.midi.mscDevice }, { "mscFormat", c.midi.mscCommandFormat }, { "mscCommand", c.midi.mscCommand },
+                              { "mscCue", c.midi.mscCue }, { "mscList", c.midi.mscList }, { "sysex", c.midi.sysex } };
+                break;
+            case CueType::Timecode:
+                j["timecode"] = { { "format", enumName (c.timecode.format) }, { "start", c.timecode.startTime }, { "duration", num (c.timecode.duration) } };
+                break;
+            case CueType::Script:
+                j["script"] = c.script.code;
+                break;
             case CueType::Load: j["loadTime"] = c.control.loadTime; break;
             case CueType::Devamp: j["devamp"] = enumName (c.control.devamp); break;
             case CueType::Target: j["newTarget"] = c.control.newTarget; break;
@@ -273,6 +308,10 @@ namespace
         if (j.contains ("color")) c->color = colorFromJson (j["color"], {});
         c->hotkey = get<std::string> (j, "hotkey", "");
         c->target = get<std::string> (j, "target", "");
+        c->midiTrigger = get<std::string> (j, "midiTrigger", "");
+        c->timecodeTrigger = getNum (j, "timecodeTrigger", -1.0);
+        c->fadeInTime = std::max (0.0, getNum (j, "fadeIn", 0.0));
+        c->fadeOutTime = std::max (0.0, getNum (j, "fadeOut", 0.0));
         if (auto it = j.find ("cart"); it != j.end() && it->is_array() && it->size() == 2)
         {
             c->cartRow = (*it)[0].get<int>();
@@ -365,6 +404,55 @@ namespace
             c->cart.columns = std::clamp ((*it)[0].get<int>(), 1, 16);
             c->cart.rows = std::clamp ((*it)[1].get<int>(), 1, 16);
         }
+        if (auto it = j.find ("mic"); it != j.end() && it->is_object())
+        {
+            auto& m = c->mic; const json& o = *it;
+            m.patch = get<std::string> (o, "patch", "");
+            m.inputs = get (o, "inputs", std::vector<int> { 0 });
+            m.mainDb = o.contains ("main") ? levelValue (o["main"]) : 0.0;
+            m.outputDb = levelList (o.value ("outputs", json::array()));
+            for (auto& p : o.value ("crosspoints", json::array()))
+                if (p.is_array() && p.size() == 3)
+                    m.crosspoints.push_back ({ p[0].get<int>(), p[1].get<int>(), levelValue (p[2]) });
+            m.duration = getNum (o, "duration", kInfinite);
+        }
+        if (auto it = j.find ("light"); it != j.end() && it->is_object())
+        {
+            auto& l = c->light; const json& o = *it;
+            for (auto& lv : o.value ("levels", json::array()))
+                if (lv.is_array() && lv.size() == 3)
+                    l.levels.push_back ({ lv[0].get<std::string>(), lv[1].get<std::string>(), lv[2].get<double>() });
+            l.fadeTime = std::max (0.0, getNum (o, "fadeTime", 3.0));
+            l.curve = getEnum (o, "curve", FadeCurve::Linear);
+            l.command = get<std::string> (o, "command", "");
+        }
+        if (auto it = j.find ("network"); it != j.end() && it->is_object())
+        {
+            c->network.patch = get<std::string> (*it, "patch", "");
+            c->network.message = get<std::string> (*it, "message", "");
+        }
+        if (auto it = j.find ("midi"); it != j.end() && it->is_object())
+        {
+            auto& m = c->midi; const json& o = *it;
+            m.kind = getEnum (o, "kind", MidiKind::NoteOn);
+            m.channel = std::clamp (get (o, "channel", 1), 1, 16);
+            m.data1 = std::clamp (get (o, "data1", 60), 0, 16383);
+            m.data2 = std::clamp (get (o, "data2", 127), 0, 16383);
+            m.mscDevice = std::clamp (get (o, "mscDevice", 0), 0, 127);
+            m.mscCommandFormat = std::clamp (get (o, "mscFormat", 1), 0, 127);
+            m.mscCommand = std::clamp (get (o, "mscCommand", 1), 0, 127);
+            m.mscCue = get<std::string> (o, "mscCue", "");
+            m.mscList = get<std::string> (o, "mscList", "");
+            m.sysex = get<std::string> (o, "sysex", "");
+        }
+        if (auto it = j.find ("timecode"); it != j.end() && it->is_object())
+        {
+            c->timecode.format = getEnum (*it, "format", TimecodeFormat::Fps25);
+            c->timecode.startTime = std::max (0.0, getNum (*it, "start", 3600.0));
+            c->timecode.duration = getNum (*it, "duration", kInfinite);
+        }
+        if (j.contains ("script") && j["script"].is_string())
+            c->script.code = j["script"].get<std::string>();
         c->control.loadTime = getNum (j, "loadTime", 0.0);
         c->control.devamp = getEnum (j, "devamp", DevampMode::NextSlice);
         c->control.newTarget = get<std::string> (j, "newTarget", "");
@@ -395,6 +483,9 @@ Workspace::Workspace (bool withDefaults)
     VideoStage s;
     s.name = "Stage 1";
     settings.stages.push_back (s);
+    NetworkPatch n;
+    n.name = "Lokal (OSC)";
+    settings.networkPatches.push_back (n);
 }
 
 Cue* Workspace::addList (CueType type)
@@ -530,6 +621,22 @@ const AudioPatch* Workspace::findPatch (const std::string& id) const
     return nullptr;
 }
 
+const NetworkPatch* Workspace::findNetworkPatch (const std::string& id) const
+{
+    for (auto& n : settings.networkPatches)
+        if (n.id == id) return &n;
+    return nullptr;
+}
+
+const Fixture* Workspace::findFixture (const std::string& key) const
+{
+    for (auto& f : settings.light.fixtures)
+        if (f.id == key) return &f;
+    for (auto& f : settings.light.fixtures)
+        if (f.name == key) return &f;
+    return nullptr;
+}
+
 const VideoStage* Workspace::findStage (const std::string& id) const
 {
     for (auto& s : settings.stages)
@@ -581,6 +688,13 @@ std::string Workspace::toJson (bool pretty) const
                               { "rect", { o.x, o.y, o.width, o.height } } });
         stages.push_back ({ { "id", s.id }, { "name", s.name }, { "width", s.width }, { "height", s.height }, { "outputs", outs } });
     }
+    json nps = json::array();
+    for (auto& n : settings.networkPatches)
+        nps.push_back ({ { "id", n.id }, { "name", n.name }, { "host", n.host }, { "port", n.port }, { "osc", n.osc } });
+    json fixtures = json::array();
+    for (auto& f : settings.light.fixtures)
+        fixtures.push_back ({ { "id", f.id }, { "name", f.name }, { "universe", f.universe }, { "address", f.address }, { "channels", f.channels } });
+    const auto& ctl = settings.control;
     json lj = json::array();
     for (auto& l : lists) lj.push_back (cueToJson (*l, store));
 
@@ -591,7 +705,13 @@ std::string Workspace::toJson (bool pretty) const
                         { "minimumGoInterval", settings.minimumGoInterval },
                         { "audioDeviceType", settings.audioDeviceType }, { "audioDeviceName", settings.audioDeviceName },
                         { "sampleRate", settings.sampleRate }, { "bufferSize", settings.bufferSize },
-                        { "deviceOutputs", settings.deviceOutputs } } },
+                        { "deviceOutputs", settings.deviceOutputs }, { "deviceInputs", settings.deviceInputs },
+                        { "networkPatches", nps },
+                        { "light", { { "artnet", settings.light.artnet }, { "sacn", settings.light.sacn },
+                                     { "artnetHost", settings.light.artnetHost }, { "fixtures", fixtures } } },
+                        { "control", { { "osc", ctl.oscEnabled }, { "oscPort", ctl.oscPort }, { "midiInput", ctl.midiInput },
+                                       { "midiOutput", ctl.midiOutput }, { "mscReceive", ctl.mscReceive }, { "mscDevice", ctl.mscDeviceId },
+                                       { "timecode", ctl.timecodeEnabled } } } } },
         { "lists", lj }
     };
     return root.dump (pretty ? 2 : -1);
@@ -657,6 +777,43 @@ bool Workspace::fromJson (const std::string& text, std::string& error)
     s.sampleRate = getNum (sj, "sampleRate", 48000.0);
     s.bufferSize = get (sj, "bufferSize", 256);
     s.deviceOutputs = std::clamp (get (sj, "deviceOutputs", 2), 1, 256);
+    s.deviceInputs = std::clamp (get (sj, "deviceInputs", 0), 0, 256);
+    for (auto& nj : sj.value ("networkPatches", json::array()))
+    {
+        NetworkPatch n;
+        n.id = get<std::string> (nj, "id", makeId());
+        n.name = get<std::string> (nj, "name", "Netzwerk");
+        n.host = get<std::string> (nj, "host", "127.0.0.1");
+        n.port = std::clamp (get (nj, "port", 53000), 1, 65535);
+        n.osc = get (nj, "osc", true);
+        s.networkPatches.push_back (n);
+    }
+    if (auto lj2 = sj.value ("light", json::object()); lj2.is_object())
+    {
+        s.light.artnet = get (lj2, "artnet", true);
+        s.light.sacn = get (lj2, "sacn", false);
+        s.light.artnetHost = get<std::string> (lj2, "artnetHost", "255.255.255.255");
+        for (auto& fj : lj2.value ("fixtures", json::array()))
+        {
+            Fixture f;
+            f.id = get<std::string> (fj, "id", makeId());
+            f.name = get<std::string> (fj, "name", "1");
+            f.universe = std::clamp (get (fj, "universe", 0), 0, 32767);
+            f.address = std::clamp (get (fj, "address", 1), 1, 512);
+            f.channels = get (fj, "channels", std::vector<std::string> { "intensity" });
+            s.light.fixtures.push_back (f);
+        }
+    }
+    if (auto cj = sj.value ("control", json::object()); cj.is_object())
+    {
+        s.control.oscEnabled = get (cj, "osc", true);
+        s.control.oscPort = std::clamp (get (cj, "oscPort", 53000), 1, 65535);
+        s.control.midiInput = get<std::string> (cj, "midiInput", "");
+        s.control.midiOutput = get<std::string> (cj, "midiOutput", "");
+        s.control.mscReceive = get (cj, "mscReceive", true);
+        s.control.mscDeviceId = std::clamp (get (cj, "mscDevice", 0), 0, 127);
+        s.control.timecodeEnabled = get (cj, "timecode", false);
+    }
 
     PathFn resolve = [this] (const std::string& p) { return resolvePath (p); };
     std::vector<std::unique_ptr<Cue>> newLists;

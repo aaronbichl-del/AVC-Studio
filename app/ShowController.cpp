@@ -2,6 +2,7 @@
 #include "ShowController.h"
 
 #include "Theme.h"
+#include "ShowControl.h"
 #include "video/FfmpegAudio.h"
 
 namespace avc::app
@@ -77,6 +78,9 @@ ShowController::ShowController()
     cueEngine->setLookahead (0.03);
     cueEngine->setLogger ([this] (const std::string& m) { log (juce::String::fromUTF8 (m.c_str())); });
     stageManager = std::make_unique<media::StageManager> (videoEngine, engineClock);
+    showControl = std::make_unique<ShowControl> (*this, engineClock);
+    appHost->setShowControl (showControl.get());
+    appHost->setDmx (&dmxEngine);
 
     audioEngine.prepare (48000.0, 4096);
     applyPatchesAndStages();
@@ -96,6 +100,8 @@ ShowController::~ShowController()
 {
     stopTimer();
     tickThread.reset();
+    appHost->setShowControl (nullptr);
+    showControl.reset();
     deviceManager.removeAudioCallback (this);
     deviceManager.closeAudioDevice();
     nullAudio.reset();
@@ -122,7 +128,7 @@ void ShowController::audioDeviceStopped ()
     audioEngine.prepare (48000.0, 4096);
 }
 
-void ShowController::audioDeviceIOCallbackWithContext (const float* const*, int, float* const* outputs, int numOutputs,
+void ShowController::audioDeviceIOCallbackWithContext (const float* const* inputs, int numInputs, float* const* outputs, int numOutputs,
                                                        int numSamples, const juce::AudioIODeviceCallbackContext&)
 {
     std::unique_lock<std::mutex> g (processLock, std::try_to_lock);
@@ -134,7 +140,7 @@ void ShowController::audioDeviceIOCallbackWithContext (const float* const*, int,
         return;
     }
     const double t = engineClock.beginBlock (numSamples, deviceRate);
-    audioEngine.process (outputs, numOutputs, numSamples, t);
+    audioEngine.process (inputs, numInputs, outputs, numOutputs, numSamples, t);
 }
 
 void ShowController::engineTick ()
@@ -161,6 +167,8 @@ void ShowController::applyAudioDevice ()
     setup.outputChannels.setRange (0, std::max (1, s.deviceOutputs), true);
     setup.useDefaultInputChannels = false;
     setup.inputChannels.clear();
+    if (s.deviceInputs > 0)
+        setup.inputChannels.setRange (0, s.deviceInputs, true);
     const auto err = deviceManager.setAudioDeviceSetup (setup, true);
     if (err.isNotEmpty())
         log (tr ("Audiogerät konnte nicht geöffnet werden: ") + err);
@@ -176,7 +184,10 @@ void ShowController::storeAudioDevice ()
     s.sampleRate = setup.sampleRate;
     s.bufferSize = setup.bufferSize;
     if (auto* d = deviceManager.getCurrentAudioDevice())
+    {
         s.deviceOutputs = std::max (1, d->getActiveOutputChannels().countNumberOfSetBits());
+        s.deviceInputs = d->getActiveInputChannels().getHighestBit() + 1;
+    }
     markDirty();
 }
 
@@ -187,6 +198,23 @@ void ShowController::applyPatchesAndStages ()
     videoEngine.setStages (ws.settings.stages);
     if (stageManager != nullptr)
         stageManager->configure (ws.settings.stages);
+    dmxEngine.configure (ws.settings.light);
+    if (showControl != nullptr)
+        showControl->configure (ws.settings);
+}
+
+CueId ShowController::mainListId () const
+{
+    Guard g (lock);
+    for (auto& l : ws.lists)
+        if (l->type == CueType::CueList) return l->id;
+    return ws.lists.empty() ? CueId {} : ws.lists.front()->id;
+}
+
+void ShowController::panicCue (const CueId& id)
+{
+    Guard g (lock);
+    cueEngine->panicCue (id, now());
 }
 
 // ----------------------------------------------------------------- Bearbeiten

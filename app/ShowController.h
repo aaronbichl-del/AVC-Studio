@@ -5,6 +5,8 @@
 #include "AppHost.h"
 #include "StageRenderer.h"
 
+#include "light/DmxEngine.h"
+
 #include "audio/EngineClock.h"
 
 #include <avc/UndoStack.h>
@@ -17,6 +19,8 @@
 
 namespace avc::app
 {
+class ShowControl;
+
 class ShowController : public juce::ChangeBroadcaster,
                        private juce::AudioIODeviceCallback,
                        private juce::Timer
@@ -37,6 +41,8 @@ public:
     media::AudioFileCache& files () { return fileCache; }
     media::VideoEngine& video () { return videoEngine; }
     media::StageManager& stages () { return *stageManager; }
+    media::DmxEngine& dmx () { return dmxEngine; }
+    ShowControl& control () { return *showControl; }
     juce::AudioDeviceManager& devices () { return deviceManager; }
     double now () const { return engineClock.now(); }
 
@@ -60,6 +66,8 @@ public:
 
     // ---- Bedienung
     void go (const CueId& listId);
+    CueId mainListId () const;            // erste Cue-Liste (für OSC/MIDI-GO)
+    void panicCue (const CueId& id);
     void panic ();
     void stopAll ();
     void pauseAll ();
@@ -107,9 +115,11 @@ private:
     media::AudioFileCache fileCache;
     media::AudioEngine audioEngine;
     media::VideoEngine videoEngine { &engineClock };
+    media::DmxEngine dmxEngine { &engineClock };
     std::unique_ptr<AppHost> appHost;
     std::unique_ptr<Engine> cueEngine;
     std::unique_ptr<media::StageManager> stageManager;
+    std::unique_ptr<ShowControl> showControl;
     juce::AudioDeviceManager deviceManager;
     UndoStack undoStack;
 

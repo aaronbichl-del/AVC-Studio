@@ -5,6 +5,7 @@
 #include "audio/AudioEngine.h"
 #include "video/MediaProbe.h"
 #include "video/VideoEngine.h"
+#include "light/DmxEngine.h"
 
 #include <avc/Engine.h>
 
@@ -13,6 +14,8 @@
 
 namespace avc::app
 {
+class ShowControl;
+
 class AppHost : public MediaHost
 {
 public:
@@ -28,6 +31,10 @@ public:
     void devamp (InstanceId, DevampMode, double atTime) override;
     void cueEdited (InstanceId, const Cue&) override;
     std::optional<double> finishedAt (InstanceId) override;
+    void fire (const Cue&, double atTime) override;
+
+    void setShowControl (ShowControl* sc) { control = sc; }
+    void setDmx (media::DmxEngine* d) { dmx = d; }
 
     // Vorhören eines Audio-Cues über den Vorhör-Patch (ohne Playhead/Engine)
     void audition (InstanceId id, const Cue& c, double atTime);
@@ -42,12 +49,15 @@ public:
 
 private:
     media::VoiceSetup audioSetup (const Cue& c) const;
+    void scheduleIntegratedFades (InstanceId id, const Cue& c, double atTime, double offset);
     bool videoHasAudio (const Cue& c);
 
     Workspace& ws;
     media::AudioEngine& audio;
     media::AudioFileCache& files;
     media::VideoEngine& video;
+    ShowControl* control = nullptr;
+    media::DmxEngine* dmx = nullptr;
 
     struct ProbeEntry
     {
