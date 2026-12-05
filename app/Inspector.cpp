@@ -494,7 +494,7 @@ void Inspector::buildBasics (PropPage& p)
     p.add (std::make_unique<ChoiceProp> (tr ("Fortsetzen"), items ({ "Nicht fortsetzen", "Auto-Continue (nach Post-Wait)", "Auto-Follow (nach Ende)" }),
         [this] { return (int) read<ContinueMode> ([] (const Cue& c) { return c.continueMode; }); },
         [this] (int i) { write (tr ("Fortsetzen ändern"), [i] (Cue& c) { c.continueMode = (ContinueMode) i; }, nullptr); }));
-    p.add (std::make_unique<ChoiceProp> (tr ("Erneuter Start"), items ({ "Nichts tun", "Stoppen", "Sofort stoppen", "Panik (ausblenden)", "Neu starten", "Zusätzlich starten" }),
+    p.add (std::make_unique<ChoiceProp> (tr ("Erneuter Start"), items ({ "Nichts tun", "Stoppen", "Sofort stoppen", "Ausblenden und stoppen", "Neu starten", "Zusätzlich starten" }),
         [this] { return (int) read<SecondTrigger> ([] (const Cue& c) { return c.secondTrigger; }); },
         [this] (int i) { write (tr ("Erneuter Start ändern"), [i] (Cue& c) { c.secondTrigger = (SecondTrigger) i; }, nullptr); }));
 

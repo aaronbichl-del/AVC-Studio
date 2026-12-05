@@ -38,7 +38,7 @@ button:active{filter:brightness(1.25)}
 .cue .t{margin-left:auto;color:var(--dim);font-size:12px}
 #status{color:var(--dim);font-size:12px;text-align:center;padding:6px}
 </style></head><body>
-<header><button id="go">GO</button><button id="panic">PANIK</button><button id="stop">Alles stoppen</button></header>
+<header><button id="go">GO</button><button id="panic">STOP</button><button id="stop">Sofort stoppen</button></header>
 <div class="row"><button id="previous">▲</button><button id="next">▼</button><button id="pause">Pause</button><button id="resume">Weiter</button></div>
 <div id="standby"><small>STANDBY</small><b id="sb">–</b><p id="notes"></p></div>
 <div id="running"></div>

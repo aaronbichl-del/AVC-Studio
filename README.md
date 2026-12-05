@@ -7,7 +7,7 @@ und unterstützt ASIO-Audiogeräte.
 ## Funktionen (Ausbaustufe 1)
 
 **Cues und Abläufe**
-- Cue-Listen mit Playhead/Standby, GO (Leertaste), Panik (Esc – zweimal = sofort stoppen)
+- Cue-Listen mit Playhead/Standby, GO (Leertaste), STOP (Esc: alles ausblenden – zweimal = sofort stoppen)
 - Pre-Wait, Post-Wait, Auto-Continue, Auto-Follow; der Playhead überspringt mitlaufende Cues
 - Gruppen: *Erstes Kind starten und betreten*, *Erstes Kind starten*, *Zufällig* (jedes Kind einmal, dann neu),
   *Playlist* (mit Crossfade, Zufallsreihenfolge, Wiederholen) und *Timeline* (alle gleichzeitig)

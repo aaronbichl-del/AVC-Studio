@@ -420,7 +420,7 @@ void MainComponent::getCommandInfo (juce::CommandID id, juce::ApplicationCommand
         case newCart: set ("Neues Cue-Cart", "Cue", edit); break;
 
         case playGo: set ("GO", "Wiedergabe"); info.addDefaultKeypress (KP::spaceKey, 0); break;
-        case playPanic: set ("Panik (alles ausblenden)", "Wiedergabe"); info.addDefaultKeypress (KP::escapeKey, 0); break;
+        case playPanic: set ("Stop (alles ausblenden)", "Wiedergabe"); info.addDefaultKeypress (KP::escapeKey, 0); break;
         case playStopAll: set ("Alles sofort stoppen", "Wiedergabe"); info.addDefaultKeypress (KP::escapeKey, shift); break;
         case playPauseAll: set ("Alle pausieren", "Wiedergabe"); info.addDefaultKeypress ('p', 0); break;
         case playResumeAll: set ("Alle fortsetzen", "Wiedergabe"); info.addDefaultKeypress ('r', 0); break;

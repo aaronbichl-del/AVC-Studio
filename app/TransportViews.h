@@ -33,7 +33,7 @@ private:
     app::ShowController& controller;
     Selection& selection;
     GoButton go;
-    icons::IconButton panic { "Panik", icons::Icon::Stop, juce::Colours::white },
+    icons::IconButton panic { "Stop", icons::Icon::Stop, juce::Colours::white },
                       pauseAll { "Pause", icons::Icon::Pause },
                       resumeAll { "Weiter", icons::Icon::Start };
     juce::String standbyNumber, standbyName, standbyNotes, nextLine;

@@ -391,7 +391,7 @@ namespace
                         return true;
                     });
             };
-            props.add (timeProp ("Panik-Ausblendzeit", &WorkspaceSettings::panicDuration));
+            props.add (timeProp ("Stop-Ausblendzeit", &WorkspaceSettings::panicDuration));
             props.add (timeProp ("Standard-Fade-Dauer", &WorkspaceSettings::defaultFadeDuration));
             props.add (timeProp ("Doppel-GO-Schutz", &WorkspaceSettings::minimumGoInterval));
             juce::StringArray patches;

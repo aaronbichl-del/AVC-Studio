@@ -41,7 +41,7 @@ HeaderBar::HeaderBar (app::ShowController& c, Selection& s) : controller (c), se
 {
     go.onClick = [this] { if (onGo) onGo(); };
     go.setTooltip (tr ("Startet den Standby-Cue (Leertaste)"));
-    panic.label = tr ("PANIK");
+    panic.label = tr ("STOP");
     panic.labelSize = 18.0f;
     panic.background = juce::Colour (0xffb91c1c);
     panic.onClick = [this] { if (onPanic) onPanic(); };
