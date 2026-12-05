@@ -4,6 +4,7 @@
 #include <doctest/doctest.h>
 
 #include "avc/Engine.h"
+#include "avc/Timecode.h"
 
 #include <cstdio>
 #include <filesystem>
@@ -660,4 +661,55 @@ TEST_CASE ("Cues kopieren und einfügen mit neuen Kennungen")
     CHECK (pasted[0]->id != g->id);
     REQUIRE (pasted[0]->children.size() == 1);
     CHECK (pasted[0]->children[0]->audio.file == "/media/1.1.wav");
+}
+
+// ===================================================================== Timecode / LTC
+
+TEST_CASE ("Timecode: Drop-Frame lässt Bild 0 und 1 jeder Minute aus, außer jeder 10. Minute")
+{
+    const auto f = TimecodeFormat::Fps2997Drop;
+    auto lbl = [f] (std::int64_t n) { auto l = timecodeLabelFromFrame (n, f); return std::array<int, 4> { l.hours, l.minutes, l.seconds, l.frames }; };
+    CHECK (lbl (1799) == std::array<int, 4> { 0, 0, 59, 29 });
+    CHECK (lbl (1800) == std::array<int, 4> { 0, 1, 0, 2 });
+    CHECK (lbl (17981) == std::array<int, 4> { 0, 9, 59, 29 });
+    CHECK (lbl (17982) == std::array<int, 4> { 0, 10, 0, 0 });
+    for (std::int64_t n : { 0, 1799, 1800, 17982, 107892, 2589407 })
+        CHECK (timecodeFrameFromLabel (timecodeLabelFromFrame (n, f), f) == n);
+    // Eine Stunde Drop-Frame-Timecode entspricht (fast genau) einer Stunde Echtzeit
+    CHECK (timecodeToSeconds ({ 1, 0, 0, 0 }, f) == doctest::Approx (3600.0).epsilon (1e-5));
+    CHECK (timecodeToSeconds ({ 1, 0, 0, 0 }, TimecodeFormat::Fps25) == 3600.0);
+}
+
+TEST_CASE ("LTC: erzeugtes Signal wird bei allen Bildraten wieder erkannt")
+{
+    for (auto f : { TimecodeFormat::Fps24, TimecodeFormat::Fps25, TimecodeFormat::Fps2997Drop, TimecodeFormat::Fps30 })
+        for (double sr : { 44100.0, 48000.0, 96000.0 })
+        {
+            CAPTURE (enumName (f));
+            CAPTURE (sr);
+            auto enc = std::make_unique<LtcEncoder>();
+            const double start = timecodeToSeconds ({ 0, 59, 59, 20 }, f);
+            enc->reset (sr, f, start, 0.3f);
+            auto dec = std::make_unique<LtcDecoder> (sr);
+            std::int64_t expect = -1;
+            int frames = 0, errors = 0;
+            for (int i = 0; i < (int) (sr * 2.0); ++i)
+            {
+                TimecodeLabel l;
+                bool drop = false;
+                if (dec->push (enc->next(), l, drop))
+                {
+                    const auto n = timecodeFrameFromLabel (l, f);
+                    if (expect >= 0 && n != expect) ++errors;
+                    // Erkannt wird ein Rahmen erst an seinem Ende: Zeitpunkt passt auf ein Bild genau
+                    const double at = i / sr, labelAt = timecodeToSeconds (l, f) - start + 1.0 / timecodeFps (f);
+                    CHECK (std::abs (at - labelAt) < 1.0 / sr * 2.0 + 1e-6);
+                    CHECK (drop == (f == TimecodeFormat::Fps2997Drop));
+                    expect = n + 1;
+                    ++frames;
+                }
+            }
+            CHECK (errors == 0);
+            CHECK (frames >= (int) (timecodeFps (f) * 2.0) - 2);
+        }
 }

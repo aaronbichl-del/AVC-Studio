@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 #include "AudioEngine.h"
 
+#include <avc/Timecode.h>
+
 #include <algorithm>
 #include <cmath>
 
@@ -97,6 +99,9 @@ struct AudioEngine::Voice
     double startTime = 0.0;
     bool fadeInAtStart = false;
     bool isMic = false;
+    bool isLtc = false;
+    LtcEncoder ltc;
+    std::int64_t ltcRemaining = -1; // Samples bis zum Ende (-1 = endlos)
     std::array<int, kMaxFileChannels> micInputs {};
     // Time-Stretch (Rate mit Tonhöhenerhalt); Objekte werden vom Engine-Thread angelegt
     // Streaming
@@ -332,6 +337,7 @@ bool AudioEngine::start (InstanceId id, const VoiceSetup& s, double atTime, doub
     Voice& voice = *voices[(size_t) v];
     voice.id = id;
     voice.isMic = false;
+    voice.isLtc = false;
     voice.data = s.data.get();
     voice.inChannels = std::min (s.data->numChannels(), kMaxFileChannels);
     voice.fileRate = s.data->sampleRate > 0.0 ? s.data->sampleRate : sr;
@@ -413,6 +419,7 @@ bool AudioEngine::startMic (InstanceId id, const MicSetup& m, double atTime)
     Voice& voice = *voices[(size_t) v];
     voice.id = id;
     voice.isMic = true;
+    voice.isLtc = false;
     voice.stretchOn = false;
     voice.streamed = false;
     voice.data = nullptr;
@@ -431,6 +438,54 @@ bool AudioEngine::startMic (InstanceId id, const MicSetup& m, double atTime)
     for (auto& x : voice.xramps) x.in = x.out = -1;
     voice.startTime = atTime;
     voice.fadeInAtStart = true;
+    auto& slot = slots[(size_t) v];
+    slot.busy = true;
+    slot.id = id;
+    slot.data.reset();
+    finished.erase (id);
+    Command c;
+    c.type = Command::Type::Start;
+    c.voice = v;
+    c.id = id;
+    c.time = atTime;
+    pushCommand (c);
+    return true;
+}
+
+bool AudioEngine::startLtc (InstanceId id, const LtcSetup& l, double atTime)
+{
+    drainReturns();
+    int v = -1;
+    for (int i = 0; i < kMaxVoices; ++i)
+        if (! slots[(size_t) i].busy) { v = i; break; }
+    if (v < 0)
+    {
+        dropped.fetch_add (1);
+        return false;
+    }
+    Voice& voice = *voices[(size_t) v];
+    voice.id = id;
+    voice.isMic = false;
+    voice.isLtc = true;
+    voice.stretchOn = false;
+    voice.streamed = false;
+    voice.data = nullptr;
+    voice.inChannels = 1;
+    voice.rate = 1.0;
+    voice.ltc.reset (sr, l.format, l.startSeconds, 1.0f);
+    voice.ltcRemaining = std::isfinite (l.duration) ? (std::int64_t) std::llround (std::max (0.0, l.duration) * sr) : -1;
+    auto it = patchIndex.find (l.patch);
+    voice.patch = it != patchIndex.end() ? it->second : 0;
+    voice.cueOutputs = voice.patch < (int) patchOutputs.size() ? patchOutputs[(size_t) voice.patch] : 2;
+    VoiceSetup vs;
+    vs.crosspoints = { Crosspoint { 0, std::clamp (l.channel, 0, kMaxCueOutputs - 1), 0.0 } };
+    buildStaticMatrix (voice, vs, voice.cueOutputs);
+    voice.main.reset (l.levelDb);
+    for (int o = 0; o < kMaxCueOutputs; ++o)
+        voice.outs[(size_t) o].reset (0.0);
+    for (auto& x : voice.xramps) x.in = x.out = -1;
+    voice.startTime = atTime;
+    voice.fadeInAtStart = false; // Timecode beginnt sofort mit voller Flanke
     auto& slot = slots[(size_t) v];
     slot.busy = true;
     slot.id = id;
@@ -826,7 +881,8 @@ void AudioEngine::renderVoice (Voice& v, float* const* outputs, int numOutputs, 
         v.envStep = 1.0f / kDeclickSamples;
     }
 
-    if (v.devampPending && ! v.isMic)
+    const bool live = v.isMic || v.isLtc; // keine Datei
+    if (v.devampPending && ! live)
     {
         v.program.devamp (v.devampMode);
         v.devampPending = false;
@@ -835,9 +891,9 @@ void AudioEngine::renderVoice (Voice& v, float* const* outputs, int numOutputs, 
     const int stopIdx = v.stopTime < blockEnd ? sampleAt (v.stopTime) : numSamples + 1;
     const int pauseIdx = v.pauseTime < blockEnd ? sampleAt (v.pauseTime) : numSamples + 1;
 
-    const int frames = v.isMic ? 0 : (int) v.data->numFrames();
+    const int frames = live ? 0 : (int) v.data->numFrames();
     const int inCh = v.inChannels;
-    const float* const* src = (v.isMic || v.streamed) ? nullptr : v.data->samples.getArrayOfReadPointers();
+    const float* const* src = (live || v.streamed) ? nullptr : v.data->samples.getArrayOfReadPointers();
     auto readFrame = [&v, src, frames] (int c, int i0, int j1, int i2, int i3, float t)
     {
         if (v.streamed)
@@ -920,14 +976,26 @@ void AudioEngine::renderVoice (Voice& v, float* const* outputs, int numOutputs, 
             v.pausing = true;
             v.envStep = -1.0f / kDeclickSamples;
         }
-        if (v.isMic)
+        if (live)
         {
-            for (int c = 0; c < inCh; ++c)
+            if (v.isLtc)
             {
-                const int dev = v.micInputs[(size_t) c];
-                const float y = (dev >= 0 && dev < currentNumInputs && currentInputs[dev] != nullptr) ? currentInputs[dev][i] : 0.0f;
-                tmp[(size_t) c * (size_t) stride + (size_t) i] = y * v.env;
+                if (v.ltcRemaining == 0)
+                {
+                    done = true;
+                    v.stopTime = std::min (v.stopTime, blockStart + i / sr);
+                    break;
+                }
+                if (v.ltcRemaining > 0) --v.ltcRemaining;
+                tmp[(size_t) i] = v.ltc.next() * v.env;
             }
+            else
+                for (int c = 0; c < inCh; ++c)
+                {
+                    const int dev = v.micInputs[(size_t) c];
+                    const float y = (dev >= 0 && dev < currentNumInputs && currentInputs[dev] != nullptr) ? currentInputs[dev][i] : 0.0f;
+                    tmp[(size_t) c * (size_t) stride + (size_t) i] = y * v.env;
+                }
             if (v.envStep != 0.0f)
             {
                 v.env += v.envStep;

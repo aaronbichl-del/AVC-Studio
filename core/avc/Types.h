@@ -25,6 +25,7 @@ enum class CueType
 
 enum class MidiKind { NoteOn, NoteOff, ControlChange, ProgramChange, PitchBend, Msc, SysEx };
 enum class TimecodeFormat { Fps24, Fps25, Fps2997Drop, Fps30 };
+enum class TimecodeOutput { Mtc, Ltc };
 
 enum class ContinueMode { None, AutoContinue, AutoFollow };
 
@@ -65,6 +66,8 @@ const char* enumName (MidiKind);
 bool parseEnum (const std::string&, MidiKind&);
 const char* enumName (TimecodeFormat);
 bool parseEnum (const std::string&, TimecodeFormat&);
+const char* enumName (TimecodeOutput);
+bool parseEnum (const std::string&, TimecodeOutput&);
 
 // Deutscher Anzeigename eines Cue-Typs (UTF-8)
 const char* displayName (CueType);

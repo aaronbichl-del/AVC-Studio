@@ -53,9 +53,9 @@ public:
         if (juce::Desktop::getInstance().getDisplays().displays.size() > 1)
             controller->stages().setOutputsVisible (true);
 
-        const auto arg = commandLine.unquoted().trim();
-        if (arg.isNotEmpty() && juce::File (arg).existsAsFile())
-            window->main().openFile (juce::File (arg));
+        const auto file = argumentFile (commandLine);
+        if (file.existsAsFile())
+            window->main().openFile (file);
         else if (juce::SystemStats::getEnvironmentVariable ("AVC_SHOT", {}).isEmpty())
             window->main().checkAutosave();
 
@@ -107,11 +107,18 @@ public:
         window->main().askToSaveThen ([] { juce::JUCEApplication::quit(); });
     }
 
-    void anotherInstanceStarted (const juce::String& commandLine) override
+    // Workspace-Datei aus der Befehlszeile (relative Pfade zum Arbeitsverzeichnis)
+    static juce::File argumentFile (const juce::String& commandLine)
     {
         const auto arg = commandLine.unquoted().trim();
-        if (window != nullptr && arg.isNotEmpty() && juce::File (arg).existsAsFile())
-            window->main().askToSaveThen ([this, arg] { window->main().openFile (juce::File (arg)); });
+        return arg.isEmpty() ? juce::File() : juce::File::getCurrentWorkingDirectory().getChildFile (arg);
+    }
+
+    void anotherInstanceStarted (const juce::String& commandLine) override
+    {
+        const auto file = argumentFile (commandLine);
+        if (window != nullptr && file.existsAsFile())
+            window->main().askToSaveThen ([this, file] { window->main().openFile (file); });
     }
 
 private:

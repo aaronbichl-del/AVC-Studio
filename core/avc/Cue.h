@@ -190,6 +190,11 @@ struct TimecodeParams
     TimecodeFormat format = TimecodeFormat::Fps25;
     double startTime = 3600.0;  // 01:00:00:00
     double duration = kInfinite;
+    TimecodeOutput output = TimecodeOutput::Mtc;
+    // LTC: Audio-Patch, Cue-Ausgang (0-basiert) und Pegel
+    std::string patch;
+    int channel = 0;
+    double levelDb = -10.0;
 };
 
 struct ScriptParams

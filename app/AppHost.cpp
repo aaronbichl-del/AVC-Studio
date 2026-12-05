@@ -124,10 +124,18 @@ std::string AppHost::brokenReason (const Cue& c)
             if (c.mic.inputs.empty()) return "Keine Eingänge gewählt";
             if (ws.findPatch (c.mic.patch) == nullptr) return "Kein Audio-Patch gewählt";
             return {};
+        case CueType::Timecode:
+            if (c.timecode.output == TimecodeOutput::Ltc)
+            {
+                const auto* p = ws.findPatch (c.timecode.patch);
+                if (p == nullptr) return "Kein Audio-Patch gewählt";
+                if (c.timecode.channel >= p->cueOutputs) return "Ausgang gibt es im Patch nicht";
+                return {};
+            }
+            [[fallthrough]];
         case CueType::Network:
         case CueType::Midi:
         case CueType::Script:
-        case CueType::Timecode:
             return control != nullptr ? control->brokenReason (c) : "Show Control nicht verfügbar";
         default:
             return {};
@@ -171,7 +179,8 @@ void AppHost::prepare (const Cue& c, double offset)
 
 void AppHost::start (InstanceId id, const Cue& c, double atTime, double offset)
 {
-    kinds[id] = c.type;
+    // LTC läuft als Stimme der AudioEngine und endet dort
+    kinds[id] = c.type == CueType::Timecode && c.timecode.output == TimecodeOutput::Ltc ? CueType::Mic : c.type;
     if (c.type == CueType::Audio)
     {
         auto s = audioSetup (c);
@@ -195,6 +204,18 @@ void AppHost::start (InstanceId id, const Cue& c, double atTime, double offset)
         m.outputDb = c.mic.outputDb;
         m.crosspoints = c.mic.crosspoints;
         audio.startMic (id, m, atTime);
+        return;
+    }
+    if (c.type == CueType::Timecode && c.timecode.output == TimecodeOutput::Ltc)
+    {
+        media::LtcSetup l;
+        l.patch = c.timecode.patch;
+        l.channel = c.timecode.channel;
+        l.levelDb = c.timecode.levelDb;
+        l.format = c.timecode.format;
+        l.startSeconds = c.timecode.startTime + offset;
+        l.duration = std::isfinite (c.timecode.duration) ? std::max (0.0, c.timecode.duration - offset) : kInfinite;
+        audio.startLtc (id, l, atTime);
         return;
     }
     if (c.type == CueType::Timecode)

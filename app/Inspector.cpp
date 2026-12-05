@@ -525,7 +525,7 @@ void Inspector::buildFadeInOut (PropPage& p)
     prop ("Ausblenden", &Cue::fadeOutTime);
 }
 
-void Inspector::buildMic (PropPage& p)
+void Inspector::addPatchProp (PropPage& p, std::function<std::string& (Cue&)> field)
 {
     juce::StringArray patchNames;
     {
@@ -533,20 +533,25 @@ void Inspector::buildMic (PropPage& p)
         for (auto& pa : controller.workspace().settings.patches) patchNames.add (juce::String::fromUTF8 (pa.name.c_str()));
     }
     p.add (std::make_unique<ChoiceProp> (tr ("Audio-Patch"), patchNames,
-        [this]
+        [this, field]
         {
             app::ShowController::Guard g (controller.modelLock());
-            const Cue* c = controller.workspace().find (cueId);
+            Cue* c = controller.workspace().find (cueId);
             auto& ps = controller.workspace().settings.patches;
-            for (int i = 0; i < (int) ps.size(); ++i) if (c != nullptr && ps[(size_t) i].id == c->mic.patch) return i;
+            for (int i = 0; i < (int) ps.size(); ++i) if (c != nullptr && ps[(size_t) i].id == field (*c)) return i;
             return -1;
         },
-        [this] (int i)
+        [this, field] (int i)
         {
             std::string id;
             { app::ShowController::Guard g (controller.modelLock()); id = controller.workspace().settings.patches[(size_t) i].id; }
-            write (tr ("Patch ändern"), [id] (Cue& c) { c.mic.patch = id; }, nullptr);
+            write (tr ("Patch ändern"), [id, field] (Cue& c) { field (c) = id; }, nullptr);
         }));
+}
+
+void Inspector::buildMic (PropPage& p)
+{
+    addPatchProp (p, [] (Cue& c) -> std::string& { return c.mic.patch; });
     p.add (std::make_unique<TextProp> (tr ("Eingänge"),
         [this] { return read<juce::String> ([] (const Cue& c) { juce::StringArray a; for (int i : c.mic.inputs) a.add (juce::String (i + 1)); return a.joinIntoString (", "); }); },
         [this] (const juce::String& t)
@@ -696,7 +701,29 @@ void Inspector::buildTimecode (PropPage& p)
     p.add (std::make_unique<TextProp> (tr ("Dauer"),
         [this] { return formatTime (read<double> ([] (const Cue& c) { return c.timecode.duration; })); },
         [this] (const juce::String& t) { double v; if (! parseTime (t, v) || v <= 0) return false; write (tr ("Dauer ändern"), [v] (Cue& c) { c.timecode.duration = v; }, nullptr); return true; }));
-    auto hint = std::make_unique<juce::Label> (juce::String(), tr ("Sendet MIDI Time Code (MTC) über den MIDI-Ausgang aus den Einstellungen."));
+    p.add (std::make_unique<ChoiceProp> (tr ("Ausgabe"), items ({ "MIDI Time Code (MTC)", "Linear Timecode (LTC, Audio)" }),
+        [this] { return (int) read<TimecodeOutput> ([] (const Cue& c) { return c.timecode.output; }); },
+        [this] (int i) { write (tr ("Ausgabe ändern"), [i] (Cue& c) { c.timecode.output = (TimecodeOutput) i; }, nullptr); }));
+    addPatchProp (p, [] (Cue& c) -> std::string& { return c.timecode.patch; });
+    p.add (std::make_unique<TextProp> (tr ("LTC-Ausgang"),
+        [this] { return juce::String (read<int> ([] (const Cue& c) { return c.timecode.channel; }) + 1); },
+        [this] (const juce::String& t)
+        {
+            if (t.trim().isEmpty() || ! t.trim().containsOnly ("0123456789") || t.getIntValue() < 1) return false;
+            const int ch = std::min (t.getIntValue(), 64) - 1;
+            write (tr ("LTC-Ausgang ändern"), [ch] (Cue& c) { c.timecode.channel = ch; }, nullptr);
+            return true;
+        }));
+    p.add (std::make_unique<TextProp> (tr ("LTC-Pegel (dB)"),
+        [this] { return juce::String (read<double> ([] (const Cue& c) { return c.timecode.levelDb; }), 1); },
+        [this] (const juce::String& t)
+        {
+            if (! t.trim().containsOnly ("-+0123456789.,") || t.trim().isEmpty()) return false;
+            const double v = juce::jlimit (-60.0, 0.0, t.replaceCharacter (',', '.').getDoubleValue());
+            write (tr ("LTC-Pegel ändern"), [v] (Cue& c) { c.timecode.levelDb = v; }, nullptr);
+            return true;
+        }));
+    auto hint = std::make_unique<juce::Label> (juce::String(), tr ("MTC geht an den MIDI-Ausgang aus den Einstellungen, LTC an den gewählten Ausgang des Audio-Patches."));
     hint->setColour (juce::Label::textColourId, colours::textDim);
     p.add (std::make_unique<CustomProp> (juce::String(), std::move (hint), 24));
 }

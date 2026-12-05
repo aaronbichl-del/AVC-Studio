@@ -42,6 +42,7 @@ namespace
     const std::pair<TimecodeFormat, const char*> tcFormats[] = {
         { TimecodeFormat::Fps25, "25" }, { TimecodeFormat::Fps24, "24" }, { TimecodeFormat::Fps2997Drop, "29.97df" }, { TimecodeFormat::Fps30, "30" }
     };
+    const std::pair<TimecodeOutput, const char*> tcOutputs[] = { { TimecodeOutput::Mtc, "mtc" }, { TimecodeOutput::Ltc, "ltc" } };
     const std::pair<ContinueMode, const char*> continueModes[] = {
         { ContinueMode::None, "none" }, { ContinueMode::AutoContinue, "autoContinue" }, { ContinueMode::AutoFollow, "autoFollow" }
     };
@@ -94,6 +95,8 @@ const char* enumName (MidiKind v) { return lookup (midiKinds, v); }
 bool parseEnum (const std::string& s, MidiKind& v) { return reverse (midiKinds, s, v); }
 const char* enumName (TimecodeFormat v) { return lookup (tcFormats, v); }
 bool parseEnum (const std::string& s, TimecodeFormat& v) { return reverse (tcFormats, s, v); }
+const char* enumName (TimecodeOutput v) { return lookup (tcOutputs, v); }
+bool parseEnum (const std::string& s, TimecodeOutput& v) { return reverse (tcOutputs, s, v); }
 
 const char* displayName (CueType t)
 {

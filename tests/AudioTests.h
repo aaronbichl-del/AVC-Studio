@@ -5,6 +5,7 @@
 #include "audio/AudioEngine.h"
 
 #include <avc/Engine.h>
+#include <avc/Timecode.h>
 
 #include <cmath>
 
@@ -423,4 +424,34 @@ TEST_CASE ("Audio: lange WAV-Dateien werden gestreamt und klingen gleich")
     for (auto [outT, fileT] : { std::pair<double, double> { 0.5, 0.5 }, { 2.5, 1.5 }, { 3.5, 2.5 } })
         CHECK (r.out.getSample (0, (int) (outT * kSr)) == doctest::Approx (tone->samples.getSample (0, (int) (fileT * kSr))).epsilon (1e-4));
     dir.deleteRecursively();
+}
+
+TEST_CASE ("Audio: Timecode-Cue mit LTC erzeugt lesbaren Timecode auf dem gewählten Ausgang")
+{
+    using namespace audiotest;
+    Renderer r (4, 256);
+    LtcSetup l;
+    l.patch = "p1";
+    l.channel = 2;
+    l.levelDb = -6.0;
+    l.format = TimecodeFormat::Fps25;
+    l.startSeconds = 3600.0;
+    l.duration = 1.0;
+    REQUIRE (r.engine.startLtc (7, l, 0.5));
+    r.renderUntil (2.0);
+    CHECK (*r.engine.finishedAt (7) == doctest::Approx (1.5).epsilon (1e-3));
+    CHECK (r.out.getMagnitude (0, 0, r.out.getNumSamples()) == 0.0f);
+    CHECK (r.out.getMagnitude (2, 0, r.out.getNumSamples()) == doctest::Approx (0.5).epsilon (0.02)); // −6 dB
+    LtcDecoder dec (kSr);
+    std::vector<std::int64_t> frames;
+    for (int i = 0; i < r.out.getNumSamples(); ++i)
+    {
+        TimecodeLabel tl;
+        bool drop = false;
+        if (dec.push (r.out.getSample (2, i), tl, drop))
+            frames.push_back (timecodeFrameFromLabel (tl, TimecodeFormat::Fps25));
+    }
+    REQUIRE (frames.size() >= 23);
+    CHECK (frames.front() == 3600 * 25);
+    for (size_t k = 1; k < frames.size(); ++k) CHECK (frames[k] == frames[k - 1] + 1);
 }

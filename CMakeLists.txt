@@ -26,6 +26,7 @@ add_library(avc_core STATIC
     core/avc/Workspace.cpp core/avc/Workspace.h
     core/avc/Engine.cpp core/avc/Engine.h
     core/avc/LightCommand.cpp core/avc/LightCommand.h
+    core/avc/Timecode.cpp core/avc/Timecode.h
     core/avc/UndoStack.h)
 target_include_directories(avc_core PUBLIC core third_party)
 
@@ -98,6 +99,7 @@ if(AVC_BUILD_APP)
     juce_add_gui_app(AVCStudio
         PRODUCT_NAME "AVC Studio"
         COMPANY_NAME "AVC Studio"
+        BUNDLE_ID "app.avcstudio.AVCStudio"
         VERSION ${PROJECT_VERSION}
         ICON_BIG "${CMAKE_CURRENT_SOURCE_DIR}/resources/icon.png")
     file(GLOB AVC_FONT_FILES CONFIGURE_DEPENDS resources/fonts/*.ttf)

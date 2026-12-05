@@ -50,6 +50,17 @@ struct MicSetup
     std::vector<Crosspoint> crosspoints; // leer = Eingang n → Ausgang n
 };
 
+// LTC-Generator (Timecode-Cue mit Ausgabe „LTC“)
+struct LtcSetup
+{
+    std::string patch;
+    int channel = 0;            // Cue-Ausgang
+    double levelDb = -10.0;
+    TimecodeFormat format = TimecodeFormat::Fps25;
+    double startSeconds = 0.0;  // Timecode beim Start
+    double duration = kInfinite;
+};
+
 class AudioEngine
 {
 public:
@@ -64,6 +75,7 @@ public:
     // ---- Steuerung (Engine-Thread)
     bool start (InstanceId id, const VoiceSetup& setup, double atTime, double offset);
     bool startMic (InstanceId id, const MicSetup& setup, double atTime);
+    bool startLtc (InstanceId id, const LtcSetup& setup, double atTime);
     void stop (InstanceId id, double atTime);
     void pause (InstanceId id, double atTime);
     void resume (InstanceId id, double atTime);

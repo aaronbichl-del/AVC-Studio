@@ -102,10 +102,10 @@ ShowController::~ShowController()
 {
     stopTimer();
     tickThread.reset();
+    deviceManager.removeAudioCallback (this); // zuerst: der Audio-Thread nutzt showControl
+    deviceManager.closeAudioDevice();
     appHost->setShowControl (nullptr);
     showControl.reset();
-    deviceManager.removeAudioCallback (this);
-    deviceManager.closeAudioDevice();
     nullAudio.reset();
     stageManager.reset();
 }
@@ -143,6 +143,7 @@ void ShowController::audioDeviceIOCallbackWithContext (const float* const* input
     }
     const double t = engineClock.beginBlock (numSamples, deviceRate);
     audioEngine.process (inputs, numInputs, outputs, numOutputs, numSamples, t);
+    if (showControl != nullptr) showControl->processAudioInput (inputs, numInputs, numSamples, audioEngine.sampleRate());
 }
 
 void ShowController::engineTick ()

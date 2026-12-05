@@ -439,8 +439,22 @@ namespace
                     change ("MSC-Geräte-ID", [id] (ControlSettings& s) { s.mscDeviceId = id; });
                     return true;
                 }));
-            props.add (std::make_unique<BoolProp> (tr ("Timecode"), tr ("MTC empfangen und Timecode-Auslöser auswerten"),
+            props.add (std::make_unique<BoolProp> (tr ("Timecode"), tr ("MTC/LTC empfangen und Timecode-Auslöser auswerten"),
                 [get] { return get().timecodeEnabled; }, [change] (bool b) { change ("Timecode", [b] (ControlSettings& s) { s.timecodeEnabled = b; }); }));
+            props.add (std::make_unique<TextProp> (tr ("LTC-Eingang"),
+                [get] { return get().ltcInput < 0 ? tr ("aus") : juce::String (get().ltcInput + 1); },
+                [change] (const juce::String& t)
+                {
+                    const auto v = t.trim();
+                    int ch = -1;
+                    if (v.isNotEmpty() && v.containsOnly ("0123456789") && v.getIntValue() >= 1) ch = std::min (v.getIntValue(), 256) - 1;
+                    else if (v.isNotEmpty() && v != tr ("aus") && v != "0") return false;
+                    change ("LTC-Eingang", [ch] (ControlSettings& s) { s.ltcInput = ch; });
+                    return true;
+                }));
+            props.add (std::make_unique<ChoiceProp> (tr ("LTC-Format"), juce::StringArray { "24 fps", "25 fps", tr ("29,97 Drop-Frame"), "30 fps" },
+                [get] { return (int) get().ltcFormat; },
+                [change] (int i) { change ("LTC-Format", [i] (ControlSettings& s) { s.ltcFormat = (TimecodeFormat) i; }); }));
             info.setColour (juce::Label::textColourId, colours::textDim);
             info.setFont (monoFont (13.0f));
             addAndMakeVisible (info);

@@ -252,7 +252,9 @@ namespace
                               { "mscCue", c.midi.mscCue }, { "mscList", c.midi.mscList }, { "sysex", c.midi.sysex } };
                 break;
             case CueType::Timecode:
-                j["timecode"] = { { "format", enumName (c.timecode.format) }, { "start", c.timecode.startTime }, { "duration", num (c.timecode.duration) } };
+                j["timecode"] = { { "format", enumName (c.timecode.format) }, { "start", c.timecode.startTime }, { "duration", num (c.timecode.duration) },
+                                  { "output", enumName (c.timecode.output) }, { "patch", c.timecode.patch }, { "channel", c.timecode.channel },
+                                  { "levelDb", c.timecode.levelDb } };
                 break;
             case CueType::Script:
                 j["script"] = c.script.code;
@@ -462,6 +464,10 @@ namespace
             c->timecode.format = getEnum (*it, "format", TimecodeFormat::Fps25);
             c->timecode.startTime = std::max (0.0, getNum (*it, "start", 3600.0));
             c->timecode.duration = getNum (*it, "duration", kInfinite);
+            c->timecode.output = getEnum (*it, "output", TimecodeOutput::Mtc);
+            c->timecode.patch = get<std::string> (*it, "patch", "");
+            c->timecode.channel = std::clamp ((int) getNum (*it, "channel", 0.0), 0, 63);
+            c->timecode.levelDb = getNum (*it, "levelDb", -10.0);
         }
         if (j.contains ("script") && j["script"].is_string())
             c->script.code = j["script"].get<std::string>();
@@ -723,7 +729,8 @@ std::string Workspace::toJson (bool pretty) const
                                      { "artnetHost", settings.light.artnetHost }, { "fixtures", fixtures } } },
                         { "control", { { "osc", ctl.oscEnabled }, { "oscPort", ctl.oscPort }, { "midiInput", ctl.midiInput },
                                        { "midiOutput", ctl.midiOutput }, { "mscReceive", ctl.mscReceive }, { "mscDevice", ctl.mscDeviceId },
-                                       { "timecode", ctl.timecodeEnabled } } } } },
+                                       { "timecode", ctl.timecodeEnabled }, { "ltcInput", ctl.ltcInput },
+                                       { "ltcFormat", enumName (ctl.ltcFormat) } } } } },
         { "lists", lj }
     };
     return root.dump (pretty ? 2 : -1);
@@ -825,6 +832,8 @@ bool Workspace::fromJson (const std::string& text, std::string& error)
         s.control.mscReceive = get (cj, "mscReceive", true);
         s.control.mscDeviceId = std::clamp (get (cj, "mscDevice", 0), 0, 127);
         s.control.timecodeEnabled = get (cj, "timecode", false);
+        s.control.ltcInput = std::clamp (get (cj, "ltcInput", -1), -1, 255);
+        s.control.ltcFormat = getEnum (cj, "ltcFormat", TimecodeFormat::Fps25);
     }
 
     PathFn resolve = [this] (const std::string& p) { return resolvePath (p); };

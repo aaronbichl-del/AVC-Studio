@@ -2,11 +2,13 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 #pragma once
 
+#include <avc/Timecode.h>
 #include <avc/Workspace.h>
 
 #include <juce_audio_devices/juce_audio_devices.h>
 #include <juce_osc/juce_osc.h>
 
+#include <atomic>
 #include <map>
 #include <mutex>
 #include <optional>
@@ -66,6 +68,9 @@ public:
     void resumeTimecode (InstanceId id, double atTime);
     std::optional<double> timecodeFinishedAt (InstanceId id);
 
+    // ---- vom Audio-Thread: LTC am gewählten Eingang erkennen (ohne Sperren, ohne Allokation)
+    void processAudioInput (const float* const* inputs, int numInputs, int numSamples, double sampleRate);
+
     // Anzeige
     juce::String lastIncoming () const;
     juce::String receivedTimecode () const;
@@ -78,6 +83,7 @@ private:
     void handleIncomingMidiMessage (juce::MidiInput*, const juce::MidiMessage&) override;
     void handleMidiOnMessageThread (const juce::MidiMessage&);
     void handleTimecode (double seconds);
+    void pollLtc ();
     void runScript (const std::string& code, const std::string& cueName);
     void sendMidi (const juce::MidiMessage& m);
     void noteIncoming (const juce::String& text);
@@ -100,6 +106,14 @@ private:
     int mtcMask = 0;
     TimecodeFormat mtcFormat = TimecodeFormat::Fps25;
     double lastTimecode = -1.0;
+    // LTC-Empfang (Audio-Thread schreibt, Timecode-Thread liest)
+    std::atomic<int> ltcChannel { -1 };
+    std::atomic<int> ltcFormat { (int) TimecodeFormat::Fps25 };
+    LtcDecoder ltcDecoder;
+    double ltcRate = 0.0;
+    std::atomic<double> ltcSeconds { -1.0 };
+    std::atomic<std::uint32_t> ltcCount { 0 };
+    std::uint32_t ltcHandled = 0;
     std::unique_ptr<TimecodeThread> tcThread;
 };
 } // namespace avc::app

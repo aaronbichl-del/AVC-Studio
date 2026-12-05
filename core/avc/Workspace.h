@@ -80,7 +80,9 @@ struct ControlSettings
     std::string midiOutput;     // Name des MIDI-Ausgangs
     bool mscReceive = true;
     int mscDeviceId = 0;
-    bool timecodeEnabled = false; // MTC empfangen und Timecode-Auslöser auswerten
+    bool timecodeEnabled = false; // Timecode empfangen (MTC und LTC) und Auslöser auswerten
+    int ltcInput = -1;            // Geräte-Eingang für LTC (0-basiert, -1 = aus)
+    TimecodeFormat ltcFormat = TimecodeFormat::Fps25;
 };
 
 struct WorkspaceSettings

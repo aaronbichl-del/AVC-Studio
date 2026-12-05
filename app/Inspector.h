@@ -56,6 +56,7 @@ private:
     void buildControl (PropPage&);
     void buildFadeInOut (PropPage&);
     void buildMic (PropPage&);
+    void addPatchProp (PropPage&, std::function<std::string& (Cue&)> field);
     void buildLight (PropPage&);
     void buildNetwork (PropPage&);
     void buildMidi (PropPage&);

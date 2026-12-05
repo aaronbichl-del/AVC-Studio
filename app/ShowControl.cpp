@@ -15,34 +15,17 @@ namespace
 
 // ===================================================================== Timecode
 
-double Timecode::fps (TimecodeFormat f)
-{
-    switch (f)
-    {
-        case TimecodeFormat::Fps24: return 24.0;
-        case TimecodeFormat::Fps25: return 25.0;
-        case TimecodeFormat::Fps2997Drop: return 30.0; // Bildnummern wie 30 fps (Drop-Frame vereinfacht)
-        case TimecodeFormat::Fps30: return 30.0;
-    }
-    return 25.0;
-}
+double Timecode::fps (TimecodeFormat f) { return timecodeFps (f); }
 
 Timecode Timecode::fromSeconds (double s, TimecodeFormat f)
 {
-    const double rate = fps (f);
-    long long frames = (long long) std::floor (std::max (0.0, s) * rate + 1e-6);
-    Timecode t;
-    t.frames = (int) (frames % (long long) rate);
-    long long secs = frames / (long long) rate;
-    t.seconds = (int) (secs % 60);
-    t.minutes = (int) ((secs / 60) % 60);
-    t.hours = (int) ((secs / 3600) % 24);
-    return t;
+    const auto l = timecodeFromSeconds (s, f);
+    return { l.hours, l.minutes, l.seconds, l.frames };
 }
 
 double Timecode::toSeconds (TimecodeFormat f) const
 {
-    return hours * 3600.0 + minutes * 60.0 + seconds + frames / fps (f);
+    return timecodeToSeconds ({ hours, minutes, seconds, frames }, f);
 }
 
 juce::String Timecode::toString () const
@@ -213,6 +196,7 @@ public:
         while (! threadShouldExit())
         {
             wait (1);
+            owner.pollLtc();
             const double now = owner.clock.now();
             std::lock_guard<std::mutex> g (lock);
             for (auto& [id, gen] : gens)
@@ -309,6 +293,8 @@ void ShowControl::configure (const WorkspaceSettings& ws)
         }
         settings = s;
     }
+    ltcFormat.store ((int) s.ltcFormat);
+    ltcChannel.store (s.timecodeEnabled ? s.ltcInput : -1);
 
     // MIDI-Eingänge (leerer Name = alle)
     for (auto& in : midiInputs) in->stop();
@@ -621,6 +607,41 @@ void ShowControl::handleMidiOnMessageThread (const juce::MidiMessage& m)
         });
     }
     for (auto& id : hits) controller.startCue (id);
+}
+
+void ShowControl::processAudioInput (const float* const* inputs, int numInputs, int numSamples, double sampleRate)
+{
+    const int ch = ltcChannel.load (std::memory_order_relaxed);
+    if (ch < 0 || ch >= numInputs || inputs[ch] == nullptr)
+        return;
+    if (sampleRate != ltcRate)
+    {
+        ltcDecoder.reset (sampleRate);
+        ltcRate = sampleRate;
+    }
+    const auto f = (TimecodeFormat) ltcFormat.load (std::memory_order_relaxed);
+    const float* x = inputs[ch];
+    for (int i = 0; i < numSamples; ++i)
+    {
+        TimecodeLabel l;
+        bool drop = false;
+        if (ltcDecoder.push (x[i], l, drop))
+        {
+            // Erkannt am Ende des Rahmens: Zeit des nächsten Bildes; Rest des Puffers dazurechnen
+            ltcSeconds.store (timecodeToSeconds (l, f) + 1.0 / timecodeFps (f) + (numSamples - 1 - i) / sampleRate, std::memory_order_relaxed);
+            ltcCount.fetch_add (1, std::memory_order_release);
+        }
+    }
+}
+
+void ShowControl::pollLtc ()
+{
+    const auto n = ltcCount.load (std::memory_order_acquire);
+    if (n == ltcHandled) return;
+    ltcHandled = n;
+    const double seconds = ltcSeconds.load (std::memory_order_relaxed);
+    { std::lock_guard<std::mutex> g (lock); mtcFormat = (TimecodeFormat) ltcFormat.load(); }
+    juce::MessageManager::callAsync ([this, seconds] { handleTimecode (seconds); });
 }
 
 void ShowControl::handleTimecode (double seconds)
