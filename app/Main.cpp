@@ -1,6 +1,7 @@
 // AVC Studio – Programmstart
 // SPDX-License-Identifier: AGPL-3.0-or-later
 #include "MainComponent.h"
+#include "SplashWindow.h"
 
 namespace avc::ui
 {
@@ -22,8 +23,7 @@ public:
         setResizeLimits (1000, 650, 10000, 10000);
         centreWithSize (1440, 900);
         setVisible (true);
-        if (juce::Desktop::getInstance().getDisplays().displays.size() == 1)
-            setFullScreen (false);
+        toFront (true);
         main->grabKeyboardFocus();
     }
 
@@ -46,9 +46,39 @@ public:
     void initialise (const juce::String& commandLine) override
     {
         juce::LookAndFeel::setDefaultLookAndFeel (&lookAndFeel);
-        controller = std::make_unique<app::ShowController>();
-        window = std::make_unique<MainWindow> (*controller, commands);
+        const bool quick = juce::SystemStats::getEnvironmentVariable ("AVC_SHOT", {}).isNotEmpty()
+                           || juce::SystemStats::getEnvironmentVariable ("AVC_NO_SPLASH", {}).isNotEmpty();
+        if (quick)
+        {
+            load();
+            window = std::make_unique<MainWindow> (*controller, commands);
+            startShow (commandLine);
+            return;
+        }
+        // Startbildschirm 5 Sekunden; geladen wird, sobald er gezeichnet ist
+        splash = std::make_unique<SplashWindow> ([this, commandLine]
+        {
+            window = std::make_unique<MainWindow> (*controller, commands);
+            startShow (commandLine);
+            juce::MessageManager::callAsync ([this] { splash.reset(); });
+        });
+        juce::Timer::callAfterDelay (80, [this]
+        {
+            splash->setStatus (tr ("Audio, Video und Show Control werden geladen …"));
+            splash->repaint();
+            load();
+            splash->setStatus (tr ("Bereit"));
+        });
+    }
 
+    // Audio, Video, Licht und Show Control starten (das Hauptfenster entsteht erst danach)
+    void load ()
+    {
+        controller = std::make_unique<app::ShowController>();
+    }
+
+    void startShow (const juce::String& commandLine)
+    {
         // Video-Ausgabe automatisch zeigen, wenn ein zweiter Bildschirm angeschlossen ist
         if (juce::Desktop::getInstance().getDisplays().displays.size() > 1)
             controller->stages().setOutputsVisible (true);
@@ -89,6 +119,7 @@ public:
 
     void shutdown () override
     {
+        splash.reset();
         window.reset();
         controller.reset();
         juce::LookAndFeel::setDefaultLookAndFeel (nullptr);
@@ -126,6 +157,7 @@ private:
     juce::ApplicationCommandManager commands;
     std::unique_ptr<app::ShowController> controller;
     std::unique_ptr<MainWindow> window;
+    std::unique_ptr<SplashWindow> splash;
 };
 } // namespace avc::ui
 
