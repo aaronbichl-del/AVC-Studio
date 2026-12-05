@@ -39,6 +39,7 @@ public:
 
 private:
     void run ();
+    void runNdi ();
 
     std::string device;
     std::thread worker;

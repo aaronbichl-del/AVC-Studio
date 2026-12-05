@@ -2,6 +2,7 @@
 #include "SettingsWindow.h"
 #include "PluginViews.h"
 #include "ExtraAudioDevices.h"
+#include "video/Ndi.h"
 
 #include "LightViews.h"
 #include "Props.h"
@@ -365,6 +366,17 @@ namespace
             };
             props.add (sizeProp ("Breite (px)", &VideoStage::width));
             props.add (sizeProp ("Höhe (px)", &VideoStage::height));
+            // NDI-Ausgang der ganzen Stage (benötigt die kostenlose NDI-Laufzeit)
+            props.add (std::make_unique<TextProp> (tr ("NDI-Ausgang"),
+                [this] { return juce::String::fromUTF8 (withStage<std::string> ([] (VideoStage& st) { return st.ndiName; }).c_str()); },
+                [this] (const juce::String& t)
+                {
+                    const auto n = t.trim().toStdString();
+                    if (! n.empty() && ! media::ndi::available())
+                        juce::AlertWindow::showMessageBoxAsync (juce::MessageBoxIconType::WarningIcon, tr ("NDI"),
+                            juce::String::fromUTF8 (media::ndi::unavailableReason().c_str()) + tr ("\nDer Name bleibt gespeichert und gilt, sobald NDI verfügbar ist."));
+                    return change (tr ("NDI-Ausgang"), [n] (VideoStage& st) { st.ndiName = n; });
+                }));
             // Ausgänge der Stage (z. B. zwei Projektoren mit weicher Kante): Auswahl, hinzufügen, entfernen, Testbild
             {
                 auto row = std::make_unique<LayoutBox>();
@@ -549,7 +561,7 @@ namespace
             remove.setBounds (buttons.withTrimmedLeft (6));
             list.setBounds (left.withTrimmedBottom (6));
             r.removeFromLeft (12);
-            props.setBounds (r.removeFromTop (440));
+            props.setBounds (r.removeFromTop (476));
             if (monitor != nullptr) monitor->setBounds (r.reduced (0, 6));
         }
         void paint (juce::Graphics& g) override { g.fillAll (colours::panel); }

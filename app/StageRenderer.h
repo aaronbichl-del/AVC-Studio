@@ -31,6 +31,8 @@ public:
     void setOutput (const avc::StageOutput& o);
     // Testbild statt Inhalt auf allen Ausgängen (zum Ausrichten von Projektoren)
     static inline std::atomic<bool> testPattern { false };
+    // Stage zusätzlich als NDI-Quelle senden (Name leer = aus); nur für unsichtbare NDI-Fenster
+    void setNdiName (const std::string& name);
     const std::string& stageId () const { return stageIdent; }
     void paint (juce::Graphics&) override;
 
@@ -52,6 +54,8 @@ private:
     avc::StageOutput output;            // nur Ausgabefenster; Vorschau zeigt die Stage unverzerrt
     bool hasOutput = false;
     juce::Image maskImage;
+    std::string ndiName;                 // gesetzt: Bild nach dem Zusammensetzen als NDI senden
+    std::unique_ptr<struct NdiOut> ndi;  // nur Render-Thread
     std::uint64_t maskVersion = 0;
     bool isMonitor;
     juce::String stageName;
@@ -80,6 +84,8 @@ private:
     EngineClock& clock;
     std::vector<avc::VideoStage> stages;
     std::vector<std::unique_ptr<OutputWindow>> windows;
+    class NdiWindow;
+    std::vector<std::unique_ptr<NdiWindow>> ndiWindows;
     bool outputsVisible = false;
 };
 } // namespace avc::media

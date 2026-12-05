@@ -1233,7 +1233,7 @@ void Inspector::buildCameraSource (PropPage& p)
             write (tr ("Kamera ändern"), [dev] (Cue& c) { c.camera.device = dev; }, nullptr);
             return true;
         }));
-    auto hint = std::make_unique<juce::Label> (juce::String(), tr ("Live-Bild eines Aufnahmegeräts (Webcam, Capture-Karte). Läuft, bis der Cue gestoppt wird."));
+    auto hint = std::make_unique<juce::Label> (juce::String(), tr ("Live-Bild eines Aufnahmegeräts (Webcam, Capture-Karte) oder einer NDI-Quelle (Gerätename ndi:Name). Läuft, bis der Cue gestoppt wird."));
     hint->setColour (juce::Label::textColourId, colours::textDim);
     p.add (std::make_unique<CustomProp> (juce::String(), std::move (hint), 24));
 }

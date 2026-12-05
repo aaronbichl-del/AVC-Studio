@@ -93,6 +93,7 @@ set(AVC_MEDIA_SOURCES
     media/video/FfmpegAudio.cpp media/video/FfmpegAudio.h
     media/video/VideoDecoder.cpp media/video/VideoDecoder.h
     media/video/CameraSource.cpp media/video/CameraSource.h
+    media/video/Ndi.cpp media/video/Ndi.h
     media/video/VideoEngine.cpp media/video/VideoEngine.h
     media/light/DmxEngine.cpp media/light/DmxEngine.h)
 

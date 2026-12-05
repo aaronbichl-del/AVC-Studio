@@ -2,6 +2,7 @@
 #include "CameraSource.h"
 
 #include "FfmpegUtil.h"
+#include "Ndi.h"
 
 extern "C"
 {
@@ -78,6 +79,9 @@ std::vector<CameraSource::Device> CameraSource::listDevices ()
     }
     if (av_find_input_format ("lavfi") != nullptr)
         out.push_back ({ "Testbild", kTestPattern });
+    // NDI-Quellen im Netz (nur mit installierter NDI-Laufzeit)
+    for (auto& s : ndi::knownSources())
+        out.push_back ({ "NDI: " + s, "ndi:" + s });
     return out;
 }
 
@@ -115,8 +119,45 @@ bool CameraSource::waitForFrames (int n, int timeoutMs) const
     return true;
 }
 
+void CameraSource::runNdi ()
+{
+    // NDI-Eingang: Bilder der Quelle übernehmen; ohne Laufzeit oder Signal regelmäßig neu versuchen
+    std::uint64_t serial = 1;
+    const std::string source = device.substr (4);
+    while (! quit.load())
+    {
+        if (! ndi::available())
+        {
+            { std::lock_guard<std::mutex> g (lock); err = ndi::unavailableReason(); }
+            for (int i = 0; i < 40 && ! quit.load(); ++i) std::this_thread::sleep_for (std::chrono::milliseconds (50));
+            continue;
+        }
+        ndi::Receiver rx (source);
+        int idle = 0;
+        while (! quit.load() && rx.ok())
+        {
+            auto out = std::make_shared<VideoFrame>();
+            if (rx.capture (out->rgba, out->width, out->height, 100))
+            {
+                idle = 0;
+                out->serial = (std::uint64_t) 1 << 62 | serial++;
+                std::lock_guard<std::mutex> g (lock);
+                err.clear();
+                frame = std::move (out);
+                frames.fetch_add (1);
+            }
+            else if (++idle == 30) // 3 s ohne Bild
+            {
+                std::lock_guard<std::mutex> g (lock);
+                err = "NDI-Quelle sendet nicht: " + source;
+            }
+        }
+    }
+}
+
 void CameraSource::run ()
 {
+    if (device.rfind ("ndi:", 0) == 0) { runNdi(); return; }
     registerDevices();
     ff::quietLogs();
     std::uint64_t serial = 1;

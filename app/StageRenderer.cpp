@@ -4,8 +4,10 @@
 #include <algorithm>
 #include <cmath>
 #include <map>
+#include <thread>
 
 #include <avc/StageMath.h>
+#include "video/Ndi.h"
 
 using namespace juce::gl;
 
@@ -412,10 +414,25 @@ void StageView::newOpenGLContextCreated ()
     context.setSwapInterval (1);
 }
 
+struct NdiOut
+{
+    std::unique_ptr<ndi::Sender> sender;
+    std::vector<std::uint8_t> raw, frames[2]; // zwei Puffer: NDI liest den vorigen noch, während der nächste entsteht
+    int which = 0;
+    double nextAt = 0.0;
+};
+
+void StageView::setNdiName (const std::string& name)
+{
+    const juce::ScopedLock sl (stageLock);
+    ndiName = name;
+}
+
 void StageView::openGLContextClosing ()
 {
     if (gpu) gpu->release();
     gpu.reset();
+    ndi.reset();
 }
 
 void StageView::renderOpenGL ()
@@ -595,6 +612,35 @@ void StageView::renderOpenGL ()
         g.fb[g.current].releaseAsRenderingTarget();
     }
 
+    // NDI: zusammengesetztes Bild zurücklesen und senden (Zeilen von oben nach unten)
+    std::string ndiWanted;
+    {
+        const juce::ScopedLock sl (stageLock);
+        ndiWanted = ndiName;
+    }
+    if (! ndiWanted.empty() && ndi::available())
+    {
+        if (ndi == nullptr) { ndi = std::make_unique<NdiOut>(); ndi->sender = std::make_unique<ndi::Sender> (ndiWanted); }
+        auto& n = *ndi;
+        // höchstens 60 Bilder/s senden; das unsichtbare Fenster würde sonst so schnell wie möglich zeichnen
+        const double t = juce::Time::getMillisecondCounterHiRes() / 1000.0;
+        if (n.nextAt > t) std::this_thread::sleep_for (std::chrono::duration<double> (n.nextAt - t));
+        n.nextAt = std::max (n.nextAt + 1.0 / 60.0, t);
+        n.raw.resize ((size_t) W * (size_t) H * 4);
+        auto& out = n.frames[n.which];
+        n.which ^= 1;
+        out.resize (n.raw.size());
+        g.fb[g.current].makeCurrentRenderingTarget();
+        glPixelStorei (GL_PACK_ALIGNMENT, 1);
+        glReadPixels (0, 0, W, H, GL_RGBA, GL_UNSIGNED_BYTE, n.raw.data());
+        g.fb[g.current].releaseAsRenderingTarget();
+        const size_t row = (size_t) W * 4;
+        for (int y = 0; y < H; ++y) std::memcpy (out.data() + (size_t) y * row, n.raw.data() + (size_t) (H - 1 - y) * row, row);
+        n.sender->sendRgba (out.data(), W, H, 60, 1);
+    }
+    else if (ndiWanted.empty())
+        ndi.reset();
+
     const float u0 = (float) (reg.getX() / (double) W), v0 = (float) (1.0 - reg.getBottom() / (double) H);
     const float u1 = (float) (reg.getRight() / (double) W), v1 = (float) (1.0 - reg.getY() / (double) H);
     if (projector)
@@ -688,11 +734,31 @@ private:
     StageView view;
 };
 
+// Unsichtbares Fenster, das eine Stage für den NDI-Ausgang zeichnet (ausserhalb aller Bildschirme;
+// gezeichnet wird in Stage-Auflösung, die Fenstergröße spielt keine Rolle)
+class StageManager::NdiWindow : public juce::Component
+{
+public:
+    NdiWindow (VideoEngine& e, EngineClock& c, const avc::VideoStage& stage) : view (e, c, stage, {}, false)
+    {
+        view.setNdiName (stage.ndiName);
+        addAndMakeVisible (view);
+        setBounds (-20000, -20000, 32, 18);
+        addToDesktop (juce::ComponentPeer::windowIsTemporary); // ohne Taskleisten-Eintrag
+        setVisible (true);
+    }
+    void resized () override { view.setBounds (getLocalBounds()); }
+
+private:
+    StageView view;
+};
+
 StageManager::StageManager (VideoEngine& e, EngineClock& c) : engine (e), clock (c) {}
 
 StageManager::~StageManager()
 {
     windows.clear();
+    ndiWindows.clear();
 }
 
 namespace
@@ -743,6 +809,11 @@ void StageManager::setOutputsVisible (bool visible)
 void StageManager::rebuild ()
 {
     windows.clear();
+    // NDI-Ausgänge laufen unabhängig von „Video-Ausgabe zeigen“
+    ndiWindows.clear();
+    for (auto& st : stages)
+        if (! st.ndiName.empty() && ndi::available())
+            ndiWindows.push_back (std::make_unique<NdiWindow> (engine, clock, st));
     if (! outputsVisible)
         return;
     const auto displays = orderedDisplays();

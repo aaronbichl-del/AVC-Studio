@@ -121,14 +121,14 @@ Reihenfolge: kleine Lücken zuerst, je Punkt Test + CI-Prüfung, dann Download-O
 - [x] E Video-Ausgänge: mehrere Ausgänge je Stage, Eckpunkt-Entzerrung (projektiv), weiche Kanten, Masken, Testbild (live unter Xvfb geprüft)
 - [x] F Licht-Bibliothek (22 eingebaute + eigene Gerätetypen), Licht-Gruppen in der Befehlszeile, Auto-Patch mit Anzahl (Universumswechsel)
 - [x] G Mehrere Audiogeräte gleichzeitig: Audiogerät je Patch, Drift-Ausgleich (PI-Regler, Resampling), getestet mit simuliertem Takt; offen: Test mit echten Geräten unter Windows
-- [ ] H NDI senden (Stage) und empfangen (als Kamera), NDI-Laufzeit wird zur Laufzeit geladen
+- [x] H NDI senden (je Stage, Video-Stages → NDI-Ausgang) und empfangen (Kamera-Cue, Gerät „ndi:Name“); Laufzeit wird dynamisch geladen; mit NDI-Attrappe geprüft, offen: Test mit echter NDI-Laufzeit unter Windows, NDI-Ton
 - [ ] I Zusammenarbeit mehrerer Rechner (Workspace über Netzwerk teilen)
 - [ ] J Lasttest (50 Audio-Cues, 4 × 1080p-Video) unter Linux
 - [ ] K Stream Deck: Drehregler für Pegel und Geometrie
 - [ ] L Bedienung und Aufbau so nah an QLab 5 wie rechtlich möglich (Fensteraufbau, Tastenkürzel, Spalten, Inspector-Reiter, Abläufe; keine Namen, Logos, Symbole oder Grafiken von Figure 53)
 - [ ] M Wünsche aus der QLab-Gemeinde (Auftrag 05.12., 22:11):
   - [ ] Browser als Video-Eingang (Webseite mit Alpha und Ton als Cue/Ebene)
-  - [ ] NDI als Eingang (zusammen mit H)
+  - [x] NDI als Eingang (siehe H)
   - [x] Loop-Crossfade für Audio (Überblendzeit am Loop-Punkt; Zeit & Loops → Loop-Überblendung)
   - [x] Netzwerk-Patches einzeln ein-/ausschalten (Häkchen; OSC /networkPatch/<Name>/enabled; Script avc.setNetworkPatch; MIDI über Script-Cue) – live geprüft
   - [x] Playhead in Playlist-Gruppen halten (Gruppe → „Playhead halten“)

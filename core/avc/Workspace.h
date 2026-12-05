@@ -59,6 +59,7 @@ struct VideoStage
     std::string id = makeId();
     std::string name = "Stage 1";
     int width = 1920, height = 1080;
+    std::string ndiName;     // NDI-Ausgang der ganzen Stage (leer = aus)
     std::vector<StageOutput> outputs { StageOutput {} };
 };
 
