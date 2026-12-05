@@ -1,7 +1,9 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 #include "SettingsWindow.h"
 
+#include "LightViews.h"
 #include "Props.h"
+#include "ShowControl.h"
 
 #include <juce_audio_utils/juce_audio_utils.h>
 
@@ -14,7 +16,7 @@ namespace
     {
     public:
         explicit DevicePage (app::ShowController& c)
-            : controller (c), selector (c.devices(), 0, 0, 1, 128, false, false, false, false)
+            : controller (c), selector (c.devices(), 0, 128, 1, 128, false, false, false, false)
         {
             addAndMakeVisible (selector);
             store.setButtonText (tr ("Gerät im Workspace speichern"));
@@ -393,6 +395,149 @@ namespace
         app::ShowController& controller;
         PropPage props { 1 };
     };
+    // ----------------------------------------------------------- Show Control
+    class ControlPage : public juce::Component, private juce::Timer
+    {
+    public:
+        explicit ControlPage (app::ShowController& c) : controller (c)
+        {
+            addAndMakeVisible (props);
+            auto change = [this] (const char* label, std::function<void (ControlSettings&)> fn)
+            {
+                controller.edit (tr (label), [fn] (Workspace& w) { fn (w.settings.control); });
+                controller.applyPatchesAndStages();
+            };
+            auto get = [this] { app::ShowController::Guard g (controller.modelLock()); return controller.workspace().settings.control; };
+            props.add (std::make_unique<BoolProp> (tr ("OSC"), tr ("Befehle per OSC empfangen (/go, /cue/1/start …)"),
+                [get] { return get().oscEnabled; }, [change] (bool b) { change ("OSC", [b] (ControlSettings& s) { s.oscEnabled = b; }); }));
+            props.add (std::make_unique<TextProp> (tr ("OSC-Port"),
+                [get] { return juce::String (get().oscPort); },
+                [change] (const juce::String& t)
+                {
+                    if (! t.trim().containsOnly ("0123456789") || t.trim().isEmpty()) return false;
+                    const int port = juce::jlimit (1, 65535, t.getIntValue());
+                    change ("OSC-Port", [port] (ControlSettings& s) { s.oscPort = port; });
+                    return true;
+                }));
+            juce::StringArray ins { tr ("Alle Eingänge") }, outs { tr ("Erster verfügbarer") };
+            ins.addArray (app::ShowControl::midiInputNames());
+            outs.addArray (app::ShowControl::midiOutputNames());
+            props.add (std::make_unique<ChoiceProp> (tr ("MIDI-Eingang"), ins,
+                [get, ins] { auto n = juce::String::fromUTF8 (get().midiInput.c_str()); return n.isEmpty() ? 0 : std::max (0, ins.indexOf (n)); },
+                [change, ins] (int i) { const auto n = i == 0 ? std::string() : ins[i].toStdString(); change ("MIDI-Eingang", [n] (ControlSettings& s) { s.midiInput = n; }); }));
+            props.add (std::make_unique<ChoiceProp> (tr ("MIDI-Ausgang"), outs,
+                [get, outs] { auto n = juce::String::fromUTF8 (get().midiOutput.c_str()); return n.isEmpty() ? 0 : std::max (0, outs.indexOf (n)); },
+                [change, outs] (int i) { const auto n = i == 0 ? std::string() : outs[i].toStdString(); change ("MIDI-Ausgang", [n] (ControlSettings& s) { s.midiOutput = n; }); }));
+            props.add (std::make_unique<BoolProp> (tr ("MSC"), tr ("MIDI Show Control empfangen"),
+                [get] { return get().mscReceive; }, [change] (bool b) { change ("MSC", [b] (ControlSettings& s) { s.mscReceive = b; }); }));
+            props.add (std::make_unique<TextProp> (tr ("MSC-Geräte-ID"),
+                [get] { return juce::String (get().mscDeviceId); },
+                [change] (const juce::String& t)
+                {
+                    if (! t.trim().containsOnly ("0123456789") || t.trim().isEmpty()) return false;
+                    const int id = juce::jlimit (0, 127, t.getIntValue());
+                    change ("MSC-Geräte-ID", [id] (ControlSettings& s) { s.mscDeviceId = id; });
+                    return true;
+                }));
+            props.add (std::make_unique<BoolProp> (tr ("Timecode"), tr ("MTC empfangen und Timecode-Auslöser auswerten"),
+                [get] { return get().timecodeEnabled; }, [change] (bool b) { change ("Timecode", [b] (ControlSettings& s) { s.timecodeEnabled = b; }); }));
+            info.setColour (juce::Label::textColourId, colours::textDim);
+            info.setFont (monoFont (13.0f));
+            addAndMakeVisible (info);
+            props.reloadAll();
+            startTimerHz (5);
+        }
+        void timerCallback () override
+        {
+            info.setText (tr ("Empfangener Timecode: ") + controller.control().receivedTimecode() + "\n" + tr ("Zuletzt empfangen: ")
+                          + controller.control().lastIncoming(), juce::dontSendNotification);
+        }
+        void resized () override
+        {
+            auto r = getLocalBounds().reduced (10);
+            props.setBounds (r.removeFromTop (props.requiredHeight()));
+            info.setBounds (r.removeFromTop (50));
+        }
+        void paint (juce::Graphics& g) override { g.fillAll (colours::panel); }
+
+    private:
+        app::ShowController& controller;
+        PropPage props { 1 };
+        juce::Label info;
+    };
+
+    // ----------------------------------------------------------- Netzwerk-Patches
+    class NetworkPage : public juce::Component
+    {
+    public:
+        explicit NetworkPage (app::ShowController& c) : controller (c)
+        {
+            help.setText (tr ("Eine Zeile je Ziel:  Name; Host; Port; osc|udp      Beispiel:  Lichtpult; 192.168.1.20; 8000; osc"),
+                          juce::dontSendNotification);
+            help.setColour (juce::Label::textColourId, colours::textDim);
+            editor.setMultiLine (true, false);
+            editor.setReturnKeyStartsNewLine (true);
+            editor.setFont (monoFont (14.0f));
+            apply.setButtonText (tr ("Übernehmen"));
+            apply.onClick = [this] { store(); };
+            status.setColour (juce::Label::textColourId, colours::textDim);
+            for (juce::Component* comp : std::initializer_list<juce::Component*> { &help, &editor, &apply, &status }) addAndMakeVisible (*comp);
+            app::ShowController::Guard g (controller.modelLock());
+            juce::String t;
+            for (auto& n : controller.workspace().settings.networkPatches)
+                t << juce::String::fromUTF8 (n.name.c_str()) << "; " << juce::String::fromUTF8 (n.host.c_str()) << "; " << n.port << "; " << (n.osc ? "osc" : "udp") << "\n";
+            editor.setText (t, false);
+        }
+        void store ()
+        {
+            std::vector<NetworkPatch> old, list;
+            { app::ShowController::Guard g (controller.modelLock()); old = controller.workspace().settings.networkPatches; }
+            juce::StringArray lines;
+            lines.addLines (editor.getText());
+            int n = 0;
+            for (auto& line : lines)
+            {
+                ++n;
+                if (line.trim().isEmpty()) continue;
+                juce::StringArray p;
+                p.addTokens (line, ";", "");
+                if (p.size() < 3 || ! p[2].trim().containsOnly ("0123456789"))
+                {
+                    status.setText (tr ("Zeile ") + juce::String (n) + tr (": Name; Host; Port; osc|udp erwartet"), juce::dontSendNotification);
+                    status.setColour (juce::Label::textColourId, colours::broken);
+                    return;
+                }
+                NetworkPatch np;
+                np.name = p[0].trim().toStdString();
+                for (auto& o : old) if (o.name == np.name) np.id = o.id;
+                np.host = p[1].trim().toStdString();
+                np.port = juce::jlimit (1, 65535, p[2].trim().getIntValue());
+                np.osc = p.size() < 4 || ! p[3].trim().equalsIgnoreCase ("udp");
+                list.push_back (np);
+            }
+            controller.edit (tr ("Netzwerk-Patches ändern"), [&] (Workspace& w) { w.settings.networkPatches = list; });
+            controller.applyPatchesAndStages();
+            status.setText (juce::String ((int) list.size()) + tr (" Ziele übernommen."), juce::dontSendNotification);
+            status.setColour (juce::Label::textColourId, colours::textDim);
+        }
+        void resized () override
+        {
+            auto r = getLocalBounds().reduced (12);
+            help.setBounds (r.removeFromTop (28));
+            auto bottom = r.removeFromBottom (32);
+            apply.setBounds (bottom.removeFromLeft (140));
+            status.setBounds (bottom.withTrimmedLeft (10));
+            r.removeFromBottom (8);
+            editor.setBounds (r);
+        }
+        void paint (juce::Graphics& g) override { g.fillAll (colours::panel); }
+
+    private:
+        app::ShowController& controller;
+        juce::Label help, status;
+        juce::TextEditor editor;
+        juce::TextButton apply;
+    };
 } // namespace
 
 SettingsComponent::SettingsComponent (app::ShowController& c)
@@ -400,6 +545,9 @@ SettingsComponent::SettingsComponent (app::ShowController& c)
     tabs.addTab (tr ("Audiogerät"), colours::panel, new DevicePage (c), true);
     tabs.addTab (tr ("Audio-Patches"), colours::panel, new PatchPage (c), true);
     tabs.addTab (tr ("Video-Stages"), colours::panel, new StagePage (c), true);
+    tabs.addTab (tr ("Show Control"), colours::panel, new ControlPage (c), true);
+    tabs.addTab (tr ("Netzwerk"), colours::panel, new NetworkPage (c), true);
+    tabs.addTab (tr ("Licht"), colours::panel, new LightPatchEditor (c), true);
     tabs.addTab (tr ("Workspace"), colours::panel, new WorkspacePage (c), true);
     addAndMakeVisible (tabs);
     setSize (900, 620);

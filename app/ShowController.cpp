@@ -3,6 +3,8 @@
 
 #include "Theme.h"
 #include "ShowControl.h"
+
+#include <avc/LightCommand.h>
 #include "video/FfmpegAudio.h"
 
 namespace avc::app
@@ -203,6 +205,17 @@ void ShowController::applyPatchesAndStages ()
         showControl->configure (ws.settings);
 }
 
+void ShowController::refreshLightLevels (Workspace& w)
+{
+    // Licht-Befehle neu auswerten (Scheinwerfer-Namen → Kennungen), z. B. nach Änderung des Licht-Patches
+    w.forEach ([&w] (Cue& c)
+    {
+        if (c.type != CueType::Light || c.light.command.empty()) return;
+        auto r = parseLightCommand (c.light.command, w.settings.light.fixtures);
+        if (r.ok()) c.light.levels = r.levels;
+    });
+}
+
 CueId ShowController::mainListId () const
 {
     Guard g (lock);
@@ -323,6 +336,7 @@ bool ShowController::open (const juce::File& f, juce::String& error)
         undoStack.clear();
         // Mediendaten aktualisieren (Dateien könnten sich geändert haben)
         ws.forEach ([this] (Cue& c) { appHost->refreshMediaInfo (c); });
+        refreshLightLevels (ws);
         dirty = false;
         afterWorkspaceReplaced();
     }

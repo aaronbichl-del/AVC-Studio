@@ -3,6 +3,9 @@
 
 #include "Icons.h"
 #include "MediaWidgets.h"
+#include "ShowControl.h"
+
+#include <avc/LightCommand.h>
 
 namespace avc::ui
 {
@@ -341,6 +344,12 @@ void Inspector::rebuild ()
         case CueType::Load: case CueType::Devamp: case CueType::Target: case CueType::Wait: case CueType::Stop:
             buildControl (*addPage (tr ("Aktion")));
             break;
+        case CueType::Mic: buildMic (*addPage (tr ("Eingang & Pegel"), 1)); break;
+        case CueType::Light: buildLight (*addPage (tr ("Licht"), 1)); break;
+        case CueType::Network: buildNetwork (*addPage (tr ("Netzwerk"), 1)); break;
+        case CueType::Midi: buildMidi (*addPage (tr ("MIDI"))); break;
+        case CueType::Timecode: buildTimecode (*addPage (tr ("Timecode"), 1)); break;
+        case CueType::Script: buildScript (*addPage (tr ("Script"), 1)); break;
         default: break;
     }
 
@@ -464,6 +473,246 @@ void Inspector::buildBasics (PropPage& p)
             write (tr ("Tastenkürzel ändern"), [s] (Cue& c) { c.hotkey = s; }, nullptr, false);
             return true;
         }));
+    p.add (std::make_unique<TextProp> (tr ("MIDI-Auslöser"),
+        [this] { return read<juce::String> ([] (const Cue& c) { return juce::String::fromUTF8 (c.midiTrigger.c_str()); }); },
+        [this] (const juce::String& t)
+        {
+            juce::StringArray w;
+            w.addTokens (t.trim().toLowerCase(), " ", "");
+            w.removeEmptyStrings();
+            if (! w.isEmpty() && (w.size() < 3 || ! (w[0] == "note" || w[0] == "cc" || w[0] == "pc"))) return false;
+            const auto s = w.joinIntoString (" ").toStdString();
+            write (tr ("MIDI-Auslöser ändern"), [s] (Cue& c) { c.midiTrigger = s; }, nullptr, false);
+            return true;
+        }));
+    p.add (std::make_unique<TextProp> (tr ("Timecode-Auslöser"),
+        [this]
+        {
+            const double t = read<double> ([] (const Cue& c) { return c.timecodeTrigger; });
+            return t < 0.0 ? juce::String() : app::Timecode::fromSeconds (t, TimecodeFormat::Fps25).toString();
+        },
+        [this] (const juce::String& t)
+        {
+            double v = -1.0;
+            if (t.trim().isNotEmpty())
+            {
+                juce::StringArray parts;
+                parts.addTokens (t.trim(), ":", "");
+                if (parts.size() != 4) return false;
+                app::Timecode tc { parts[0].getIntValue(), parts[1].getIntValue(), parts[2].getIntValue(), parts[3].getIntValue() };
+                v = tc.toSeconds (TimecodeFormat::Fps25);
+            }
+            write (tr ("Timecode-Auslöser ändern"), [v] (Cue& c) { c.timecodeTrigger = v; }, nullptr, false);
+            return true;
+        }));
+}
+
+void Inspector::buildFadeInOut (PropPage& p)
+{
+    auto prop = [this, &p] (const char* label, double Cue::*field)
+    {
+        p.add (std::make_unique<TextProp> (tr (label),
+            [this, field] { return formatTime (read<double> ([field] (const Cue& c) { return c.*field; })); },
+            [this, field, label] (const juce::String& t)
+            {
+                double v;
+                if (! parseTime (t, v) || ! std::isfinite (v) || v < 0) return false;
+                write (tr (label), [field, v] (Cue& c) { c.*field = v; }, nullptr);
+                return true;
+            }));
+    };
+    prop ("Einblenden", &Cue::fadeInTime);
+    prop ("Ausblenden", &Cue::fadeOutTime);
+}
+
+void Inspector::buildMic (PropPage& p)
+{
+    juce::StringArray patchNames;
+    {
+        app::ShowController::Guard g (controller.modelLock());
+        for (auto& pa : controller.workspace().settings.patches) patchNames.add (juce::String::fromUTF8 (pa.name.c_str()));
+    }
+    p.add (std::make_unique<ChoiceProp> (tr ("Audio-Patch"), patchNames,
+        [this]
+        {
+            app::ShowController::Guard g (controller.modelLock());
+            const Cue* c = controller.workspace().find (cueId);
+            auto& ps = controller.workspace().settings.patches;
+            for (int i = 0; i < (int) ps.size(); ++i) if (c != nullptr && ps[(size_t) i].id == c->mic.patch) return i;
+            return -1;
+        },
+        [this] (int i)
+        {
+            std::string id;
+            { app::ShowController::Guard g (controller.modelLock()); id = controller.workspace().settings.patches[(size_t) i].id; }
+            write (tr ("Patch ändern"), [id] (Cue& c) { c.mic.patch = id; }, nullptr);
+        }));
+    p.add (std::make_unique<TextProp> (tr ("Eingänge"),
+        [this] { return read<juce::String> ([] (const Cue& c) { juce::StringArray a; for (int i : c.mic.inputs) a.add (juce::String (i + 1)); return a.joinIntoString (", "); }); },
+        [this] (const juce::String& t)
+        {
+            juce::StringArray a;
+            a.addTokens (t, ", ", "");
+            a.removeEmptyStrings();
+            std::vector<int> in;
+            for (auto& x : a) { if (! x.containsOnly ("0123456789")) return false; in.push_back (std::max (0, x.getIntValue() - 1)); }
+            if (in.empty()) return false;
+            write (tr ("Eingänge ändern"), [in] (Cue& c) { c.mic.inputs = in; }, nullptr);
+            return true;
+        }));
+    p.add (std::make_unique<TextProp> (tr ("Pegel (dB)"),
+        [this] { return formatDb (read<double> ([] (const Cue& c) { return c.mic.mainDb; })); },
+        [this] (const juce::String& t) { double v; if (! parseDb (t, v)) return false; write (tr ("Pegel ändern"), [v] (Cue& c) { c.mic.mainDb = v; }, this); return true; }));
+    p.add (std::make_unique<TextProp> (tr ("Dauer"),
+        [this] { return formatTime (read<double> ([] (const Cue& c) { return c.mic.duration; })); },
+        [this] (const juce::String& t) { double v; if (! parseTime (t, v) || v <= 0) return false; write (tr ("Dauer ändern"), [v] (Cue& c) { c.mic.duration = v; }, nullptr); return true; }));
+}
+
+void Inspector::buildLight (PropPage& p)
+{
+    p.add (std::make_unique<TextProp> (tr ("Befehle"),
+        [this] { return read<juce::String> ([] (const Cue& c) { return juce::String::fromUTF8 (c.light.command.c_str()); }); },
+        [this] (const juce::String& t)
+        {
+            std::vector<Fixture> fx;
+            { app::ShowController::Guard g (controller.modelLock()); fx = controller.workspace().settings.light.fixtures; }
+            const auto r = parseLightCommand (t.toStdString(), fx);
+            if (! r.ok()) return false;
+            const auto cmd = t.toStdString();
+            const auto levels = r.levels;
+            write (tr ("Licht ändern"), [cmd, levels] (Cue& c) { c.light.command = cmd; c.light.levels = levels; }, nullptr);
+            return true;
+        }, true));
+    auto check = std::make_unique<juce::Label>();
+    auto* cl = check.get();
+    cl->setFont (monoFont (13.0f));
+    p.add (std::make_unique<CustomProp> (tr ("Ergebnis"), std::move (check), 28, [this, cl]
+    {
+        std::vector<Fixture> fx;
+        std::string cmd;
+        size_t count = 0;
+        {
+            app::ShowController::Guard g (controller.modelLock());
+            fx = controller.workspace().settings.light.fixtures;
+            if (const Cue* c = controller.workspace().find (cueId)) { cmd = c->light.command; count = c->light.levels.size(); }
+        }
+        const auto r = parseLightCommand (cmd, fx);
+        cl->setColour (juce::Label::textColourId, r.ok() ? colours::textDim : colours::broken);
+        cl->setText (r.ok() ? juce::String ((int) count) + tr (" Werte  ·  Beispiel: 1-4 @ 50   |   Front rot = 100   |   alle @ 0")
+                            : juce::String::fromUTF8 (r.error.c_str()), juce::dontSendNotification);
+    }));
+    p.add (std::make_unique<TextProp> (tr ("Fadezeit"),
+        [this] { return formatTime (read<double> ([] (const Cue& c) { return c.light.fadeTime; })); },
+        [this] (const juce::String& t) { double v; if (! parseTime (t, v) || ! std::isfinite (v) || v < 0) return false; write (tr ("Fadezeit ändern"), [v] (Cue& c) { c.light.fadeTime = v; }, nullptr); return true; }));
+    p.add (std::make_unique<ChoiceProp> (tr ("Kurve"), items ({ "Linear", "S-Kurve", "Schnell", "Langsam" }),
+        [this] { const auto fc = read<FadeCurve> ([] (const Cue& c) { return c.light.curve; }); return fc == FadeCurve::Linear ? 0 : fc == FadeCurve::SCurve ? 1 : fc == FadeCurve::Sharp ? 2 : 3; },
+        [this] (int i) { const FadeCurve fc = i == 0 ? FadeCurve::Linear : i == 1 ? FadeCurve::SCurve : i == 2 ? FadeCurve::Sharp : FadeCurve::Slow;
+                         write (tr ("Kurve ändern"), [fc] (Cue& c) { c.light.curve = fc; }, nullptr); }));
+}
+
+void Inspector::buildNetwork (PropPage& p)
+{
+    juce::StringArray names;
+    {
+        app::ShowController::Guard g (controller.modelLock());
+        for (auto& n : controller.workspace().settings.networkPatches)
+            names.add (juce::String::fromUTF8 (n.name.c_str()) + "  (" + juce::String::fromUTF8 (n.host.c_str()) + ":" + juce::String (n.port) + ")");
+    }
+    p.add (std::make_unique<ChoiceProp> (tr ("Ziel"), names,
+        [this]
+        {
+            app::ShowController::Guard g (controller.modelLock());
+            const Cue* c = controller.workspace().find (cueId);
+            auto& ns = controller.workspace().settings.networkPatches;
+            for (int i = 0; i < (int) ns.size(); ++i) if (c != nullptr && ns[(size_t) i].id == c->network.patch) return i;
+            return -1;
+        },
+        [this] (int i)
+        {
+            std::string id;
+            { app::ShowController::Guard g (controller.modelLock()); id = controller.workspace().settings.networkPatches[(size_t) i].id; }
+            write (tr ("Ziel ändern"), [id] (Cue& c) { c.network.patch = id; }, nullptr);
+        }));
+    p.add (std::make_unique<TextProp> (tr ("Nachricht"),
+        [this] { return read<juce::String> ([] (const Cue& c) { return juce::String::fromUTF8 (c.network.message.c_str()); }); },
+        [this] (const juce::String& t) { const auto m = t.trim().toStdString(); write (tr ("Nachricht ändern"), [m] (Cue& c) { c.network.message = m; }, nullptr); return true; }));
+    auto hint = std::make_unique<juce::Label> (juce::String(), tr ("OSC: Adresse und Argumente, z. B.  /cue/5/start   oder   /pult/fader 1 0.75 \"Text\""));
+    hint->setColour (juce::Label::textColourId, colours::textDim);
+    p.add (std::make_unique<CustomProp> (juce::String(), std::move (hint), 24));
+}
+
+void Inspector::buildMidi (PropPage& p)
+{
+    p.add (std::make_unique<ChoiceProp> (tr ("Art"), items ({ "Note an", "Note aus", "Controller (CC)", "Programmwechsel", "Pitch Bend", "MIDI Show Control", "SysEx" }),
+        [this] { return (int) read<MidiKind> ([] (const Cue& c) { return c.midi.kind; }); },
+        [this] (int i) { write (tr ("MIDI-Art ändern"), [i] (Cue& c) { c.midi.kind = (MidiKind) i; }, nullptr); }));
+    auto intProp = [this, &p] (const char* label, int MidiParams::*field, int lo, int hi)
+    {
+        p.add (std::make_unique<TextProp> (tr (label),
+            [this, field] { return juce::String (read<int> ([field] (const Cue& c) { return c.midi.*field; })); },
+            [this, field, lo, hi, label] (const juce::String& t)
+            {
+                if (! t.trim().containsOnly ("0123456789") || t.trim().isEmpty()) return false;
+                const int v = juce::jlimit (lo, hi, t.getIntValue());
+                write (tr (label), [field, v] (Cue& c) { c.midi.*field = v; }, nullptr);
+                return true;
+            }));
+    };
+    intProp ("Kanal", &MidiParams::channel, 1, 16);
+    intProp ("Note / CC / Programm", &MidiParams::data1, 0, 16383);
+    intProp ("Velocity / Wert", &MidiParams::data2, 0, 127);
+    p.columnBreak();
+    intProp ("MSC-Gerät", &MidiParams::mscDevice, 0, 127);
+    intProp ("MSC-Format", &MidiParams::mscCommandFormat, 0, 127);
+    intProp ("MSC-Befehl", &MidiParams::mscCommand, 0, 127);
+    auto strProp = [this, &p] (const char* label, std::string MidiParams::*field)
+    {
+        p.add (std::make_unique<TextProp> (tr (label),
+            [this, field] { return read<juce::String> ([field] (const Cue& c) { return juce::String::fromUTF8 ((c.midi.*field).c_str()); }); },
+            [this, field, label] (const juce::String& t) { const auto v = t.trim().toStdString(); write (tr (label), [field, v] (Cue& c) { c.midi.*field = v; }, nullptr); return true; }));
+    };
+    strProp ("MSC-Cue", &MidiParams::mscCue);
+    strProp ("MSC-Liste", &MidiParams::mscList);
+    strProp ("SysEx (Hex)", &MidiParams::sysex);
+}
+
+void Inspector::buildTimecode (PropPage& p)
+{
+    p.add (std::make_unique<ChoiceProp> (tr ("Format"), items ({ "24 fps", "25 fps", "29,97 Drop-Frame", "30 fps" }),
+        [this] { return (int) read<TimecodeFormat> ([] (const Cue& c) { return c.timecode.format; }); },
+        [this] (int i) { write (tr ("Format ändern"), [i] (Cue& c) { c.timecode.format = (TimecodeFormat) i; }, nullptr); }));
+    p.add (std::make_unique<TextProp> (tr ("Start-Timecode"),
+        [this] { return read<juce::String> ([] (const Cue& c) { return app::Timecode::fromSeconds (c.timecode.startTime, c.timecode.format).toString(); }); },
+        [this] (const juce::String& t)
+        {
+            juce::StringArray parts;
+            parts.addTokens (t.trim(), ":", "");
+            if (parts.size() != 4) return false;
+            const auto f = read<TimecodeFormat> ([] (const Cue& c) { return c.timecode.format; });
+            const double v = app::Timecode { parts[0].getIntValue(), parts[1].getIntValue(), parts[2].getIntValue(), parts[3].getIntValue() }.toSeconds (f);
+            write (tr ("Start-Timecode ändern"), [v] (Cue& c) { c.timecode.startTime = v; }, nullptr);
+            return true;
+        }));
+    p.add (std::make_unique<TextProp> (tr ("Dauer"),
+        [this] { return formatTime (read<double> ([] (const Cue& c) { return c.timecode.duration; })); },
+        [this] (const juce::String& t) { double v; if (! parseTime (t, v) || v <= 0) return false; write (tr ("Dauer ändern"), [v] (Cue& c) { c.timecode.duration = v; }, nullptr); return true; }));
+    auto hint = std::make_unique<juce::Label> (juce::String(), tr ("Sendet MIDI Time Code (MTC) über den MIDI-Ausgang aus den Einstellungen."));
+    hint->setColour (juce::Label::textColourId, colours::textDim);
+    p.add (std::make_unique<CustomProp> (juce::String(), std::move (hint), 24));
+}
+
+void Inspector::buildScript (PropPage& p)
+{
+    auto code = std::make_unique<TextProp> (tr ("Script"),
+        [this] { return read<juce::String> ([] (const Cue& c) { return juce::String::fromUTF8 (c.script.code.c_str()); }); },
+        [this] (const juce::String& t) { const auto s = t.toStdString(); write (tr ("Script ändern"), [s] (Cue& c) { c.script.code = s; }, nullptr); return true; }, true);
+    code->editor.setFont (monoFont (14.0f));
+    p.add (std::move (code));
+    auto hint = std::make_unique<juce::Label> (juce::String(),
+        tr ("JavaScript. Verfügbar: avc.go(), avc.start(\"5\"), avc.stop(\"5\"), avc.pause(\"5\"), avc.panic(), avc.stopAll(),\n"
+            "avc.isRunning(\"5\"), avc.osc(\"Ziel\", \"/adresse 1\"), avc.log(\"Text\")"));
+    hint->setColour (juce::Label::textColourId, colours::textDim);
+    p.add (std::make_unique<CustomProp> (juce::String(), std::move (hint), 44));
 }
 
 void Inspector::buildAudio ()
@@ -692,6 +941,7 @@ void Inspector::buildTiming (PropPage& p, bool video)
                 return true;
             }));
     }
+    buildFadeInOut (p);
     auto validation = std::make_unique<juce::Label>();
     auto* vl = validation.get();
     vl->setColour (juce::Label::textColourId, colours::broken);

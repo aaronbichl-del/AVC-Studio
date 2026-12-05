@@ -82,6 +82,7 @@ private:
     std::unique_ptr<juce::StretchableLayoutResizerBar> resizer;
     std::unique_ptr<SettingsWindow> settingsWindow;
     std::unique_ptr<StatusWindow> statusWindow;
+    std::unique_ptr<juce::DocumentWindow> dashboardWindow;
     std::unique_ptr<juce::FileChooser> chooser;
     std::vector<CueId> listIds;
     CueId lastStandby;

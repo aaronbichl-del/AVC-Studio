@@ -54,6 +54,13 @@ private:
     void buildFade (PropPage&);
     void buildGroup (PropPage&);
     void buildControl (PropPage&);
+    void buildFadeInOut (PropPage&);
+    void buildMic (PropPage&);
+    void buildLight (PropPage&);
+    void buildNetwork (PropPage&);
+    void buildMidi (PropPage&);
+    void buildTimecode (PropPage&);
+    void buildScript (PropPage&);
 
     juce::StringArray cueChoices (std::vector<CueId>& ids, bool includeNone) const;
 

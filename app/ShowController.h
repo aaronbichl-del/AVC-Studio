@@ -66,7 +66,8 @@ public:
 
     // ---- Bedienung
     void go (const CueId& listId);
-    CueId mainListId () const;            // erste Cue-Liste (für OSC/MIDI-GO)
+    CueId mainListId () const;
+    static void refreshLightLevels (Workspace& w);            // erste Cue-Liste (für OSC/MIDI-GO)
     void panicCue (const CueId& id);
     void panic ();
     void stopAll ();

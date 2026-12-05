@@ -1,6 +1,10 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 #include "MainComponent.h"
 
+#include "LightViews.h"
+
+#include <avc/LightCommand.h>
+
 namespace avc::ui
 {
 namespace cmd
@@ -11,9 +15,10 @@ namespace cmd
         editUndo = 0x2000, editRedo, editCut, editCopy, editPaste, editDuplicate, editDelete, editSelectAll, editRenumber, editGroup, editRename,
         cueAudio = 0x3000, cueVideo, cueText, cueFade, cueGroup, cueMemo, cueWait, cueStart, cueStop, cuePause, cueLoad, cueReset,
         cueGoTo, cueTarget, cueArm, cueDisarm, cueDevamp, newList, newCart,
+        cueMic, cueLight, cueNetwork, cueMidi, cueTimecode, cueScript,
         playGo = 0x4000, playPanic, playStopAll, playPauseAll, playResumeAll, playStartSelected, playStopSelected, playAudition,
         playLoadToTime, playheadUp, playheadDown, playPauseSelected,
-        viewSettings = 0x5000, viewStatus, viewOutputs, viewShowMode, viewFollowPlayhead
+        viewSettings = 0x5000, viewStatus, viewOutputs, viewShowMode, viewFollowPlayhead, viewDashboard
     };
 
     CueType typeFor (juce::CommandID id)
@@ -25,7 +30,9 @@ namespace cmd
             case cueWait: return CueType::Wait;     case cueStart: return CueType::Start;   case cueStop: return CueType::Stop;
             case cuePause: return CueType::Pause;   case cueLoad: return CueType::Load;     case cueReset: return CueType::Reset;
             case cueGoTo: return CueType::GoTo;     case cueTarget: return CueType::Target; case cueArm: return CueType::Arm;
-            case cueDisarm: return CueType::Disarm; default: return CueType::Devamp;
+            case cueDisarm: return CueType::Disarm; case cueMic: return CueType::Mic;     case cueLight: return CueType::Light;
+            case cueNetwork: return CueType::Network; case cueMidi: return CueType::Midi; case cueTimecode: return CueType::Timecode;
+            case cueScript: return CueType::Script; default: return CueType::Devamp;
         }
     }
 } // namespace cmd
@@ -66,7 +73,8 @@ MainComponent::MainComponent (app::ShowController& c, juce::ApplicationCommandMa
     const std::pair<juce::CommandID, CueType> newCues[] = {
         { cmd::cueAudio, CueType::Audio }, { cmd::cueVideo, CueType::Video }, { cmd::cueText, CueType::Text },
         { cmd::cueFade, CueType::Fade }, { cmd::cueGroup, CueType::Group }, { cmd::cueMemo, CueType::Memo },
-        { cmd::cueWait, CueType::Wait }, { cmd::cueStart, CueType::Start }, { cmd::cueStop, CueType::Stop } };
+        { cmd::cueWait, CueType::Wait }, { cmd::cueStart, CueType::Start }, { cmd::cueStop, CueType::Stop },
+        { cmd::cueLight, CueType::Light }, { cmd::cueNetwork, CueType::Network }, { cmd::cueMidi, CueType::Midi } };
     for (auto [id, type] : newCues)
     {
         auto b = std::make_unique<icons::IconButton> (juce::String::fromUTF8 (displayName (type)), icons::iconFor (type), icons::colourFor (type));
@@ -322,6 +330,7 @@ void MainComponent::getAllCommands (juce::Array<juce::CommandID>& c)
                   editUndo, editRedo, editCut, editCopy, editPaste, editDuplicate, editDelete, editSelectAll, editRenumber, editGroup, editRename,
                   cueAudio, cueVideo, cueText, cueFade, cueGroup, cueMemo, cueWait, cueStart, cueStop, cuePause, cueLoad, cueReset,
                   cueGoTo, cueTarget, cueArm, cueDisarm, cueDevamp, newList, newCart,
+        cueMic, cueLight, cueNetwork, cueMidi, cueTimecode, cueScript,
                   playGo, playPanic, playStopAll, playPauseAll, playResumeAll, playStartSelected, playStopSelected, playAudition,
                   playLoadToTime, playheadUp, playheadDown, playPauseSelected,
                   viewSettings, viewStatus, viewOutputs, viewShowMode, viewFollowPlayhead });
@@ -371,6 +380,13 @@ void MainComponent::getCommandInfo (juce::CommandID id, juce::ApplicationCommand
         case cueArm: set ("Arm-Cue", "Cue", edit); break;
         case cueDisarm: set ("Disarm-Cue", "Cue", edit); break;
         case cueDevamp: set ("Devamp-Cue", "Cue", edit); break;
+        case cueMic: set ("Mic-Cue", "Cue", edit); break;
+        case cueLight: set ("Licht-Cue", "Cue", edit); info.addDefaultKeypress ('l', ctrl); break;
+        case cueNetwork: set ("Netzwerk-Cue (OSC)", "Cue", edit); break;
+        case cueMidi: set ("MIDI-Cue", "Cue", edit); break;
+        case cueTimecode: set ("Timecode-Cue", "Cue", edit); break;
+        case cueScript: set ("Script-Cue", "Cue", edit); break;
+        case viewDashboard: set ("Licht-Dashboard", "Fenster"); info.addDefaultKeypress ('d', ctrl | shift); break;
         case newList: set ("Neue Cue-Liste", "Cue", edit); break;
         case newCart: set ("Neues Cue-Cart", "Cue", edit); break;
 
@@ -428,6 +444,7 @@ bool MainComponent::perform (const InvocationInfo& info)
 
         case cueAudio: case cueVideo: case cueText: case cueFade: case cueGroup: case cueMemo: case cueWait: case cueStart:
         case cueStop: case cuePause: case cueLoad: case cueReset: case cueGoTo: case cueTarget: case cueArm: case cueDisarm: case cueDevamp:
+        case cueMic: case cueLight: case cueNetwork: case cueMidi: case cueTimecode: case cueScript:
             newCue (typeFor (info.commandID));
             break;
         case newList:
@@ -493,6 +510,11 @@ bool MainComponent::perform (const InvocationInfo& info)
         case viewOutputs: controller.stages().setOutputsVisible (! controller.stages().areOutputsVisible()); break;
         case viewShowMode: controller.showMode = ! controller.showMode; break;
         case viewFollowPlayhead: selection.followPlayhead = ! selection.followPlayhead; break;
+        case viewDashboard:
+            if (dashboardWindow == nullptr) dashboardWindow = std::make_unique<LightDashboardWindow> (controller);
+            dashboardWindow->setVisible (true);
+            dashboardWindow->toFront (true);
+            break;
         default: return false;
     }
     commands.commandStatusChanged();
@@ -538,14 +560,16 @@ juce::PopupMenu MainComponent::getMenuForIndex (int index, const juce::String&)
         case 2:
             add (cueAudio); add (cueVideo); add (cueText); m.addSeparator(); add (cueFade); add (cueGroup); add (cueMemo); add (cueWait);
             m.addSeparator(); add (cueStart); add (cueStop); add (cuePause); add (cueLoad); add (cueReset); add (cueGoTo); add (cueTarget);
-            add (cueArm); add (cueDisarm); add (cueDevamp); m.addSeparator(); add (newList); add (newCart);
+            add (cueArm); add (cueDisarm); add (cueDevamp); m.addSeparator();
+            add (cueMic); add (cueLight); add (cueNetwork); add (cueMidi); add (cueTimecode); add (cueScript);
+            m.addSeparator(); add (newList); add (newCart);
             break;
         case 3:
             add (playGo); add (playPanic); add (playStopAll); m.addSeparator(); add (playPauseAll); add (playResumeAll);
             m.addSeparator(); add (playStartSelected); add (playStopSelected); add (playPauseSelected); add (playAudition); add (playLoadToTime);
             m.addSeparator(); add (playheadUp); add (playheadDown);
             break;
-        case 4: add (viewSettings); add (viewStatus); m.addSeparator(); add (viewOutputs); add (viewShowMode); add (viewFollowPlayhead); break;
+        case 4: add (viewSettings); add (viewStatus); add (viewDashboard); m.addSeparator(); add (viewOutputs); add (viewShowMode); add (viewFollowPlayhead); break;
         default: break;
     }
     return m;
@@ -557,7 +581,8 @@ void MainComponent::showContextMenu (const CueId& clicked, juce::Point<int>)
     if (! clicked.empty() && ! selection.contains (clicked))
         selection.setSingle (clicked);
     juce::PopupMenu m, newMenu;
-    for (auto id : { cueAudio, cueVideo, cueText, cueFade, cueGroup, cueMemo, cueWait, cueStart, cueStop, cuePause, cueLoad, cueReset, cueGoTo, cueTarget, cueArm, cueDisarm, cueDevamp })
+    for (auto id : { cueAudio, cueVideo, cueText, cueFade, cueGroup, cueMemo, cueWait, cueStart, cueStop, cuePause, cueLoad, cueReset, cueGoTo, cueTarget, cueArm, cueDisarm, cueDevamp,
+                     cueMic, cueLight, cueNetwork, cueMidi, cueTimecode, cueScript })
         newMenu.addCommandItem (&commands, id);
     m.addSubMenu (tr ("Neuer Cue"), newMenu, ! controller.showMode);
     m.addSeparator();
@@ -604,6 +629,13 @@ void MainComponent::newCue (CueType type)
         if (c->number.empty() && list->type == CueType::CueCart) c->number = w.nextNumber (nullptr);
         if (! w.settings.patches.empty()) { c->audio.patch = w.settings.patches.front().id; c->video.patch = w.settings.patches.front().id; }
         if (! w.settings.stages.empty()) { c->video.stage = w.settings.stages.front().id; c->text.stage = w.settings.stages.front().id; }
+        if (! w.settings.patches.empty()) c->mic.patch = w.settings.patches.front().id;
+        if (! w.settings.networkPatches.empty()) c->network.patch = w.settings.networkPatches.front().id;
+        if (type == CueType::Light && ! w.settings.light.fixtures.empty())
+        {
+            c->light.command = w.settings.light.fixtures.front().name + " @ 100";
+            c->light.levels = parseLightCommand (c->light.command, w.settings.light.fixtures).levels;
+        }
         if (needsCueTarget (type) && sel != nullptr)
             c->target = sel->id;
         if (type == CueType::Fade)

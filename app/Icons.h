@@ -11,7 +11,8 @@ namespace avc::ui::icons
 enum class Icon
 {
     Audio, Video, Text, Fade, Group, Memo, Wait, Start, Stop, Pause, Load, Reset, GoTo, Target, Arm, Disarm, Devamp,
-    List, Cart, Settings, Warning, Monitor, Plus, Clock, Lock
+    List, Cart, Settings, Warning, Monitor, Plus, Clock, Lock,
+    Mic, Light, Network, Midi, Timecode, Script
 };
 
 // Zeichnet das Symbol in das Rechteck (Strichstärke passt sich der Größe an)
@@ -147,6 +148,42 @@ inline void draw (juce::Graphics& g, Icon icon, juce::Rectangle<float> r, juce::
             fill.addRoundedRectangle (x + 0.22f * s, y + 0.44f * s, 0.56f * s, 0.42f * s, 0.06f * s);
             p.addCentredArc (x + 0.5f * s, y + 0.44f * s, 0.18f * s, 0.2f * s, 0.0f, -1.5708f, 1.5708f, true);
             break;
+        case Icon::Mic: // Mikrofon
+            p.addRoundedRectangle (x + 0.36f * s, y + 0.1f * s, 0.28f * s, 0.46f * s, 0.14f * s);
+            p.addCentredArc (x + 0.5f * s, y + 0.44f * s, 0.24f * s, 0.24f * s, 0.0f, 1.5708f, 4.7124f, true);
+            line (0.5f, 0.68f, 0.5f, 0.86f);
+            line (0.34f, 0.88f, 0.66f, 0.88f);
+            break;
+        case Icon::Light: // Scheinwerfer mit Strahl
+            fill.addTriangle (P (0.18f, 0.2f), P (0.42f, 0.2f), P (0.30f, 0.42f));
+            p.startNewSubPath (P (0.30f, 0.42f)); p.lineTo (P (0.12f, 0.86f));
+            p.startNewSubPath (P (0.30f, 0.42f)); p.lineTo (P (0.56f, 0.86f));
+            line (0.6f, 0.3f, 0.86f, 0.18f);
+            line (0.62f, 0.48f, 0.9f, 0.48f);
+            break;
+        case Icon::Network: // drei verbundene Knoten
+            fill.addEllipse (x + 0.4f * s, y + 0.1f * s, 0.2f * s, 0.2f * s);
+            fill.addEllipse (x + 0.1f * s, y + 0.7f * s, 0.2f * s, 0.2f * s);
+            fill.addEllipse (x + 0.7f * s, y + 0.7f * s, 0.2f * s, 0.2f * s);
+            line (0.5f, 0.3f, 0.5f, 0.52f); line (0.2f, 0.7f, 0.2f, 0.52f); line (0.8f, 0.7f, 0.8f, 0.52f);
+            line (0.2f, 0.52f, 0.8f, 0.52f);
+            break;
+        case Icon::Midi: // DIN-Buchse
+            p.addEllipse (x + 0.12f * s, y + 0.12f * s, 0.76f * s, 0.76f * s);
+            for (auto [px, py] : { std::pair<float, float> { 0.3f, 0.52f }, { 0.36f, 0.34f }, { 0.5f, 0.28f }, { 0.64f, 0.34f }, { 0.7f, 0.52f } })
+                fill.addEllipse (x + (px - 0.04f) * s, y + (py - 0.04f) * s, 0.08f * s, 0.08f * s);
+            line (0.44f, 0.76f, 0.56f, 0.76f);
+            break;
+        case Icon::Timecode: // Uhr mit Bildmarken
+            p.addRoundedRectangle (x + 0.1f * s, y + 0.24f * s, 0.8f * s, 0.52f * s, 0.08f * s);
+            line (0.28f, 0.4f, 0.28f, 0.6f); line (0.44f, 0.4f, 0.44f, 0.6f);
+            line (0.56f, 0.4f, 0.56f, 0.6f); line (0.72f, 0.4f, 0.72f, 0.6f);
+            break;
+        case Icon::Script: // spitze Klammern
+            line (0.36f, 0.26f, 0.14f, 0.5f); line (0.14f, 0.5f, 0.36f, 0.74f);
+            line (0.64f, 0.26f, 0.86f, 0.5f); line (0.86f, 0.5f, 0.64f, 0.74f);
+            line (0.56f, 0.2f, 0.44f, 0.8f);
+            break;
     }
     g.strokePath (p, stroke);
     g.fillPath (fill);
@@ -163,6 +200,8 @@ inline Icon iconFor (CueType t)
         case CueType::GoTo: return Icon::GoTo;     case CueType::Target: return Icon::Target; case CueType::Arm: return Icon::Arm;
         case CueType::Disarm: return Icon::Disarm; case CueType::Devamp: return Icon::Devamp; case CueType::CueCart: return Icon::Cart;
         case CueType::CueList: return Icon::List;
+        case CueType::Mic: return Icon::Mic;       case CueType::Light: return Icon::Light;   case CueType::Network: return Icon::Network;
+        case CueType::Midi: return Icon::Midi;     case CueType::Timecode: return Icon::Timecode; case CueType::Script: return Icon::Script;
     }
     return Icon::Memo;
 }
@@ -179,6 +218,10 @@ inline juce::Colour colourFor (CueType t)
         case CueType::Group: return juce::Colour (0xffb5b5b8);
         case CueType::Memo:  return juce::Colour (0xffd4d4d6);
         case CueType::Wait:  return juce::Colour (0xfffacc15);
+        case CueType::Mic:   return juce::Colour (0xffffa94d);
+        case CueType::Light: return juce::Colour (0xfffde68a);
+        case CueType::Network: case CueType::Midi: case CueType::Timecode: return juce::Colour (0xff93c5fd);
+        case CueType::Script: return juce::Colour (0xffd4d4d6);
         default:             return juce::Colour (0xffff7a59);
     }
 }
