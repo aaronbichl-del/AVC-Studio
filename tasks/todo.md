@@ -117,7 +117,7 @@ Reihenfolge: kleine Lücken zuerst, je Punkt Test + CI-Prüfung, dann Download-O
 - [x] A Cue-Vorlagen (Standardwerte je Cue-Typ), Kennwortschutz (Passcodes für Bearbeiten/Show-Modus/Einstellungen), Playhead folgt Auswahl, Auto-Load (Playhead-Kopplung und Vorladen gab es schon)
 - [x] B Netzwerk-Cues: OSC-Fades (Zahlwert über Zeit mit Kurve), TCP (SLIP), Befehlsauswahl für AVC/QLab; MIDI-Cues: Fades für Controller/Pitch-Bend (OSC über UDP/TCP live geprüft)
 - [x] C Fade-Kurven frei zeichnen, Rate-Fades für Video (Bild und Ton), Fades von Effektparametern (VST3; Zustand wird beim nächsten Start wiederhergestellt)
-- [ ] D Effekte je Patch-Ausgang
+- [x] D Effekte je Patch-Ausgang (Summenbus je Patch, Einstellungen → Audio-Patches)
 - [ ] E Video-Ausgänge: Eckpunkt-Entzerrung (Corner Pin), Kantenüberblendung (Edge Blend), Masken
 - [ ] F Licht-Bibliothek (Gerätedefinitionen), Licht-Gruppen, Auto-Patch
 - [ ] G Mehrere Audiogeräte gleichzeitig (Zusatzgeräte mit Drift-Ausgleich)
@@ -125,6 +125,7 @@ Reihenfolge: kleine Lücken zuerst, je Punkt Test + CI-Prüfung, dann Download-O
 - [ ] I Zusammenarbeit mehrerer Rechner (Workspace über Netzwerk teilen)
 - [ ] J Lasttest (50 Audio-Cues, 4 × 1080p-Video) unter Linux
 - [ ] K Stream Deck: Drehregler für Pegel und Geometrie
+- [ ] L Bedienung und Aufbau so nah an QLab 5 wie rechtlich möglich (Fensteraufbau, Tastenkürzel, Spalten, Inspector-Reiter, Abläufe; keine Namen, Logos, Symbole oder Grafiken von Figure 53)
 
 ## Spätere Stufen
 

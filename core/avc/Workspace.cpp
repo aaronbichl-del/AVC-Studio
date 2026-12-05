@@ -858,6 +858,7 @@ std::string Workspace::toJson (bool pretty) const
             for (auto& sp : p.speakers) spk.push_back ({ sp.x, sp.y });
             patches.back()["speakers"] = spk;
         }
+        if (! p.effects.empty()) patches.back()["effects"] = effectsToJson (p.effects);
     }
     json stages = json::array();
     for (auto& s : settings.stages)
@@ -941,6 +942,7 @@ bool Workspace::fromJson (const std::string& text, std::string& error)
         for (auto& sp : pj.value ("speakers", json::array()))
             if (sp.is_array() && sp.size() == 2 && sp[0].is_number() && sp[1].is_number())
                 p.speakers.push_back ({ std::clamp (sp[0].get<double>(), -1.0, 1.0), std::clamp (sp[1].get<double>(), -1.0, 1.0) });
+        if (pj.contains ("effects")) p.effects = effectsFromJson (pj["effects"]);
         s.patches.push_back (p);
     }
     for (auto& stj : sj.value ("stages", json::array()))

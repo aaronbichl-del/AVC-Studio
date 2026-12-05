@@ -584,3 +584,22 @@ TEST_CASE ("Audio: Fade eines Plugin-Parameters folgt der Rampe")
     CHECK (r.out.getSample (0, (int) (1.0 * kSr)) == doctest::Approx (0.5f).epsilon (0.02));
     CHECK (r.out.getSample (0, (int) (1.8 * kSr)) == doctest::Approx (0.0f).epsilon (1e-3));
 }
+
+TEST_CASE ("Audio: Patch-Effekte bearbeiten die Summe aller Cues des Patches")
+{
+    using namespace audiotest;
+    Renderer r (2, 256);
+    auto fx = std::make_shared<GainFx>();
+    fx->gain = 0.25f;
+    r.engine.setPatchEffects ("p1", fx);
+    CHECK (fx->channels == 2);
+    auto s = setupFor (makeDc (1.0, 1));
+    REQUIRE (r.engine.start (1, s, 0.0, 0.0));
+    REQUIRE (r.engine.start (2, s, 0.0, 0.0));
+    r.renderUntil (0.5);
+    // zwei Cues à 1,0 → Summe 2,0 → Patch-Effekt × 0,25
+    CHECK (r.out.getSample (0, (int) (0.3 * kSr)) == doctest::Approx (0.5f).epsilon (1e-4));
+    r.engine.setPatchEffects ("p1", nullptr);
+    r.renderUntil (0.8);
+    CHECK (r.out.getSample (0, (int) (0.7 * kSr)) == doctest::Approx (2.0f).epsilon (1e-4));
+}

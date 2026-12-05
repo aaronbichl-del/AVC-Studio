@@ -33,7 +33,8 @@ struct AudioPatch
     std::vector<PatchRoute> routes;       // leer = Ausgang n → Gerätekanal n
     std::vector<std::string> outputNames; // Namen der Cue-Ausgänge
     double masterDb = 0.0;
-    std::vector<SpeakerPos> speakers;     // je Cue-Ausgang; fehlend = Standardaufstellung
+    std::vector<SpeakerPos> speakers;
+    std::vector<EffectSlot> effects;    // Effekte auf den Cue-Ausgängen des Patches (Summe aller Cues)     // je Cue-Ausgang; fehlend = Standardaufstellung
 };
 
 struct StageOutput

@@ -118,6 +118,7 @@ ShowController::~ShowController()
     }
     audioEngine.releaseEffects();
     masterChain.reset();
+    patchChains.clear();
     appHost->setShowControl (nullptr);
     showControl.reset();
     nullAudio.reset();
@@ -331,6 +332,7 @@ void ShowController::refreshEffects ()
     std::map<CueId, Want> want;
     std::map<CueId, std::vector<std::shared_ptr<PluginChain>>> old;
     std::vector<EffectSlot> master;
+    std::vector<AudioPatch> patches;
     int deviceOutputs = 2;
     {
         Guard g (lock);
@@ -342,6 +344,7 @@ void ShowController::refreshEffects ()
         });
         old = appHost->effectPool;
         master = ws.settings.masterEffects;
+        patches = ws.settings.patches;
         if (auto* d = deviceManager.getCurrentAudioDevice()) deviceOutputs = std::max (1, d->getActiveOutputChannels().countNumberOfSetBits());
     }
     const double sr = audioEngine.sampleRate();
@@ -376,11 +379,37 @@ void ShowController::refreshEffects ()
         for (auto& e : errors) log (tr ("Ausgangs-Effekt: ") + juce::String::fromUTF8 (e.c_str()));
         audioEngine.setMasterEffects (masterChain, deviceOutputs);
     }
+
+    // Patch-Effekte: unveränderte Ketten behalten (laufen ohne Unterbrechung weiter)
+    std::map<std::string, std::shared_ptr<PluginChain>> nextPatch;
+    for (auto& p : patches)
+    {
+        std::shared_ptr<PluginChain> chain;
+        if (! p.effects.empty())
+        {
+            if (auto it = patchChains.find (p.id); it != patchChains.end() && it->second->config == p.effects)
+                chain = it->second;
+            else
+            {
+                std::vector<std::string> errors;
+                chain = PluginChain::build (*pluginLibrary, p.effects, sr, block, p.cueOutputs, errors);
+                for (auto& e : errors) log (tr ("Patch-Effekt: ") + juce::String::fromUTF8 (e.c_str()));
+            }
+            nextPatch[p.id] = chain;
+        }
+        audioEngine.setPatchEffects (p.id, chain);
+    }
+    patchChains = std::move (nextPatch);
 }
 
 std::shared_ptr<PluginChain> ShowController::editorChain (const CueId& cue)
 {
     if (cue.empty()) return masterChain;
+    if (cue.rfind ("patch:", 0) == 0)
+    {
+        auto it = patchChains.find (cue.substr (6));
+        return it != patchChains.end() ? it->second : nullptr;
+    }
     Guard g (lock);
     auto it = appHost->effectPool.find (cue);
     return it != appHost->effectPool.end() && ! it->second.empty() ? it->second.front() : nullptr;

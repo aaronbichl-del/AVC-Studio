@@ -129,10 +129,26 @@ namespace
             hint.setText (tr ("Routing: Zeilen = Cue-Ausgänge, Spalten = Kanäle des Audiogeräts. Klick schaltet 0 dB / aus."), juce::dontSendNotification);
             hint.setColour (juce::Label::textColourId, colours::textDim);
             addAndMakeVisible (hint);
+            fxLabel.setColour (juce::Label::textColourId, colours::textDim);
+            addAndMakeVisible (fxLabel);
             controller.addChangeListener (this);
             list.selectRow (0);
+            makeEffects();
         }
         ~PatchPage() override { controller.removeChangeListener (this); list.setModel (nullptr); }
+
+        // Effekte auf den Cue-Ausgängen des gewählten Patches
+        void makeEffects ()
+        {
+            const std::string id = withPatch<std::string> ([] (AudioPatch& p) { return p.id; });
+            fx = std::make_unique<EffectsEditor> (controller,
+                [this] { return withPatch<std::vector<EffectSlot>> ([] (AudioPatch& p) { return p.effects; }); },
+                [this] (const std::vector<EffectSlot>& s, const juce::String& label) { change (label, [s] (AudioPatch& p) { p.effects = s; }); },
+                app::ShowController::patchEffectsKey (id));
+            addAndMakeVisible (*fx);
+            fx->reload();
+            resized();
+        }
 
         void resized () override
         {
@@ -143,7 +159,12 @@ namespace
             remove.setBounds (buttons.withTrimmedLeft (6));
             list.setBounds (left.withTrimmedBottom (6));
             r.removeFromLeft (12);
-            props.setBounds (r.removeFromTop (130));
+            props.setBounds (r.removeFromTop (176)); // fünf Zeilen
+            if (fx != nullptr)
+            {
+                fxLabel.setBounds (r.removeFromTop (20));
+                fx->setBounds (r.removeFromTop (std::min (fx->preferredHeight(), 140)));
+            }
             hint.setBounds (r.removeFromTop (24));
             grid = r;
         }
@@ -240,13 +261,21 @@ namespace
             g.setColour (colours::text);
             g.drawText (juce::String::fromUTF8 (ps[(size_t) row].name.c_str()), 8, 0, w - 8, h, juce::Justification::centredLeft);
         }
-        void selectedRowsChanged (int) override { props.reloadAll(); repaint(); }
-        void changeListenerCallback (juce::ChangeBroadcaster*) override { list.updateContent(); props.reloadAll(); repaint(); }
+        void selectedRowsChanged (int) override { props.reloadAll(); if (fx != nullptr) makeEffects(); repaint(); }
+        void changeListenerCallback (juce::ChangeBroadcaster*) override
+        {
+            list.updateContent();
+            props.reloadAll();
+            if (fx != nullptr) { const int h = fx->preferredHeight(); fx->reload(); if (h != fx->preferredHeight()) resized(); }
+            repaint();
+        }
 
         app::ShowController& controller;
         juce::ListBox list;
         juce::TextButton add, remove;
         PropPage props { 1 };
+        std::unique_ptr<EffectsEditor> fx;
+        juce::Label fxLabel { {}, juce::String::fromUTF8 ("Effekte auf den Patch-Ausgängen (Summe aller Cues dieses Patches)") };
         juce::Label hint;
         juce::Rectangle<int> grid;
     };

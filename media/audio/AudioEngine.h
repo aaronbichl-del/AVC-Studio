@@ -99,6 +99,8 @@ public:
     bool startLtc (InstanceId id, const LtcSetup& setup, double atTime);
     // Effekte auf allen Geräteausgängen (z. B. Limiter, EQ der Anlage); nullptr = keine
     void setMasterEffects (std::shared_ptr<EffectProcessor> fx, int numChannels);
+    // Effekte auf den Cue-Ausgängen eines Patches (Summe aller Cues dieses Patches); nullptr = keine
+    void setPatchEffects (const std::string& patchId, std::shared_ptr<EffectProcessor> fx);
     // nur ohne laufenden Audio-Thread: alle gehaltenen Effekte (Ausgänge und Stimmen) freigeben
     void releaseEffects ();
     void stop (InstanceId id, double atTime);
@@ -154,6 +156,18 @@ private:
     std::vector<float> fxScratch; // Cue-Ausgänge einer Stimme mit Effekten
     std::atomic<EffectProcessor*> masterFx { nullptr };
     std::vector<std::shared_ptr<EffectProcessor>> masterKeep;
+    // Patch-Effekte: Summenbus je Patch, nach den Effekten über die Routen verteilt
+    struct PatchFx
+    {
+        std::shared_ptr<EffectProcessor> fx;
+        std::vector<float> bus;   // channels × frames
+        int channels = 0, frames = 0;
+        bool used = false;        // Audio-Thread: im laufenden Block beschrieben
+        float* channel (int c) { return bus.data() + (size_t) c * (size_t) frames; }
+    };
+    std::array<std::atomic<PatchFx*>, kMaxPatches> patchFx {};
+    std::vector<std::shared_ptr<PatchFx>> patchKeep;
+    void renderPatchEffects (float* const* outputs, int numOutputs, int numSamples);
     std::array<Slot, kMaxVoices> slots;
     std::map<InstanceId, double> finished;
     std::map<std::string, int> patchIndex;

@@ -50,7 +50,9 @@ public:
     // Effektketten (Cue-Effekte und Geräteausgänge) neu aufbauen – asynchron im Nachrichtenthread
     void requestEffectRefresh () { triggerAsyncUpdate(); }
     // Kette für den Plugin-Editor: Cue-Effekte (cue) bzw. Ausgangs-Effekte (leere Kennung)
+    // Kette für den Effekt-Editor: Cue-Kennung, leer = Ausgangs-Effekte, patchEffectsKey (id) = Patch-Effekte
     std::shared_ptr<class PluginChain> editorChain (const CueId& cue);
+    static CueId patchEffectsKey (const std::string& patchId) { return "patch:" + patchId; }
     juce::AudioDeviceManager& devices () { return deviceManager; }
     double now () const { return engineClock.now(); }
 
@@ -147,6 +149,7 @@ private:
     std::unique_ptr<ShowControl> showControl;
     std::unique_ptr<PluginLibrary> pluginLibrary;
     std::shared_ptr<PluginChain> masterChain;
+    std::map<std::string, std::shared_ptr<PluginChain>> patchChains; // Effekte je Patch
     juce::AudioDeviceManager deviceManager;
     UndoStack undoStack;
 

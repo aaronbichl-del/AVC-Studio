@@ -239,6 +239,8 @@ void AudioEngine::releaseEffects ()
 {
     masterFx.store (nullptr);
     masterKeep.clear();
+    for (auto& p : patchFx) p.store (nullptr);
+    patchKeep.clear();
     for (auto& v : voices) v->fx = nullptr;
     for (auto& s : slots) s.fx.reset();
 }
@@ -256,9 +258,56 @@ void AudioEngine::setMasterEffects (std::shared_ptr<EffectProcessor> fx, int num
     if (masterKeep.size() > 8) masterKeep.erase (masterKeep.begin());
 }
 
+void AudioEngine::setPatchEffects (const std::string& patchId, std::shared_ptr<EffectProcessor> fx)
+{
+    auto it = patchIndex.find (patchId);
+    if (it == patchIndex.end()) return;
+    const int i = it->second;
+    if (PatchFx* cur = patchFx[(size_t) i].load(); (cur == nullptr && fx == nullptr) || (cur != nullptr && cur->fx == fx))
+        return; // unverändert: Effekte laufen ohne Unterbrechung (Hall-Fahnen bleiben)
+    std::shared_ptr<PatchFx> holder;
+    if (fx != nullptr)
+    {
+        holder = std::make_shared<PatchFx>();
+        holder->channels = std::clamp (i < (int) patchOutputs.size() ? patchOutputs[(size_t) i] : 2, 1, kMaxCueOutputs);
+        holder->frames = maxBlock;
+        holder->bus.assign ((size_t) holder->channels * (size_t) maxBlock, 0.0f);
+        fx->prepare (sr, maxBlock, holder->channels);
+        fx->reset();
+        holder->fx = std::move (fx);
+    }
+    patchFx[(size_t) i].store (holder.get(), std::memory_order_release);
+    // alte Busse noch eine Weile halten (der Audio-Thread könnte sie im laufenden Block nutzen)
+    if (holder != nullptr) patchKeep.push_back (holder);
+    if (patchKeep.size() > 4 * (size_t) kMaxPatches) patchKeep.erase (patchKeep.begin());
+}
+
+void AudioEngine::renderPatchEffects (float* const* outputs, int numOutputs, int numSamples)
+{
+    if (rtPatches == nullptr) return;
+    for (int i = 0; i < rtPatches->count; ++i)
+    {
+        PatchFx* p = patchFx[(size_t) i].load (std::memory_order_acquire);
+        if (p == nullptr || ! p->used || numSamples > p->frames) continue;
+        std::array<float*, kMaxCueOutputs> ch {};
+        for (int c = 0; c < p->channels; ++c) ch[(size_t) c] = p->channel (c);
+        p->fx->process (ch.data(), p->channels, numSamples);
+        const auto& patch = rtPatches->patches[(size_t) i];
+        for (int r = 0; r < patch.numRoutes; ++r)
+        {
+            const auto& route = patch.routes[(size_t) r];
+            if (route.device >= numOutputs || outputs[route.device] == nullptr || route.cueOutput >= p->channels) continue;
+            juce::FloatVectorOperations::addWithMultiply (outputs[route.device], ch[(size_t) route.cueOutput], route.gain, numSamples);
+        }
+        for (int c = 0; c < p->channels; ++c) juce::FloatVectorOperations::clear (ch[(size_t) c], numSamples);
+        p->used = false;
+    }
+}
+
 void AudioEngine::setPatches (const std::vector<AudioPatch>& patches)
 {
     auto* t = new RtPatches();
+    for (auto& p : patchFx) p.store (nullptr); // Reihenfolge kann sich ändern: Patch-Effekte neu setzen (refresh)
     patchIndex.clear();
     patchOutputs.clear();
     t->count = std::min ((int) patches.size(), kMaxPatches);
@@ -950,6 +999,8 @@ void AudioEngine::process (const float* const* inputs, int numInputs, float* con
     }
     activeCount.store (numActive, std::memory_order_relaxed);
 
+    renderPatchEffects (outputs, std::min (numOutputs, kMaxDeviceOutputs), numSamples);
+
     if (auto* m = masterFx.load (std::memory_order_acquire))
         m->process (outputs, std::min (numOutputs, kMaxDeviceOutputs), numSamples);
 
@@ -1180,9 +1231,11 @@ void AudioEngine::renderVoice (Voice& v, float* const* outputs, int numOutputs, 
             v.objectMatrix (t0, patch.spkX.data(), patch.spkY.data(), v.objGain0);
             v.objectMatrix (t1, patch.spkX.data(), patch.spkY.data(), v.objGain1);
         }
-        if (v.fx != nullptr)
+        PatchFx* pfx = patchFx[(size_t) v.patch].load (std::memory_order_acquire);
+        if (pfx != nullptr && (pfx->channels < v.cueOutputs || e > pfx->frames)) pfx = nullptr; // passt nicht (Umbau läuft)
+        if (v.fx != nullptr || pfx != nullptr)
         {
-            // Mit Effekten: erst die Cue-Ausgänge bilden, bearbeiten, dann über die Routen verteilen
+            // Mit Effekten: erst die Cue-Ausgänge bilden, bearbeiten, dann über die Routen bzw. in den Patch-Bus
             std::array<float*, kMaxCueOutputs> bus {};
             for (int o = 0; o < v.cueOutputs; ++o)
             {
@@ -1201,10 +1254,20 @@ void AudioEngine::renderVoice (Voice& v, float* const* outputs, int numOutputs, 
                     for (int i = 0; i < n; ++i, g += dg) bus[(size_t) o][i] += in[i] * g;
                 }
             }
-            for (auto& fp : v.fxParams)
-                if (fp.slot >= 0)
-                    v.fx->setParameter (fp.slot, fp.index, (float) std::clamp (fp.value.valueAt (t1), 0.0, 1.0));
-            v.fx->process (bus.data(), v.cueOutputs, n);
+            if (v.fx != nullptr)
+            {
+                for (auto& fp : v.fxParams)
+                    if (fp.slot >= 0)
+                        v.fx->setParameter (fp.slot, fp.index, (float) std::clamp (fp.value.valueAt (t1), 0.0, 1.0));
+                v.fx->process (bus.data(), v.cueOutputs, n);
+            }
+            if (pfx != nullptr)
+            {
+                for (int o = 0; o < v.cueOutputs; ++o)
+                    juce::FloatVectorOperations::add (pfx->channel (o) + s0, bus[(size_t) o], n);
+                pfx->used = true;
+            }
+            else
             for (int r = 0; r < patch.numRoutes; ++r)
             {
                 const auto& route = patch.routes[(size_t) r];
