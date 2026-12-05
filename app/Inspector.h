@@ -16,6 +16,11 @@ public:
 
     void paint (juce::Graphics&) override;
     void resized () override;
+    void showTab (const juce::String& name)
+    {
+        for (int i = 0; i < tabs.getNumTabs(); ++i)
+            if (tabs.getTabNames()[i] == name) tabs.setCurrentTabIndex (i);
+    }
 
     // Für die Unterkomponenten
     app::ShowController& controller;

@@ -22,6 +22,7 @@ public:
 
     void resized () override;
     void paint (juce::Graphics&) override;
+    void applyShotOptions ();
     bool keyPressed (const juce::KeyPress&) override;
 
     // Befehle
@@ -64,9 +65,15 @@ private:
     app::ShowController& controller;
     juce::ApplicationCommandManager& commands;
     Selection selection;
-    GoBar goBar;
+    HeaderBar header;
+    StatusBar statusBar;
     juce::TabbedButtonBar listTabs { juce::TabbedButtonBar::TabsAtTop };
-    juce::TextButton addListButton { "+" };
+    icons::IconButton addListButton { "Neue Liste", icons::Icon::Plus };
+    std::vector<std::unique_ptr<icons::IconButton>> cueButtons;
+    icons::IconButton outputsButton { "Video-Ausgabe", icons::Icon::Monitor },
+                      showModeButton { "Show-Modus", icons::Icon::Lock },
+                      settingsButton { "Einstellungen", icons::Icon::Settings };
+    juce::Rectangle<int> listCard, inspectorCard;
     CueListView cueList;
     CartView cartView;
     ActiveCuesPanel activePanel;

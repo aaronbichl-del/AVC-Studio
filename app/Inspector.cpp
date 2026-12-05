@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 #include "Inspector.h"
 
+#include "Icons.h"
 #include "MediaWidgets.h"
 
 namespace avc::ui
@@ -210,7 +211,7 @@ namespace
 
 Inspector::Inspector (app::ShowController& c, Selection& s) : controller (c), selection (s)
 {
-    tabs.setTabBarDepth (28);
+    tabs.setTabBarDepth (36);
     tabs.setOutline (0);
     addAndMakeVisible (tabs);
     controller.addChangeListener (this);
@@ -320,7 +321,8 @@ void Inspector::rebuild ()
             return;
         }
         builtType = c->type;
-        headerText = juce::String::fromUTF8 (displayName (c->type)) + (c->number.empty() ? juce::String() : "  " + juce::String::fromUTF8 (c->number.c_str()));
+        headerText = (c->number.empty() ? juce::String() : juce::String::fromUTF8 (c->number.c_str()) + "  ") + juce::String::fromUTF8 (c->displayName().c_str())
+                     + "   " + juce::String::fromUTF8 ("·") + "   " + juce::String::fromUTF8 (displayName (c->type));
         if (selection.cues().size() > 1)
             headerText << "  (" << (int) selection.cues().size() << tr (" ausgewählt – Änderungen gelten für alle") << ")";
     }
@@ -360,16 +362,27 @@ void Inspector::reloadPages ()
 void Inspector::paint (juce::Graphics& g)
 {
     g.fillAll (colours::panel);
+    auto head = getLocalBounds().removeFromTop (44).reduced (14, 8);
+    if (cueId.empty())
+    {
+        drawCaption (g, headerText, head);
+        return;
+    }
+    auto ic = head.removeFromLeft (28).toFloat().withSizeKeepingCentre (28.0f, 28.0f);
+    g.setColour (icons::colourFor (builtType).withAlpha (0.15f));
+    g.fillRoundedRectangle (ic, 7.0f);
+    icons::draw (g, icons::iconFor (builtType), ic.reduced (6.0f), icons::colourFor (builtType));
+    head.removeFromLeft (12);
     g.setColour (colours::text);
-    g.setFont (uiFont (15.0f, true));
-    g.drawText (headerText, getLocalBounds().removeFromTop (28).reduced (10, 0), juce::Justification::centredLeft);
+    g.setFont (uiFont (17.0f, Weight::Bold));
+    g.drawText (headerText, head, juce::Justification::centredLeft, true);
 }
 
 void Inspector::resized ()
 {
     auto r = getLocalBounds();
-    r.removeFromTop (28);
-    tabs.setBounds (r);
+    r.removeFromTop (44);
+    tabs.setBounds (r.reduced (6, 0));
     for (int i = 0; i < tabs.getNumTabs(); ++i)
         if (auto* vp = dynamic_cast<juce::Viewport*> (tabs.getTabContentComponent (i)))
             if (auto* page = dynamic_cast<PropPage*> (vp->getViewedComponent()))

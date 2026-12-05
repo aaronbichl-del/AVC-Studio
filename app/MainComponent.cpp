@@ -31,23 +31,23 @@ namespace cmd
 } // namespace cmd
 
 MainComponent::MainComponent (app::ShowController& c, juce::ApplicationCommandManager& cm)
-    : controller (c), commands (cm), goBar (c, selection), cueList (c, selection), cartView (c, selection),
+    : controller (c), commands (cm), header (c, selection), statusBar (c), cueList (c, selection), cartView (c, selection),
       activePanel (c, selection), inspector (c, selection)
 {
     if (! controller.workspace().lists.empty())
         selection.list = controller.workspace().lists.front()->id;
 
-    goBar.onGo = [this] { commands.invokeDirectly (cmd::playGo, true); };
-    goBar.onPanic = [this] { commands.invokeDirectly (cmd::playPanic, true); };
-    goBar.onPauseAll = [this] { controller.pauseAll(); };
-    goBar.onResumeAll = [this] { controller.resumeAll(); };
-    goBar.onToggleShowMode = [this] { commands.invokeDirectly (cmd::viewShowMode, true); };
-    goBar.onToggleOutputs = [this] { commands.invokeDirectly (cmd::viewOutputs, true); };
-    goBar.onShowStatus = [this] { commands.invokeDirectly (cmd::viewStatus, true); };
-    addAndMakeVisible (goBar);
+    header.onGo = [this] { commands.invokeDirectly (cmd::playGo, true); };
+    header.onPanic = [this] { commands.invokeDirectly (cmd::playPanic, true); };
+    header.onPauseAll = [this] { controller.pauseAll(); };
+    header.onResumeAll = [this] { controller.resumeAll(); };
+    addAndMakeVisible (header);
+    statusBar.onClick = [this] { commands.invokeDirectly (cmd::viewStatus, true); };
+    addAndMakeVisible (statusBar);
 
     listTabs.setMinimumTabScaleFactor (0.6);
     addAndMakeVisible (listTabs);
+    addListButton.showBackground = false;
     addListButton.setTooltip (tr ("Neue Cue-Liste oder neues Cart"));
     addListButton.onClick = [this]
     {
@@ -62,6 +62,32 @@ MainComponent::MainComponent (app::ShowController& c, juce::ApplicationCommandMa
     };
     addAndMakeVisible (addListButton);
 
+    // Werkzeugleiste: neue Cues
+    const std::pair<juce::CommandID, CueType> newCues[] = {
+        { cmd::cueAudio, CueType::Audio }, { cmd::cueVideo, CueType::Video }, { cmd::cueText, CueType::Text },
+        { cmd::cueFade, CueType::Fade }, { cmd::cueGroup, CueType::Group }, { cmd::cueMemo, CueType::Memo },
+        { cmd::cueWait, CueType::Wait }, { cmd::cueStart, CueType::Start }, { cmd::cueStop, CueType::Stop } };
+    for (auto [id, type] : newCues)
+    {
+        auto b = std::make_unique<icons::IconButton> (juce::String::fromUTF8 (displayName (type)), icons::iconFor (type), icons::colourFor (type));
+        b->setTooltip (tr ("Neuer ") + juce::String::fromUTF8 (displayName (type)) + tr ("-Cue"));
+        b->onClick = [this, id = id] { commands.invokeDirectly (id, true); };
+        b->setWantsKeyboardFocus (false);
+        addAndMakeVisible (*b);
+        cueButtons.push_back (std::move (b));
+    }
+    outputsButton.label = tr ("Video-Ausgabe");
+    outputsButton.onClick = [this] { commands.invokeDirectly (cmd::viewOutputs, true); };
+    showModeButton.label = tr ("Show-Modus");
+    showModeButton.onClick = [this] { commands.invokeDirectly (cmd::viewShowMode, true); };
+    settingsButton.setTooltip (tr ("Einstellungen"));
+    settingsButton.onClick = [this] { commands.invokeDirectly (cmd::viewSettings, true); };
+    for (auto* b : { &outputsButton, &showModeButton, &settingsButton })
+    {
+        b->setWantsKeyboardFocus (false);
+        addAndMakeVisible (*b);
+    }
+
     addAndMakeVisible (cueList);
     addChildComponent (cartView);
     addAndMakeVisible (activePanel);
@@ -70,7 +96,7 @@ MainComponent::MainComponent (app::ShowController& c, juce::ApplicationCommandMa
     cartView.onContextMenu = [this] (const CueId& id, juce::Point<int> p) { showContextMenu (id, p); };
 
     layout.setItemLayout (0, 120, -1.0, -0.62); // Liste
-    layout.setItemLayout (1, 6, 6, 6);          // Trenner
+    layout.setItemLayout (1, 10, 10, 10);       // Trenner
     layout.setItemLayout (2, 160, -0.8, -0.38); // Inspector
     resizer = std::make_unique<juce::StretchableLayoutResizerBar> (&layout, 1, false);
     addAndMakeVisible (*resizer);
@@ -90,21 +116,82 @@ MainComponent::~MainComponent()
 void MainComponent::paint (juce::Graphics& g)
 {
     g.fillAll (colours::background);
+    drawCard (g, listCard.toFloat(), 10.0f);
+    drawCard (g, inspectorCard.toFloat(), 10.0f);
 }
 
 void MainComponent::resized ()
 {
     auto r = getLocalBounds();
-    goBar.setBounds (r.removeFromTop (104));
-    auto right = r.removeFromRight (330);
-    activePanel.setBounds (right);
-    auto tabsRow = r.removeFromTop (30);
-    addListButton.setBounds (tabsRow.removeFromRight (34).reduced (2));
-    listTabs.setBounds (tabsRow);
+    statusBar.setBounds (r.removeFromBottom (28));
+    header.setBounds (r.removeFromTop (150));
+    r.reduce (10, 0);
+    r.removeFromBottom (10);
+
+    // Werkzeugleiste
+    auto bar = r.removeFromTop (44).withTrimmedBottom (8);
+    settingsButton.setBounds (bar.removeFromRight (36));
+    bar.removeFromRight (6);
+    showModeButton.setBounds (bar.removeFromRight (132));
+    bar.removeFromRight (6);
+    outputsButton.setBounds (bar.removeFromRight (148));
+    bar.removeFromRight (16);
+    for (auto it = cueButtons.rbegin(); it != cueButtons.rend(); ++it)
+    {
+        (*it)->setBounds (bar.removeFromRight (36));
+        bar.removeFromRight (4);
+    }
+    bar.removeFromRight (12);
+    addListButton.setBounds (bar.removeFromRight (32).reduced (2));
+    listTabs.setBounds (bar);
+
+    auto right = r.removeFromRight (340);
+    activePanel.setBounds (right.withTrimmedLeft (10));
+
+    // Liste und Inspector mit verschiebbarem Trenner
     juce::Component* comps[] = { cartView.isVisible() ? static_cast<juce::Component*> (&cartView) : &cueList, resizer.get(), &inspector };
     layout.layOutComponents (comps, 3, r.getX(), r.getY(), r.getWidth(), r.getHeight(), true, true);
+    auto* listComp = comps[0];
+    listCard = listComp->getBounds();
+    inspectorCard = inspector.getBounds();
+    listComp->setBounds (listCard.reduced (1, 6));
+    inspector.setBounds (inspectorCard.reduced (1, 1));
     if (cartView.isVisible()) cueList.setBounds (cartView.getBounds());
     else cartView.setBounds (cueList.getBounds());
+}
+
+// Prüfhilfe für Bildschirmfotos (siehe Main.cpp)
+void MainComponent::applyShotOptions ()
+{
+    auto env = [] (const char* n) { return juce::SystemStats::getEnvironmentVariable (n, {}); };
+    if (env ("AVC_SHOT_LIST").isNotEmpty())
+    {
+        const int i = env ("AVC_SHOT_LIST").getIntValue();
+        if (i >= 0 && i < (int) listIds.size()) showList (listIds[(size_t) i]);
+    }
+    if (env ("AVC_SHOT_SELECT").isNotEmpty())
+    {
+        CueId id;
+        {
+            app::ShowController::Guard g (controller.modelLock());
+            if (const Cue* c = controller.workspace().findByNumber (env ("AVC_SHOT_SELECT").toStdString())) id = c->id;
+        }
+        const bool keep = selection.followPlayhead;
+        selection.followPlayhead = false;
+        selection.setSingle (id);
+        selection.followPlayhead = keep;
+    }
+    if (env ("AVC_SHOT_TAB").isNotEmpty())
+        inspector.showTab (env ("AVC_SHOT_TAB"));
+    for (auto& n : juce::StringArray::fromTokens (env ("AVC_SHOT_START"), ",", ""))
+    {
+        CueId id;
+        {
+            app::ShowController::Guard g (controller.modelLock());
+            if (const Cue* c = controller.workspace().findByNumber (n.trim().toStdString())) id = c->id;
+        }
+        if (! id.empty()) controller.startCue (id);
+    }
 }
 
 // ===================================================================== Listen
@@ -120,8 +207,7 @@ void MainComponent::rebuildListTabs ()
         for (auto& l : controller.workspace().lists)
         {
             const bool cart = l->type == CueType::CueCart;
-            listTabs.addTab ((cart ? tr ("Cart: ") : juce::String()) + juce::String::fromUTF8 (l->displayName().c_str()),
-                             cart ? colours::loaded.withAlpha (0.4f) : colours::panelLight, -1);
+            listTabs.addTab (juce::String::fromUTF8 (l->displayName().c_str()), cart ? colours::loaded : colours::panelLight, -1);
             if (l->id == selection.list) current = (int) listIds.size();
             listIds.push_back (l->id);
         }
@@ -200,6 +286,9 @@ void MainComponent::timerCallback ()
         const auto t = tr ("AVC Studio – ") + controller.title() + (controller.showMode ? tr ("  [SHOW-MODUS]") : juce::String());
         if (w->getName() != t) w->setName (t);
     }
+    outputsButton.setToggleState (controller.stages().areOutputsVisible(), juce::dontSendNotification);
+    showModeButton.setToggleState (controller.showMode, juce::dontSendNotification);
+    for (auto& b : cueButtons) b->setEnabled (! controller.showMode);
     CueId standby;
     {
         app::ShowController::Guard g (controller.modelLock());
@@ -356,6 +445,17 @@ bool MainComponent::perform (const InvocationInfo& info)
 
         case playGo:
         {
+            // Im Cart gilt GO der ersten Cue-Liste
+            {
+                app::ShowController::Guard g (controller.modelLock());
+                auto& w = controller.workspace();
+                if (const Cue* l = w.find (selection.list); l != nullptr && l->type == CueType::CueCart)
+                {
+                    for (auto& other : w.lists)
+                        if (other->type == CueType::CueList) { controller.go (other->id); break; }
+                    break;
+                }
+            }
             controller.go (selection.list);
             app::ShowController::Guard g (controller.modelLock());
             const CueId ph = controller.engine().playhead (selection.list);

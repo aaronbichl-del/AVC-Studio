@@ -10,29 +10,44 @@ inline juce::String tr (const char* utf8) { return juce::String::fromUTF8 (utf8)
 
 namespace colours
 {
-    const juce::Colour background   { 0xff15181e };
-    const juce::Colour panel        { 0xff1c2028 };
-    const juce::Colour panelLight   { 0xff252a34 };
-    const juce::Colour outline      { 0xff343b48 };
-    const juce::Colour text         { 0xffe6e9ee };
-    const juce::Colour textDim      { 0xff8b93a3 };
-    const juce::Colour accent       { 0xff3d8bfd }; // Auswahl
-    const juce::Colour go           { 0xff2ecc71 };
-    const juce::Colour goDark       { 0xff1e8a4c };
-    const juce::Colour panic        { 0xffe74c3c };
-    const juce::Colour running      { 0xff2ecc71 };
-    const juce::Colour preWait      { 0xfff1c40f };
-    const juce::Colour paused       { 0xffe67e22 };
-    const juce::Colour broken       { 0xffe74c3c };
-    const juce::Colour loaded       { 0xff9b59b6 };
+    // Flächen (von hinten nach vorne)
+    const juce::Colour background   { 0xff121212 }; // Fensterhintergrund
+    const juce::Colour panel        { 0xff1b1b1c }; // Karten
+    const juce::Colour panelLight   { 0xff242426 }; // erhobene Elemente, Knöpfe
+    const juce::Colour panelHover   { 0xff2e2e31 };
+    const juce::Colour field        { 0xff141415 }; // Eingabefelder
+    const juce::Colour outline      { 0xff2f2f32 };
+    const juce::Colour outlineLight { 0xff404044 };
+    // Text
+    const juce::Colour text         { 0xffececec };
+    const juce::Colour textDim      { 0xff9c9c9f };
+    const juce::Colour textFaint    { 0xff67676b };
+    // Signalfarben
+    const juce::Colour accent       { 0xffff8a1f };
+    const juce::Colour go           { 0xffff8a1f };
+    const juce::Colour goDark       { 0xffd9620b };
+    const juce::Colour panic        { 0xffef4444 };
+    const juce::Colour running      { 0xffffb35c };
+    const juce::Colour preWait      { 0xfffacc15 };
+    const juce::Colour paused       { 0xff60a5fa };
+    const juce::Colour broken       { 0xffef4444 };
+    const juce::Colour loaded       { 0xffa78bfa };
     const juce::Colour playhead     { 0xffffffff };
-    const juce::Colour standbyRow   { 0xff22303f };
+    const juce::Colour standbyRow   { 0xff2a2118 };
 }
 
-inline juce::Font monoFont (float h) { return juce::FontOptions (juce::Font::getDefaultMonospacedFontName(), h, juce::Font::plain); }
-inline juce::Font uiFont (float h, bool bold = false) { return juce::FontOptions (h, bold ? juce::Font::bold : juce::Font::plain); }
+// Eingebettete Schriften: Fira Sans (Oberfläche) und JetBrains Mono (Zeiten)
+enum class Weight { Regular, Medium, Bold };
+juce::Font uiFont (float height, Weight weight = Weight::Regular);
+inline juce::Font uiFont (float height, bool bold) { return uiFont (height, bold ? Weight::Bold : Weight::Regular); }
+juce::Font monoFont (float height, bool bold = false);
 
-// Zeitangabe wie in QLab: m:ss.cc bzw. h:mm:ss.cc
+// Karte mit abgerundeten Ecken und feinem Rand
+void drawCard (juce::Graphics&, juce::Rectangle<float>, float radius = 8.0f, juce::Colour fill = colours::panel);
+// Kleine Überschrift in Großbuchstaben
+void drawCaption (juce::Graphics&, const juce::String&, juce::Rectangle<int>, juce::Justification = juce::Justification::centredLeft);
+
+// Zeitangabe wie in QLab: mm:ss.cc bzw. h:mm:ss.cc
 inline juce::String formatTime (double seconds, bool forceHours = false)
 {
     if (! std::isfinite (seconds))
@@ -90,43 +105,39 @@ inline bool parseDb (const juce::String& text, double& out)
 class LookAndFeel : public juce::LookAndFeel_V4
 {
 public:
-    LookAndFeel()
-    {
-        auto scheme = juce::LookAndFeel_V4::getDarkColourScheme();
-        scheme.setUIColour (ColourScheme::windowBackground, colours::background);
-        scheme.setUIColour (ColourScheme::widgetBackground, colours::panelLight);
-        scheme.setUIColour (ColourScheme::menuBackground, colours::panel);
-        scheme.setUIColour (ColourScheme::outline, colours::outline);
-        scheme.setUIColour (ColourScheme::defaultText, colours::text);
-        scheme.setUIColour (ColourScheme::defaultFill, colours::accent);
-        scheme.setUIColour (ColourScheme::highlightedText, juce::Colours::white);
-        scheme.setUIColour (ColourScheme::highlightedFill, colours::accent);
-        scheme.setUIColour (ColourScheme::menuText, colours::text);
-        setColourScheme (scheme);
-        setColour (juce::TextEditor::backgroundColourId, colours::background);
-        setColour (juce::TextEditor::outlineColourId, colours::outline);
-        setColour (juce::TextEditor::focusedOutlineColourId, colours::accent);
-        setColour (juce::ComboBox::backgroundColourId, colours::background);
-        setColour (juce::ComboBox::outlineColourId, colours::outline);
-        setColour (juce::TextButton::buttonColourId, colours::panelLight);
-        setColour (juce::TextButton::buttonOnColourId, colours::accent);
-        setColour (juce::TabbedButtonBar::tabOutlineColourId, colours::outline);
-        setColour (juce::TabbedComponent::backgroundColourId, colours::panel);
-        setColour (juce::TabbedComponent::outlineColourId, colours::outline);
-        setColour (juce::ListBox::backgroundColourId, colours::background);
-        setColour (juce::ScrollBar::thumbColourId, colours::outline.brighter (0.2f));
-        setColour (juce::Label::textColourId, colours::text);
-        setColour (juce::ToggleButton::textColourId, colours::text);
-        setColour (juce::ToggleButton::tickColourId, colours::accent);
-        setColour (juce::Slider::thumbColourId, colours::accent);
-        setColour (juce::Slider::trackColourId, colours::accent.withAlpha (0.6f));
-        setColour (juce::Slider::backgroundColourId, colours::background);
-        setColour (juce::PopupMenu::backgroundColourId, colours::panel);
-        setColour (juce::PopupMenu::highlightedBackgroundColourId, colours::accent);
-        setColour (juce::AlertWindow::backgroundColourId, colours::panel);
-    }
+    LookAndFeel();
 
-    juce::Font getTextButtonFont (juce::TextButton&, int buttonHeight) override { return uiFont (juce::jmin (15.0f, (float) buttonHeight * 0.55f)); }
+    juce::Typeface::Ptr getTypefaceForFont (const juce::Font&) override;
+
+    void drawButtonBackground (juce::Graphics&, juce::Button&, const juce::Colour& bg, bool over, bool down) override;
+    juce::Font getTextButtonFont (juce::TextButton&, int buttonHeight) override;
+    void drawToggleButton (juce::Graphics&, juce::ToggleButton&, bool over, bool down) override;
+
+    void fillTextEditorBackground (juce::Graphics&, int w, int h, juce::TextEditor&) override;
+    void drawTextEditorOutline (juce::Graphics&, int w, int h, juce::TextEditor&) override;
+
+    void drawComboBox (juce::Graphics&, int w, int h, bool down, int bx, int by, int bw, int bh, juce::ComboBox&) override;
+    juce::Font getComboBoxFont (juce::ComboBox&) override;
+    void positionComboBoxText (juce::ComboBox&, juce::Label&) override;
+
+    int getTabButtonBestWidth (juce::TabBarButton&, int tabDepth) override;
+    void drawTabButton (juce::TabBarButton&, juce::Graphics&, bool over, bool down) override;
+    void drawTabAreaBehindFrontButton (juce::TabbedButtonBar&, juce::Graphics&, int w, int h) override;
+    void drawTabbedButtonBarBackground (juce::TabbedButtonBar&, juce::Graphics&) override {}
+
+    void drawScrollbar (juce::Graphics&, juce::ScrollBar&, int x, int y, int w, int h, bool vertical, int thumbStart, int thumbSize, bool over, bool down) override;
+    int getDefaultScrollbarWidth () override { return 10; }
+
+    void drawPopupMenuBackground (juce::Graphics&, int w, int h) override;
+    juce::Font getPopupMenuFont () override { return uiFont (15.0f); }
+    void drawMenuBarBackground (juce::Graphics&, int w, int h, bool, juce::MenuBarComponent&) override;
+    juce::Font getMenuBarFont (juce::MenuBarComponent&, int, const juce::String&) override { return uiFont (14.5f); }
+    void drawMenuBarItem (juce::Graphics&, int w, int h, int index, const juce::String& text, bool over, bool open, bool, juce::MenuBarComponent&) override;
+
+    void drawStretchableLayoutResizerBar (juce::Graphics&, int w, int h, bool vertical, bool over, bool dragging) override;
     juce::Font getLabelFont (juce::Label& l) override { return l.getFont(); }
+    juce::Font getAlertWindowMessageFont () override { return uiFont (15.0f); }
+    juce::Font getAlertWindowTitleFont () override { return uiFont (18.0f, Weight::Bold); }
+    void drawTooltip (juce::Graphics&, const juce::String&, int w, int h) override;
 };
 } // namespace avc::ui

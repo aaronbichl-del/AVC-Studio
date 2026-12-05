@@ -12,3 +12,8 @@
 ## Umlaute in JUCE-Strings (übernommen aus Klangwerk)
 - `juce::String ("ä")` liest ASCII → Assertion und falsche Zeichen. Immer `tr()`/`fromUTF8` verwenden;
   nach jeder Oberflächenänderung die App unter Xvfb starten und auf „Assertion failure in juce_String.cpp“ prüfen.
+
+## Farbschema: Dunkelgrau und Orange (0.2)
+- Wunsch des Nutzers: Oberfläche in Dunkelgrau mit Orange als Akzent (kein Blau). GO-Knopf, Auswahl, Schalter und Reiter orange;
+  Signalfarben nur für Zustände (Pre-Wait gelb, Pause blau, Panik/Fehler rot, Pegelanzeige grün–gelb–rot).
+- Regel: Neue Oberflächenteile nur mit Farben aus `colours::` in Theme.h gestalten; vor dem Zeigen per Bildschirmfoto prüfen.

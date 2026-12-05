@@ -1,0 +1,310 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+#include "Theme.h"
+
+#include "AvcFonts.h"
+
+namespace avc::ui
+{
+namespace
+{
+    constexpr const char* kSans = "AVC Sans";
+    constexpr const char* kMono = "AVC Mono";
+
+    struct Typefaces
+    {
+        juce::Typeface::Ptr regular, medium, bold, italic, mono, monoBold;
+
+        static Typefaces& get ()
+        {
+            static Typefaces t;
+            return t;
+        }
+
+    private:
+        Typefaces()
+        {
+            auto load = [] (const char* data, int size) { return juce::Typeface::createSystemTypefaceFor (data, (size_t) size); };
+            regular = load (AvcFonts::FiraSansRegular_ttf, AvcFonts::FiraSansRegular_ttfSize);
+            medium = load (AvcFonts::FiraSansMedium_ttf, AvcFonts::FiraSansMedium_ttfSize);
+            bold = load (AvcFonts::FiraSansSemiBold_ttf, AvcFonts::FiraSansSemiBold_ttfSize);
+            italic = load (AvcFonts::FiraSansItalic_ttf, AvcFonts::FiraSansItalic_ttfSize);
+            mono = load (AvcFonts::JetBrainsMonoRegular_ttf, AvcFonts::JetBrainsMonoRegular_ttfSize);
+            monoBold = load (AvcFonts::JetBrainsMonoBold_ttf, AvcFonts::JetBrainsMonoBold_ttfSize);
+        }
+    };
+} // namespace
+
+juce::Font uiFont (float height, Weight weight)
+{
+    const char* style = weight == Weight::Bold ? "Bold" : weight == Weight::Medium ? "Medium" : "Regular";
+    return juce::FontOptions (kSans, style, height);
+}
+
+juce::Font monoFont (float height, bool bold)
+{
+    return juce::FontOptions (kMono, bold ? "Bold" : "Regular", height);
+}
+
+void drawCard (juce::Graphics& g, juce::Rectangle<float> r, float radius, juce::Colour fill)
+{
+    g.setColour (fill);
+    g.fillRoundedRectangle (r, radius);
+    // feine Lichtkante oben, dunkler Rand
+    g.setColour (juce::Colours::white.withAlpha (0.035f));
+    g.drawHorizontalLine ((int) r.getY() + 1, r.getX() + radius, r.getRight() - radius);
+    g.setColour (colours::outline);
+    g.drawRoundedRectangle (r.reduced (0.5f), radius, 1.0f);
+}
+
+void drawCaption (juce::Graphics& g, const juce::String& text, juce::Rectangle<int> r, juce::Justification j)
+{
+    g.setColour (colours::textFaint);
+    g.setFont (uiFont (11.5f, Weight::Bold).withExtraKerningFactor (0.08f));
+    g.drawText (text.toUpperCase(), r, j, true);
+}
+
+// ===================================================================== Look-and-Feel
+
+LookAndFeel::LookAndFeel()
+{
+    auto scheme = juce::LookAndFeel_V4::getDarkColourScheme();
+    scheme.setUIColour (ColourScheme::windowBackground, colours::background);
+    scheme.setUIColour (ColourScheme::widgetBackground, colours::panelLight);
+    scheme.setUIColour (ColourScheme::menuBackground, colours::panel);
+    scheme.setUIColour (ColourScheme::outline, colours::outline);
+    scheme.setUIColour (ColourScheme::defaultText, colours::text);
+    scheme.setUIColour (ColourScheme::defaultFill, colours::accent);
+    scheme.setUIColour (ColourScheme::highlightedText, juce::Colours::white);
+    scheme.setUIColour (ColourScheme::highlightedFill, colours::accent);
+    scheme.setUIColour (ColourScheme::menuText, colours::text);
+    setColourScheme (scheme);
+
+    setColour (juce::TextEditor::backgroundColourId, colours::field);
+    setColour (juce::TextEditor::outlineColourId, colours::outline);
+    setColour (juce::TextEditor::focusedOutlineColourId, colours::accent);
+    setColour (juce::TextEditor::textColourId, colours::text);
+    setColour (juce::TextEditor::highlightColourId, colours::accent.withAlpha (0.4f));
+    setColour (juce::CaretComponent::caretColourId, colours::accent);
+    setColour (juce::ComboBox::backgroundColourId, colours::field);
+    setColour (juce::ComboBox::outlineColourId, colours::outline);
+    setColour (juce::ComboBox::textColourId, colours::text);
+    setColour (juce::ComboBox::arrowColourId, colours::textDim);
+    setColour (juce::TextButton::buttonColourId, colours::panelLight);
+    setColour (juce::TextButton::buttonOnColourId, colours::accent);
+    setColour (juce::TextButton::textColourOffId, colours::text);
+    setColour (juce::TextButton::textColourOnId, juce::Colours::white);
+    setColour (juce::TabbedComponent::backgroundColourId, colours::panel);
+    setColour (juce::TabbedComponent::outlineColourId, juce::Colours::transparentBlack);
+    setColour (juce::TabbedButtonBar::tabOutlineColourId, juce::Colours::transparentBlack);
+    setColour (juce::ListBox::backgroundColourId, colours::panel);
+    setColour (juce::ScrollBar::thumbColourId, colours::outlineLight);
+    setColour (juce::Label::textColourId, colours::text);
+    setColour (juce::ToggleButton::textColourId, colours::text);
+    setColour (juce::ToggleButton::tickColourId, colours::accent);
+    setColour (juce::Slider::thumbColourId, colours::accent);
+    setColour (juce::Slider::trackColourId, colours::accent.withAlpha (0.6f));
+    setColour (juce::Slider::backgroundColourId, colours::field);
+    setColour (juce::PopupMenu::backgroundColourId, colours::panelLight);
+    setColour (juce::PopupMenu::highlightedBackgroundColourId, colours::accent);
+    setColour (juce::PopupMenu::textColourId, colours::text);
+    setColour (juce::PopupMenu::headerTextColourId, colours::textDim);
+    setColour (juce::AlertWindow::backgroundColourId, colours::panel);
+    setColour (juce::AlertWindow::textColourId, colours::text);
+    setColour (juce::AlertWindow::outlineColourId, colours::outline);
+    setColour (juce::DocumentWindow::textColourId, colours::text);
+    setColour (juce::ResizableWindow::backgroundColourId, colours::background);
+    setColour (juce::TooltipWindow::backgroundColourId, colours::panelLight);
+    setColour (juce::TooltipWindow::textColourId, colours::text);
+    setColour (juce::TooltipWindow::outlineColourId, colours::outlineLight);
+}
+
+juce::Typeface::Ptr LookAndFeel::getTypefaceForFont (const juce::Font& f)
+{
+    auto& t = Typefaces::get();
+    const auto name = f.getTypefaceName();
+    const auto style = f.getTypefaceStyle();
+    const bool bold = f.isBold() || style.containsIgnoreCase ("Bold");
+    if (name == kMono || name == juce::Font::getDefaultMonospacedFontName())
+        return bold ? t.monoBold : t.mono;
+    if (name == kSans || name == juce::Font::getDefaultSansSerifFontName() || name == juce::Font::getDefaultSerifFontName())
+    {
+        if (bold) return t.bold;
+        if (style.containsIgnoreCase ("Medium")) return t.medium;
+        if (f.isItalic() || style.containsIgnoreCase ("Italic")) return t.italic;
+        return t.regular;
+    }
+    return juce::LookAndFeel_V4::getTypefaceForFont (f);
+}
+
+void LookAndFeel::drawButtonBackground (juce::Graphics& g, juce::Button& b, const juce::Colour& bg, bool over, bool down)
+{
+    auto r = b.getLocalBounds().toFloat().reduced (0.5f);
+    const bool on = b.getToggleState();
+    juce::Colour base = on ? b.findColour (juce::TextButton::buttonOnColourId) : bg;
+    if (! b.isEnabled()) base = base.withMultipliedAlpha (0.5f);
+    if (down) base = base.brighter (0.18f);
+    else if (over) base = base.brighter (0.08f);
+    g.setGradientFill (juce::ColourGradient (base.brighter (0.06f), 0.0f, r.getY(), base.darker (0.06f), 0.0f, r.getBottom(), false));
+    g.fillRoundedRectangle (r, 6.0f);
+    g.setColour (juce::Colours::white.withAlpha (on ? 0.18f : 0.06f));
+    g.drawHorizontalLine ((int) r.getY() + 1, r.getX() + 5.0f, r.getRight() - 5.0f);
+    g.setColour (on ? base.brighter (0.3f) : colours::outlineLight.withAlpha (over ? 1.0f : 0.7f));
+    g.drawRoundedRectangle (r, 6.0f, 1.0f);
+}
+
+juce::Font LookAndFeel::getTextButtonFont (juce::TextButton&, int h)
+{
+    return uiFont (juce::jmin (15.0f, (float) h * 0.48f), Weight::Medium);
+}
+
+void LookAndFeel::drawToggleButton (juce::Graphics& g, juce::ToggleButton& b, bool over, bool)
+{
+    // Schalter im Stil moderner Bedienpulte
+    auto r = b.getLocalBounds().toFloat();
+    auto sw = r.removeFromLeft (36.0f).withSizeKeepingCentre (32.0f, 18.0f);
+    const bool on = b.getToggleState();
+    g.setColour (on ? colours::accent : (over ? colours::panelHover : colours::field));
+    g.fillRoundedRectangle (sw, 9.0f);
+    g.setColour (on ? colours::accent.brighter (0.2f) : colours::outlineLight);
+    g.drawRoundedRectangle (sw, 9.0f, 1.0f);
+    auto knob = juce::Rectangle<float> (14.0f, 14.0f).withCentre ({ on ? sw.getRight() - 9.0f : sw.getX() + 9.0f, sw.getCentreY() });
+    g.setColour (on ? juce::Colours::white : colours::textDim);
+    g.fillEllipse (knob);
+    if (b.getButtonText().isNotEmpty())
+    {
+        g.setColour (b.isEnabled() ? colours::text : colours::textFaint);
+        g.setFont (uiFont (14.5f));
+        g.drawText (b.getButtonText(), r.withTrimmedLeft (6.0f), juce::Justification::centredLeft, true);
+    }
+}
+
+void LookAndFeel::fillTextEditorBackground (juce::Graphics& g, int w, int h, juce::TextEditor& e)
+{
+    g.setColour (e.isReadOnly() ? colours::panel : colours::field);
+    g.fillRoundedRectangle (juce::Rectangle<float> (0, 0, (float) w, (float) h), 5.0f);
+}
+
+void LookAndFeel::drawTextEditorOutline (juce::Graphics& g, int w, int h, juce::TextEditor& e)
+{
+    const bool focus = e.hasKeyboardFocus (true) && ! e.isReadOnly();
+    g.setColour (focus ? colours::accent : e.findColour (juce::TextEditor::outlineColourId));
+    g.drawRoundedRectangle (juce::Rectangle<float> (0.5f, 0.5f, (float) w - 1.0f, (float) h - 1.0f), 5.0f, focus ? 1.6f : 1.0f);
+}
+
+void LookAndFeel::drawComboBox (juce::Graphics& g, int w, int h, bool, int, int, int, int, juce::ComboBox& box)
+{
+    auto r = juce::Rectangle<float> (0, 0, (float) w, (float) h).reduced (0.5f);
+    g.setColour (box.isEnabled() ? colours::field : colours::panel);
+    g.fillRoundedRectangle (r, 5.0f);
+    g.setColour (box.hasKeyboardFocus (true) ? colours::accent : colours::outline);
+    g.drawRoundedRectangle (r, 5.0f, 1.0f);
+    juce::Path arrow;
+    const float cx = (float) w - 14.0f, cy = (float) h * 0.5f;
+    arrow.startNewSubPath (cx - 4.0f, cy - 2.0f);
+    arrow.lineTo (cx, cy + 2.5f);
+    arrow.lineTo (cx + 4.0f, cy - 2.0f);
+    g.setColour (colours::textDim);
+    g.strokePath (arrow, juce::PathStrokeType (1.6f, juce::PathStrokeType::curved, juce::PathStrokeType::rounded));
+}
+
+juce::Font LookAndFeel::getComboBoxFont (juce::ComboBox&) { return uiFont (14.5f); }
+
+void LookAndFeel::positionComboBoxText (juce::ComboBox& box, juce::Label& label)
+{
+    label.setBounds (8, 1, box.getWidth() - 30, box.getHeight() - 2);
+    label.setFont (getComboBoxFont (box));
+}
+
+int LookAndFeel::getTabButtonBestWidth (juce::TabBarButton& b, int)
+{
+    return juce::GlyphArrangement::getStringWidthInt (uiFont (14.0f, Weight::Medium), b.getButtonText()) + 32;
+}
+
+void LookAndFeel::drawTabButton (juce::TabBarButton& b, juce::Graphics& g, bool over, bool)
+{
+    auto r = b.getLocalBounds().toFloat();
+    const bool front = b.isFrontTab();
+    const auto tint = b.getTabBackgroundColour();
+    const bool tinted = tint.getAlpha() > 0 && tint != colours::panel && tint != colours::panelLight;
+    if (front || over)
+    {
+        g.setColour (front ? colours::panelLight : colours::panelHover.withAlpha (0.6f));
+        g.fillRoundedRectangle (r.reduced (2.0f, 4.0f), 6.0f);
+    }
+    if (front)
+    {
+        g.setColour (tinted ? tint.withAlpha (1.0f).brighter (0.4f) : colours::accent);
+        g.fillRoundedRectangle (r.withTrimmedTop (r.getHeight() - 3.0f).reduced (10.0f, 0.0f), 1.5f);
+    }
+    g.setColour (front ? colours::text : (over ? colours::text.withAlpha (0.85f) : colours::textDim));
+    g.setFont (uiFont (14.0f, front ? Weight::Bold : Weight::Medium));
+    if (tinted)
+    {
+        g.setColour (tint.withAlpha (1.0f).brighter (0.5f).withAlpha (front ? 1.0f : 0.7f));
+        g.fillEllipse (juce::Rectangle<float> (7.0f, 7.0f).withCentre ({ r.getX() + 12.0f, r.getCentreY() }));
+        g.setColour (front ? colours::text : colours::textDim);
+        g.drawText (b.getButtonText(), r.withTrimmedLeft (14.0f), juce::Justification::centred, true);
+    }
+    else
+        g.drawText (b.getButtonText(), r, juce::Justification::centred, true);
+}
+
+void LookAndFeel::drawTabAreaBehindFrontButton (juce::TabbedButtonBar& bar, juce::Graphics& g, int w, int h)
+{
+    g.setColour (colours::outline);
+    if (bar.isVertical()) return;
+    g.drawHorizontalLine (h - 1, 0.0f, (float) w);
+}
+
+void LookAndFeel::drawScrollbar (juce::Graphics& g, juce::ScrollBar&, int x, int y, int w, int h, bool vertical, int thumbStart, int thumbSize, bool over, bool down)
+{
+    juce::Rectangle<float> thumb = vertical ? juce::Rectangle<float> ((float) x + 2.0f, (float) thumbStart, (float) w - 4.0f, (float) thumbSize)
+                                            : juce::Rectangle<float> ((float) thumbStart, (float) y + 2.0f, (float) thumbSize, (float) h - 4.0f);
+    g.setColour (colours::outlineLight.withAlpha (down ? 1.0f : over ? 0.9f : 0.6f));
+    g.fillRoundedRectangle (thumb, 3.0f);
+}
+
+void LookAndFeel::drawPopupMenuBackground (juce::Graphics& g, int w, int h)
+{
+    g.fillAll (colours::panelLight);
+    g.setColour (colours::outlineLight);
+    g.drawRect (0, 0, w, h);
+}
+
+void LookAndFeel::drawMenuBarBackground (juce::Graphics& g, int w, int h, bool, juce::MenuBarComponent&)
+{
+    g.fillAll (colours::background);
+    g.setColour (colours::outline);
+    g.drawHorizontalLine (h - 1, 0.0f, (float) w);
+}
+
+void LookAndFeel::drawMenuBarItem (juce::Graphics& g, int w, int h, int, const juce::String& text, bool over, bool open, bool, juce::MenuBarComponent&)
+{
+    if (over || open)
+    {
+        g.setColour (open ? colours::accent.withAlpha (0.35f) : colours::panelHover);
+        g.fillRoundedRectangle (juce::Rectangle<float> (2.0f, 3.0f, (float) w - 4.0f, (float) h - 6.0f), 4.0f);
+    }
+    g.setColour (colours::text.withAlpha (over || open ? 1.0f : 0.85f));
+    g.setFont (uiFont (14.5f));
+    g.drawText (text, 0, 0, w, h, juce::Justification::centred);
+}
+
+void LookAndFeel::drawStretchableLayoutResizerBar (juce::Graphics& g, int w, int h, bool vertical, bool over, bool dragging)
+{
+    g.setColour ((over || dragging) ? colours::accent.withAlpha (0.6f) : colours::outlineLight.withAlpha (0.6f));
+    if (vertical) g.fillRoundedRectangle ((float) w * 0.5f - 1.0f, (float) h * 0.5f - 18.0f, 2.0f, 36.0f, 1.0f);
+    else g.fillRoundedRectangle ((float) w * 0.5f - 18.0f, (float) h * 0.5f - 1.0f, 36.0f, 2.0f, 1.0f);
+}
+
+void LookAndFeel::drawTooltip (juce::Graphics& g, const juce::String& text, int w, int h)
+{
+    g.setColour (colours::panelLight);
+    g.fillRoundedRectangle (0.0f, 0.0f, (float) w, (float) h, 4.0f);
+    g.setColour (colours::outlineLight);
+    g.drawRoundedRectangle (0.5f, 0.5f, (float) w - 1.0f, (float) h - 1.0f, 4.0f, 1.0f);
+    g.setColour (colours::text);
+    g.setFont (uiFont (13.5f));
+    g.drawFittedText (text, 8, 2, w - 16, h - 4, juce::Justification::centredLeft, 3);
+}
+} // namespace avc::ui

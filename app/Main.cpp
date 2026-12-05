@@ -64,6 +64,7 @@ public:
         const auto shot = juce::SystemStats::getEnvironmentVariable ("AVC_SHOT", {});
         if (shot.isNotEmpty())
         {
+            window->setBounds (0, 0, 1600, 1000);
             const int gos = juce::SystemStats::getEnvironmentVariable ("AVC_SHOT_GO", "0").getIntValue();
             if (juce::SystemStats::getEnvironmentVariable ("AVC_SHOT_OUTPUTS", {}).isNotEmpty())
                 controller->stages().setOutputsVisible (true);
@@ -71,10 +72,11 @@ public:
             {
                 for (int i = 0; i < gos; ++i)
                     commands.invokeDirectly (0x4000, false);
+                window->main().applyShotOptions();
             });
             juce::Timer::callAfterDelay (juce::SystemStats::getEnvironmentVariable ("AVC_SHOT_DELAY", "3500").getIntValue(), [this, shot]
             {
-                auto img = window->getContentComponent()->createComponentSnapshot (window->getContentComponent()->getLocalBounds());
+                auto img = window->createComponentSnapshot (window->getLocalBounds());
                 juce::File f (shot);
                 f.deleteFile();
                 juce::FileOutputStream out (f);

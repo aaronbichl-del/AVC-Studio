@@ -98,6 +98,9 @@ if(AVC_BUILD_APP)
         COMPANY_NAME "AVC Studio"
         VERSION ${PROJECT_VERSION}
         ICON_BIG "${CMAKE_CURRENT_SOURCE_DIR}/resources/icon.png")
+    file(GLOB AVC_FONT_FILES CONFIGURE_DEPENDS resources/fonts/*.ttf)
+    juce_add_binary_data(AVCFonts NAMESPACE AvcFonts HEADER_NAME AvcFonts.h SOURCES ${AVC_FONT_FILES})
+    set_target_properties(AVCFonts PROPERTIES POSITION_INDEPENDENT_CODE ON)
     file(GLOB AVC_APP_SOURCES CONFIGURE_DEPENDS app/*.cpp app/*.h)
     target_sources(AVCStudio PRIVATE ${AVC_APP_SOURCES} ${AVC_MEDIA_SOURCES})
     target_include_directories(AVCStudio PRIVATE media app)
@@ -111,7 +114,7 @@ if(AVC_BUILD_APP)
         JUCE_APPLICATION_NAME_STRING="$<TARGET_PROPERTY:AVCStudio,JUCE_PRODUCT_NAME>"
         JUCE_APPLICATION_VERSION_STRING="$<TARGET_PROPERTY:AVCStudio,JUCE_VERSION>")
     target_link_libraries(AVCStudio PRIVATE
-        avc_core avc_ffmpeg
+        avc_core avc_ffmpeg AVCFonts
         juce::juce_gui_extra
         juce::juce_opengl
         juce::juce_audio_utils

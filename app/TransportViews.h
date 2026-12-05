@@ -1,7 +1,8 @@
-// AVC Studio – GO-Leiste, laufende Cues mit Pegelanzeige, Cue-Cart
+// AVC Studio – Kopfleiste (GO, Standby, Uhr, Panik), laufende Cues, Pegel, Cue-Cart, Statuszeile
 // SPDX-License-Identifier: AGPL-3.0-or-later
 #pragma once
 
+#include "Icons.h"
 #include "Selection.h"
 #include "ShowController.h"
 #include "Theme.h"
@@ -13,33 +14,18 @@ class GoButton : public juce::Button
 {
 public:
     GoButton() : juce::Button ("GO") {}
-    void paintButton (juce::Graphics& g, bool over, bool down) override
-    {
-        auto r = getLocalBounds().toFloat().reduced (1.0f);
-        auto base = colours::goDark;
-        if (over) base = base.brighter (0.15f);
-        if (down) base = colours::go;
-        g.setColour (base);
-        g.fillRoundedRectangle (r, 8.0f);
-        g.setColour (colours::go);
-        g.drawRoundedRectangle (r, 8.0f, 2.0f);
-        g.setColour (juce::Colours::white);
-        g.setFont (uiFont (r.getHeight() * 0.5f, true));
-        g.drawText ("GO", r.withTrimmedBottom (r.getHeight() * 0.18f), juce::Justification::centred);
-        g.setFont (uiFont (12.0f));
-        g.setColour (juce::Colours::white.withAlpha (0.7f));
-        g.drawText (tr ("Leertaste"), r.removeFromBottom (r.getHeight() * 0.3f), juce::Justification::centred);
-    }
+    void paintButton (juce::Graphics& g, bool over, bool down) override;
+    bool armed = true; // false: Ende der Liste
 };
 
-class GoBar : public juce::Component, private juce::Timer
+class HeaderBar : public juce::Component, private juce::Timer
 {
 public:
-    GoBar (app::ShowController& controller, Selection& selection);
+    HeaderBar (app::ShowController& controller, Selection& selection);
     void paint (juce::Graphics&) override;
     void resized () override;
 
-    std::function<void()> onGo, onPanic, onPauseAll, onResumeAll, onToggleShowMode, onToggleOutputs, onShowStatus;
+    std::function<void()> onGo, onPanic, onPauseAll, onResumeAll;
 
 private:
     void timerCallback () override;
@@ -47,9 +33,15 @@ private:
     app::ShowController& controller;
     Selection& selection;
     GoButton go;
-    juce::TextButton panic, pauseAll, resumeAll, showMode, outputs, status;
-    juce::String standbyNumber, standbyName, standbyNotes;
-    int warnings = 0;
+    icons::IconButton panic { "Panik", icons::Icon::Stop, juce::Colours::white },
+                      pauseAll { "Pause", icons::Icon::Pause },
+                      resumeAll { "Weiter", icons::Icon::Start };
+    juce::String standbyNumber, standbyName, standbyNotes, nextLine;
+    CueType standbyType = CueType::Memo;
+    bool hasStandby = false;
+    juce::Rectangle<int> standbyArea, clockArea;
+    juce::String clockText;
+    int activeCount = 0;
 };
 
 class ActiveCuesPanel : public juce::Component, private juce::Timer
@@ -64,6 +56,7 @@ private:
     struct Entry
     {
         CueId cue;
+        CueType type = CueType::Memo;
         juce::String number, name;
         RunInfo info;
         juce::Rectangle<int> pauseBtn, stopBtn;
@@ -71,7 +64,8 @@ private:
     app::ShowController& controller;
     Selection& selection;
     std::vector<Entry> entries;
-    std::vector<float> meters;
+    std::vector<float> meters, peaks;
+    std::vector<int> peakHold;
 };
 
 class CartView : public juce::Component, public juce::FileDragAndDropTarget, private juce::Timer
@@ -90,5 +84,21 @@ private:
     bool cellAt (juce::Point<int>, int& row, int& col) const;
     app::ShowController& controller;
     Selection& selection;
+};
+
+class StatusBar : public juce::Component, private juce::Timer
+{
+public:
+    explicit StatusBar (app::ShowController& controller);
+    void paint (juce::Graphics&) override;
+    void mouseUp (const juce::MouseEvent&) override { if (onClick) onClick(); }
+    std::function<void()> onClick;
+
+private:
+    void timerCallback () override;
+    app::ShowController& controller;
+    juce::String device, workspace;
+    int problems = 0;
+    int tick = 0;
 };
 } // namespace avc::ui

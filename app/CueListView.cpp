@@ -1,43 +1,15 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 #include "CueListView.h"
 
+#include "Icons.h"
 #include "Theme.h"
 
 namespace avc::ui
 {
 namespace
 {
-    constexpr int kRowHeight = 30;
-    constexpr int kHeaderHeight = 24;
-
-    juce::Colour typeColour (CueType t)
-    {
-        switch (t)
-        {
-            case CueType::Audio: return juce::Colour (0xff27ae60);
-            case CueType::Video: return juce::Colour (0xff2980b9);
-            case CueType::Text:  return juce::Colour (0xff16a085);
-            case CueType::Fade:  return juce::Colour (0xff8e44ad);
-            case CueType::Group: return juce::Colour (0xff7f8c8d);
-            case CueType::Memo:  return juce::Colour (0xff95a5a6);
-            case CueType::Wait:  return juce::Colour (0xffb7950b);
-            default:             return juce::Colour (0xffc0392b);
-        }
-    }
-
-    const char* typeBadge (CueType t)
-    {
-        switch (t)
-        {
-            case CueType::Audio: return "A";  case CueType::Video: return "V";  case CueType::Text: return "T";
-            case CueType::Fade: return "F";   case CueType::Group: return "G";  case CueType::Start: return "St";
-            case CueType::Stop: return "Sp"; case CueType::Pause: return "P";  case CueType::Load: return "L";
-            case CueType::Reset: return "R"; case CueType::GoTo: return "Go"; case CueType::Target: return "Tg";
-            case CueType::Arm: return "+";   case CueType::Disarm: return "-"; case CueType::Devamp: return "D";
-            case CueType::Wait: return "W";  case CueType::Memo: return "M";
-            default: return "?";
-        }
-    }
+    constexpr int kRowHeight = 34;
+    constexpr int kHeaderHeight = 30;
 
     juce::String groupModeShort (GroupMode m)
     {
@@ -72,7 +44,7 @@ CueListView::CueListView (app::ShowController& c, Selection& s) : controller (c)
     list.setModel (this);
     list.setRowHeight (kRowHeight);
     list.setMultipleSelectionEnabled (true);
-    list.setColour (juce::ListBox::backgroundColourId, colours::background);
+    list.setColour (juce::ListBox::backgroundColourId, colours::panel);
     list.setOutlineThickness (0);
     list.setWantsKeyboardFocus (false);
     addAndMakeVisible (list);
@@ -308,17 +280,12 @@ void CueListView::resized ()
 
 void CueListView::paint (juce::Graphics& g)
 {
-    g.fillAll (colours::background);
-    auto header = getLocalBounds().removeFromTop (kHeaderHeight);
-    g.setColour (colours::panel);
-    g.fillRect (header);
+    g.fillAll (colours::panel);
     g.setColour (colours::outline);
     g.drawHorizontalLine (kHeaderHeight - 1, 0.0f, (float) getWidth());
     const auto c = columns (list.getVisibleRowWidth(), kHeaderHeight);
-    g.setColour (colours::textDim);
-    g.setFont (uiFont (12.0f, true));
     auto label = [&] (juce::Rectangle<int> r, const char* t, juce::Justification j = juce::Justification::centredLeft)
-    { g.drawText (tr (t), r.reduced (6, 0), j); };
+    { drawCaption (g, tr (t), r.reduced (8, 0), j); };
     label (c.number, "Nr.");
     label (c.name, "Name");
     label (c.target, "Ziel / Datei");
@@ -344,43 +311,65 @@ void CueListView::paintListBoxItem (int rowIndex, juce::Graphics& g, int width, 
     const auto cols = columns (width, height);
 
     // Hintergrund
-    juce::Colour bg = (rowIndex % 2 == 0) ? colours::background : colours::background.brighter (0.03f);
-    if (standby) bg = colours::standbyRow;
-    if (selected) bg = colours::accent.withAlpha (0.45f);
-    g.fillAll (bg);
+    g.fillAll (colours::panel);
+    if (rowIndex % 2 == 1)
+    {
+        g.setColour (juce::Colours::white.withAlpha (0.012f));
+        g.fillAll();
+    }
+    auto it = runInfo.find (c.id);
+    const bool active = it != runInfo.end() || (c.type == CueType::Group && eng.isActive (c));
+    if (active)
+    {
+        g.setColour (juce::Colours::white.withAlpha (0.035f));
+        g.fillAll();
+    }
     if (c.color.isSet())
     {
-        g.setColour (juce::Colour (c.color.r, c.color.g, c.color.b).withAlpha (0.85f));
-        g.fillRect (cols.number.getX(), 0, 4, height);
-        g.setColour (juce::Colour (c.color.r, c.color.g, c.color.b).withAlpha (0.12f));
+        const juce::Colour cc (c.color.r, c.color.g, c.color.b);
+        g.setColour (cc.withAlpha (0.10f));
         g.fillRect (cols.number.getX(), 0, width - cols.number.getX(), height);
+        g.setColour (cc);
+        g.fillRoundedRectangle ((float) cols.number.getX() + 2.0f, 5.0f, 3.0f, (float) height - 10.0f, 1.5f);
     }
-    g.setColour (colours::outline.withAlpha (0.5f));
-    g.drawHorizontalLine (height - 1, 0.0f, (float) width);
+    if (standby)
+    {
+        g.setColour (colours::accent.withAlpha (0.13f));
+        g.fillAll();
+    }
+    if (selected)
+    {
+        g.setColour (colours::accent.withAlpha (0.28f));
+        g.fillRoundedRectangle (juce::Rectangle<float> (2.0f, 1.0f, (float) width - 4.0f, (float) height - 2.0f), 5.0f);
+        g.setColour (colours::accent.withAlpha (0.8f));
+        g.drawRoundedRectangle (juce::Rectangle<float> (2.5f, 1.5f, (float) width - 5.0f, (float) height - 3.0f), 5.0f, 1.0f);
+    }
+    g.setColour (colours::outline.withAlpha (0.45f));
+    g.drawHorizontalLine (height - 1, 8.0f, (float) width - 8.0f);
 
     // Status
     auto st = cols.status.toFloat();
     if (standby)
     {
         juce::Path p;
-        p.addTriangle (st.getX() + 4, st.getCentreY() - 7, st.getX() + 4, st.getCentreY() + 7, st.getX() + 15, st.getCentreY());
+        p.addTriangle (st.getX() + 6, st.getCentreY() - 8, st.getX() + 6, st.getCentreY() + 8, st.getX() + 18, st.getCentreY());
         g.setColour (colours::playhead);
         g.fillPath (p);
     }
-    const auto dot = juce::Rectangle<float> (st.getRight() - 15, st.getCentreY() - 5, 10, 10);
-    auto it = runInfo.find (c.id);
-    const bool active = it != runInfo.end() || (c.type == CueType::Group && eng.isActive (c));
+    const auto dot = juce::Rectangle<float> (st.getRight() - 14, st.getCentreY() - 5, 10, 10);
     if (it != runInfo.end())
     {
         const auto ph = it->second.phase;
-        g.setColour (ph == RunPhase::Paused ? colours::paused : ph == RunPhase::PreWait ? colours::preWait : colours::running);
+        const auto col = ph == RunPhase::Paused ? colours::paused : ph == RunPhase::PreWait ? colours::preWait : colours::running;
         if (ph == RunPhase::Paused)
-        {
-            g.fillRect (dot.withWidth (3.5f));
-            g.fillRect (dot.withTrimmedLeft (6.5f));
-        }
+            icons::draw (g, icons::Icon::Pause, dot.expanded (2.0f), col);
         else
+        {
+            g.setColour (col.withAlpha (0.25f));
+            g.fillEllipse (dot.expanded (3.0f));
+            g.setColour (col);
             g.fillEllipse (dot);
+        }
     }
     else if (active)
     {
@@ -388,11 +377,7 @@ void CueListView::paintListBoxItem (int rowIndex, juce::Graphics& g, int width, 
         g.drawEllipse (dot.reduced (1), 2.0f);
     }
     else if (broken.count (c.id))
-    {
-        g.setColour (colours::broken);
-        g.drawLine (dot.getX(), dot.getY(), dot.getRight(), dot.getBottom(), 2.2f);
-        g.drawLine (dot.getRight(), dot.getY(), dot.getX(), dot.getBottom(), 2.2f);
-    }
+        icons::draw (g, icons::Icon::Warning, dot.expanded (3.0f), colours::broken);
     else if (eng.loadedOffset (c.id))
     {
         g.setColour (colours::loaded);
@@ -403,8 +388,8 @@ void CueListView::paintListBoxItem (int rowIndex, juce::Graphics& g, int width, 
 
     // Nummer
     g.setColour (textCol);
-    g.setFont (uiFont (14.0f, true));
-    g.drawText (juce::String::fromUTF8 (c.number.c_str()), cols.number.reduced (8, 0), juce::Justification::centredLeft);
+    g.setFont (monoFont (14.0f, true));
+    g.drawText (juce::String::fromUTF8 (c.number.c_str()), cols.number.reduced (12, 0), juce::Justification::centredLeft);
 
     // Name mit Einrückung, Typ-Abzeichen und Gruppen-Dreieck
     auto name = cols.name;
@@ -422,13 +407,12 @@ void CueListView::paintListBoxItem (int rowIndex, juce::Graphics& g, int width, 
     }
     else
         name.removeFromLeft (row.depth > 0 ? 4 : 0);
-    auto badge = name.removeFromLeft (26).reduced (2, 6).toFloat();
-    g.setColour (typeColour (c.type).withAlpha (c.armed ? 1.0f : 0.4f));
-    g.fillRoundedRectangle (badge, 3.0f);
-    g.setColour (juce::Colours::white);
-    g.setFont (uiFont (11.0f, true));
-    g.drawText (typeBadge (c.type), badge, juce::Justification::centred);
-    name.removeFromLeft (6);
+    auto badge = name.removeFromLeft (26).toFloat().withSizeKeepingCentre (24.0f, 24.0f);
+    const auto tc = icons::colourFor (c.type).withAlpha (c.armed ? 1.0f : 0.4f);
+    g.setColour (tc.withAlpha (0.14f));
+    g.fillRoundedRectangle (badge, 6.0f);
+    icons::draw (g, icons::iconFor (c.type), badge.reduced (4.5f), tc);
+    name.removeFromLeft (8);
     if (c.flagged)
     {
         g.setColour (colours::preWait);
@@ -445,7 +429,7 @@ void CueListView::paintListBoxItem (int rowIndex, juce::Graphics& g, int width, 
         if (note.isNotEmpty() && c.type == CueType::Memo && c.name.empty()) title = note;
     }
     g.setColour (textCol);
-    g.setFont (juce::FontOptions (14.0f, c.armed ? juce::Font::plain : juce::Font::italic));
+    g.setFont (c.armed ? uiFont (15.0f, c.type == CueType::Group ? Weight::Bold : Weight::Regular) : uiFont (15.0f).italicised());
     g.drawText (title, name.withTrimmedRight (4), juce::Justification::centredLeft, true);
 
     // Ziel / Datei
@@ -469,11 +453,11 @@ void CueListView::paintListBoxItem (int rowIndex, juce::Graphics& g, int width, 
     }
     else
         g.setColour (colours::textDim);
-    g.setFont (uiFont (12.5f));
+    g.setFont (uiFont (13.5f));
     g.drawText (target, cols.target.reduced (6, 0), juce::Justification::centredLeft, true);
 
     // Zeiten
-    g.setFont (monoFont (13.0f));
+    g.setFont (monoFont (13.5f));
     auto timeText = [&] (juce::Rectangle<int> r, const juce::String& t, juce::Colour col)
     {
         g.setColour (col);
@@ -492,8 +476,11 @@ void CueListView::paintListBoxItem (int rowIndex, juce::Graphics& g, int width, 
         if (std::isfinite (total) && total > 0.0)
         {
             const float frac = (float) juce::jlimit (0.0, 1.0, ri.actionElapsed / total);
-            g.setColour (colours::running.withAlpha (0.25f));
-            g.fillRect (cols.action.reduced (2, 5).withWidth ((int) (cols.action.reduced (2, 5).getWidth() * frac)));
+            auto bar = cols.action.reduced (8, 0).removeFromBottom (7).withTrimmedBottom (3).toFloat();
+            g.setColour (colours::field);
+            g.fillRoundedRectangle (bar, 2.0f);
+            g.setColour (colours::running);
+            g.fillRoundedRectangle (bar.withWidth (bar.getWidth() * frac), 2.0f);
             timeText (cols.action, formatTime (std::max (0.0, total - ri.actionElapsed)), colours::running);
         }
         else

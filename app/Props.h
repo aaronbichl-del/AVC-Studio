@@ -14,10 +14,10 @@ namespace avc::ui
 class PropRow : public juce::Component
 {
 public:
-    PropRow (const juce::String& labelText, int prefHeight = 28) : height (prefHeight)
+    PropRow (const juce::String& labelText, int prefHeight = 32) : height (prefHeight)
     {
         label.setText (labelText, juce::dontSendNotification);
-        label.setFont (uiFont (13.0f));
+        label.setFont (uiFont (14.0f));
         label.setColour (juce::Label::textColourId, colours::textDim);
         label.setJustificationType (juce::Justification::centredRight);
         addAndMakeVisible (label);
@@ -28,7 +28,7 @@ public:
     void resized () override
     {
         auto r = getLocalBounds();
-        label.setBounds (r.removeFromLeft (labelWidth).withHeight (std::min (r.getHeight(), 28)));
+        label.setBounds (r.removeFromLeft (labelWidth).withHeight (std::min (r.getHeight(), 32)));
         layoutEditor (r.withTrimmedLeft (8));
     }
     int labelWidth = 120;
@@ -47,9 +47,10 @@ public:
     using Setter = std::function<bool (const juce::String&)>; // false = ungültig
 
     TextProp (const juce::String& l, Getter g, Setter s, bool multiLine = false)
-        : PropRow (l, multiLine ? 84 : 28), get (std::move (g)), set (std::move (s))
+        : PropRow (l, multiLine ? 92 : 32), get (std::move (g)), set (std::move (s))
     {
-        editor.setFont (uiFont (14.0f));
+        editor.setFont (uiFont (15.0f));
+        editor.setIndents (8, 5);
         editor.setMultiLine (multiLine, true);
         editor.setReturnKeyStartsNewLine (multiLine);
         editor.setSelectAllWhenFocused (! multiLine);
