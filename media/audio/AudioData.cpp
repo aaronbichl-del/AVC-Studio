@@ -58,6 +58,29 @@ AudioDataPtr AudioFileCache::decode (const std::string& path, std::string& error
         return nullptr;
     }
 
+    // Lange WAV/AIFF: streamen (speicherabgebildet), statt alles in den Speicher zu laden
+    if (reader->sampleRate > 0 && (double) reader->lengthInSamples / reader->sampleRate >= streamThreshold.load())
+    {
+        const auto ext = f.getFileExtension().toLowerCase();
+        std::unique_ptr<juce::MemoryMappedAudioFormatReader> mapped;
+        if (ext == ".wav" || ext == ".wave")
+            mapped.reset (juce::WavAudioFormat().createMemoryMappedReader (f));
+        else if (ext == ".aif" || ext == ".aiff")
+            mapped.reset (juce::AiffAudioFormat().createMemoryMappedReader (f));
+        if (mapped != nullptr && mapped->mapEntireFile() && mapped->lengthInSamples > 0)
+        {
+            auto data = std::make_shared<AudioData>();
+            data->path = path;
+            data->sampleRate = mapped->sampleRate;
+            data->streamFrames = mapped->lengthInSamples;
+            data->streamChannels = (int) mapped->numChannels;
+            // Anfang vorab in den Speicher holen, damit der Start sofort klingt
+            for (juce::int64 i = 0; i < std::min<juce::int64> (mapped->lengthInSamples, (juce::int64) (mapped->sampleRate * 20)); i += 512)
+                mapped->touchSample (i);
+            data->stream = std::move (mapped);
+            return data;
+        }
+    }
     const juce::int64 frames = reader->lengthInSamples;
     const int channels = (int) reader->numChannels;
     if (channels <= 0 || frames <= 0)
@@ -170,7 +193,7 @@ std::size_t AudioFileCache::memoryBytes () const
     std::lock_guard<std::mutex> g (lock);
     std::size_t sum = 0;
     for (auto& [p, e] : entries)
-        if (e.data)
+        if (e.data && ! e.data->isStreamed())
             sum += (std::size_t) e.data->numFrames() * (std::size_t) e.data->numChannels() * sizeof (float);
     return sum;
 }

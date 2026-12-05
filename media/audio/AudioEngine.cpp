@@ -25,6 +25,7 @@ namespace avc::media
 namespace
 {
     constexpr int kDeclickSamples = 96; // ~2 ms bei 48 kHz: weiches Stoppen/Pausieren ohne Knacken
+    constexpr int kCacheFrames = 8192;  // Lesefenster je gestreamter Stimme
 
     inline float hermite (float y0, float y1, float y2, float y3, float t)
     {
@@ -98,6 +99,32 @@ struct AudioEngine::Voice
     bool isMic = false;
     std::array<int, kMaxFileChannels> micInputs {};
     // Time-Stretch (Rate mit Tonhöhenerhalt); Objekte werden vom Engine-Thread angelegt
+    // Streaming
+    int index = 0;
+    bool streamed = false;
+    juce::MemoryMappedAudioFormatReader* reader = nullptr;
+    std::vector<float> cache;
+    std::int64_t cacheStart = 0;
+    int cacheLen = 0;
+
+    // Stellt sicher, dass die Bilder lo … hi im Lesefenster liegen (Audio-Thread, ohne Allokation)
+    void ensureCache (std::int64_t lo, std::int64_t hi, std::int64_t frames)
+    {
+        if (lo >= cacheStart && hi < cacheStart + cacheLen) return;
+        const std::int64_t start = std::max<std::int64_t> (0, lo - 4);
+        const int n = (int) std::min<std::int64_t> (kCacheFrames, frames - start);
+        std::array<float*, kMaxFileChannels> ptrs {};
+        for (int c = 0; c < inChannels; ++c) ptrs[(size_t) c] = cache.data() + (size_t) c * kCacheFrames;
+        if (n > 0) reader->read (ptrs.data(), inChannels, start, n);
+        cacheStart = start;
+        cacheLen = std::max (0, n);
+    }
+    float cached (int c, std::int64_t idx) const
+    {
+        const std::int64_t k = idx - cacheStart;
+        return k >= 0 && k < cacheLen ? cache[(size_t) c * kCacheFrames + (size_t) k] : 0.0f;
+    }
+
     bool stretchOn = false;
     std::unique_ptr<signalsmith::stretch::SignalsmithStretch<float>> stretch;
     std::vector<float> stretchIn;  // kMaxFileChannels × (maxBlock × 4 + 8)
@@ -130,7 +157,12 @@ AudioEngine::AudioEngine()
 {
     voices.reserve (kMaxVoices);
     for (int i = 0; i < kMaxVoices; ++i)
+    {
         voices.push_back (std::make_unique<Voice>());
+        voices.back()->index = i;
+        streamPos[(size_t) i].store (0);
+    }
+    prefetchThread = std::thread ([this] { prefetchLoop(); });
     commandBuffer.resize ((size_t) commandFifo.getTotalSize());
     returnBuffer.resize ((size_t) returnFifo.getTotalSize());
     for (auto& p : peaks) p.store (0.0f);
@@ -144,6 +176,9 @@ AudioEngine::AudioEngine()
 
 AudioEngine::~AudioEngine()
 {
+    prefetchQuit.store (true);
+    if (prefetchThread.joinable())
+        prefetchThread.join();
     // ausstehende Patch-Tabellen aus der Warteschlange freigeben
     int s1, n1, s2, n2;
     commandFifo.prepareToRead (commandFifo.getNumReady(), s1, n1, s2, n2);
@@ -236,6 +271,8 @@ void AudioEngine::drainReturns ()
                 s.busy = false;
                 s.data.reset();
                 s.id = 0;
+                std::lock_guard<std::mutex> g (prefetchLock);
+                prefetchList.erase (r.voice);
             }
             finished[r.id] = r.finishTime;
         }
@@ -317,6 +354,22 @@ bool AudioEngine::start (InstanceId id, const VoiceSetup& s, double atTime, doub
     voice.program.setup (t);
     if (offset > 0.0)
         voice.program.seek (offset * voice.rate);
+    voice.streamed = s.data->isStreamed();
+    voice.reader = voice.streamed ? s.data->stream.get() : nullptr;
+    voice.cacheStart = 0;
+    voice.cacheLen = 0;
+    if (voice.streamed)
+    {
+        if (voice.cache.size() < (size_t) kMaxFileChannels * kCacheFrames)
+            voice.cache.assign ((size_t) kMaxFileChannels * kCacheFrames, 0.0f);
+        // Startbereich vorab einlesen lassen
+        const auto first = (std::int64_t) (voice.program.position() * voice.fileRate);
+        for (std::int64_t i = first; i < std::min (s.data->numFrames(), first + (std::int64_t) (voice.fileRate * 5)); i += 512)
+            voice.reader->touchSample (i);
+        streamPos[(size_t) v].store (first);
+        std::lock_guard<std::mutex> g (prefetchLock);
+        prefetchList[v] = s.data;
+    }
 
     auto it = patchIndex.find (s.patch);
     voice.patch = it != patchIndex.end() ? it->second : 0;
@@ -361,6 +414,7 @@ bool AudioEngine::startMic (InstanceId id, const MicSetup& m, double atTime)
     voice.id = id;
     voice.isMic = true;
     voice.stretchOn = false;
+    voice.streamed = false;
     voice.data = nullptr;
     voice.inChannels = std::min ((int) m.inputs.size(), kMaxFileChannels);
     for (int i = 0; i < voice.inChannels; ++i) voice.micInputs[(size_t) i] = m.inputs[(size_t) i];
@@ -520,6 +574,29 @@ float AudioEngine::takePeak (int channel)
 {
     if (channel < 0 || channel >= kMaxDeviceOutputs) return 0.0f;
     return peaks[(size_t) channel].exchange (0.0f);
+}
+
+void AudioEngine::prefetchLoop ()
+{
+    // Liest den Bereich vor der Abspielposition gestreamter Stimmen in den Speicher,
+    // damit der Audio-Thread nie auf die Festplatte warten muss
+    while (! prefetchQuit.load())
+    {
+        std::this_thread::sleep_for (std::chrono::milliseconds (25));
+        std::vector<std::pair<int, AudioDataPtr>> work;
+        {
+            std::lock_guard<std::mutex> g (prefetchLock);
+            work.assign (prefetchList.begin(), prefetchList.end());
+        }
+        for (auto& [voice, data] : work)
+        {
+            if (data == nullptr || data->stream == nullptr) continue;
+            const std::int64_t pos = streamPos[(size_t) voice].load (std::memory_order_relaxed);
+            const std::int64_t end = std::min (data->numFrames(), pos + (std::int64_t) (data->sampleRate * 8.0));
+            for (std::int64_t i = std::max<std::int64_t> (0, pos); i < end; i += 256)
+                data->stream->touchSample (i);
+        }
+    }
 }
 
 // ===================================================================== Audio-Thread
@@ -760,7 +837,17 @@ void AudioEngine::renderVoice (Voice& v, float* const* outputs, int numOutputs, 
 
     const int frames = v.isMic ? 0 : (int) v.data->numFrames();
     const int inCh = v.inChannels;
-    const float* const* src = v.isMic ? nullptr : v.data->samples.getArrayOfReadPointers();
+    const float* const* src = (v.isMic || v.streamed) ? nullptr : v.data->samples.getArrayOfReadPointers();
+    auto readFrame = [&v, src, frames] (int c, int i0, int j1, int i2, int i3, float t)
+    {
+        if (v.streamed)
+        {
+            v.ensureCache (i0, i3, frames);
+            return t == 0.0f ? v.cached (c, j1) : hermite (v.cached (c, i0), v.cached (c, j1), v.cached (c, i2), v.cached (c, i3), t);
+        }
+        const float* sp = src[c];
+        return t == 0.0f ? sp[j1] : hermite (sp[i0], sp[j1], sp[i2], sp[i3], t);
+    };
     const double step = v.rate / sr; // Dateisekunden je Ausgabesample
     float* tmp = scratch.data();
     const int stride = maxBlock;
@@ -784,7 +871,7 @@ void AudioEngine::renderVoice (Voice& v, float* const* outputs, int numOutputs, 
             const int i0 = std::max (i1 - 1, 0), i2 = std::min (i1 + 1, frames - 1), i3 = std::min (i1 + 2, frames - 1);
             const int j1 = std::clamp (i1, 0, frames - 1);
             for (int c = 0; c < inCh; ++c)
-                v.stretchIn[(size_t) c * (size_t) v.stretchStride + (size_t) k] = fin ? 0.0f : (t == 0.0f ? src[c][j1] : hermite (src[c][i0], src[c][j1], src[c][i2], src[c][i3], t));
+                v.stretchIn[(size_t) c * (size_t) v.stretchStride + (size_t) k] = fin ? 0.0f : readFrame (c, i0, j1, i2, i3, t);
             if (! fin) v.program.advance (inStep, [] (double, double) {});
         }
         std::array<float*, kMaxFileChannels> ins {}, outs {};
@@ -869,11 +956,7 @@ void AudioEngine::renderVoice (Voice& v, float* const* outputs, int numOutputs, 
         const int i0 = std::max (i1 - 1, 0), i2 = std::min (i1 + 1, frames - 1), i3 = std::min (i1 + 2, frames - 1);
         const int j1 = std::clamp (i1, 0, frames - 1);
         for (int c = 0; c < inCh; ++c)
-        {
-            const float* s = src[c];
-            const float y = t == 0.0f ? s[j1] : hermite (s[i0], s[j1], s[i2], s[i3], t);
-            tmp[(size_t) c * (size_t) stride + (size_t) i] = y * v.env;
-        }
+            tmp[(size_t) c * (size_t) stride + (size_t) i] = readFrame (c, i0, j1, i2, i3, t) * v.env;
         if (v.envStep != 0.0f)
         {
             v.env += v.envStep;
@@ -928,6 +1011,8 @@ void AudioEngine::renderVoice (Voice& v, float* const* outputs, int numOutputs, 
         }
     }
 
+    if (v.streamed)
+        streamPos[(size_t) v.index].store ((std::int64_t) (v.program.position() * v.fileRate), std::memory_order_relaxed);
     if (done)
         v.state = Voice::State::Done;
     else if (paused)

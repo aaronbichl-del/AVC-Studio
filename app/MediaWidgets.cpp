@@ -213,6 +213,15 @@ void WaveformView::computePeaks ()
     {
         const juce::int64 a = n * x / w, b = std::max (a + 1, n * (x + 1) / w);
         float lo = 0, hi = 0;
+        if (data->isStreamed())
+        {
+            juce::Range<float> levels[2];
+            data->stream->readMaxLevels (a, (juce::int64) (b - a), levels, 2);
+            lo = std::min (levels[0].getStart(), levels[1].getStart());
+            hi = std::max (levels[0].getEnd(), levels[1].getEnd());
+            peaks[(size_t) x] = { lo, hi };
+            continue;
+        }
         const juce::int64 step = std::max<juce::int64> (1, (b - a) / 256); // grob abtasten, reicht für die Anzeige
         for (int ch = 0; ch < data->numChannels(); ++ch)
         {

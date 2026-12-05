@@ -4,6 +4,7 @@
 
 #include <juce_audio_formats/juce_audio_formats.h>
 
+#include <atomic>
 #include <condition_variable>
 #include <functional>
 #include <map>
@@ -17,12 +18,18 @@ namespace avc::media
 // Vollständig dekodierte Audiodatei (float, nicht verschachtelt)
 struct AudioData
 {
-    juce::AudioBuffer<float> samples;
+    juce::AudioBuffer<float> samples;  // leer, wenn gestreamt
     double sampleRate = 0.0;
     std::string path;
+    // Lange WAV-/AIFF-Dateien werden nicht in den Speicher geladen, sondern direkt aus der
+    // (speicherabgebildeten) Datei gelesen
+    std::shared_ptr<juce::MemoryMappedAudioFormatReader> stream;
+    std::int64_t streamFrames = 0;
+    int streamChannels = 0;
 
-    int numChannels () const { return samples.getNumChannels(); }
-    std::int64_t numFrames () const { return samples.getNumSamples(); }
+    bool isStreamed () const { return stream != nullptr; }
+    int numChannels () const { return stream ? streamChannels : samples.getNumChannels(); }
+    std::int64_t numFrames () const { return stream ? streamFrames : (std::int64_t) samples.getNumSamples(); }
     double duration () const { return sampleRate > 0.0 ? (double) numFrames() / sampleRate : 0.0; }
 };
 using AudioDataPtr = std::shared_ptr<const AudioData>;
@@ -65,6 +72,8 @@ public:
     void retainOnly (const std::vector<std::string>& paths);
 
     std::size_t memoryBytes () const;
+    // Dateien ab dieser Länge (Sekunden) werden gestreamt statt geladen (nur WAV/AIFF)
+    void setStreamingThreshold (double seconds) { streamThreshold = seconds; }
 
     // Schnelle Kopfdaten-Abfrage ohne vollständiges Dekodieren
     AudioFileInfo probe (const std::string& path);
@@ -85,6 +94,7 @@ private:
     juce::AudioFormatManager formats;
     std::mutex formatLock;
     AudioDecoderFn fallback;
+    std::atomic<double> streamThreshold { 120.0 };
     mutable std::mutex lock;
     std::condition_variable wake, idle;
     std::map<std::string, Entry> entries;

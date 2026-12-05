@@ -387,3 +387,40 @@ TEST_CASE ("Audio: Rate mit Tonhöhenerhalt halbiert die Dauer, die Frequenz ble
     MESSAGE ("Frequenz nach Time-Stretch: " << freq << " Hz");
     CHECK (freq == doctest::Approx (440.0).epsilon (0.03));
 }
+
+TEST_CASE ("Audio: lange WAV-Dateien werden gestreamt und klingen gleich")
+{
+    using namespace audiotest;
+    auto dir = juce::File::getSpecialLocation (juce::File::tempDirectory).getChildFile ("avc-stream-test");
+    dir.createDirectory();
+    auto f = dir.getChildFile ("lang.wav");
+    auto tone = makeTone (3.0, 2, kSr, 0.5f, 220.0);
+    {
+        juce::WavAudioFormat wav;
+        std::unique_ptr<juce::OutputStream> stream (f.createOutputStream().release());
+        auto writer = wav.createWriterFor (stream, juce::AudioFormatWriterOptions {}.withSampleRate (kSr).withNumChannels (2).withBitsPerSample (32)
+                                                       .withSampleFormat (juce::AudioFormatWriterOptions::SampleFormat::floatingPoint));
+        REQUIRE (writer != nullptr);
+        writer->writeFromAudioSampleBuffer (tone->samples, 0, tone->samples.getNumSamples());
+    }
+    AudioFileCache cache;
+    cache.setStreamingThreshold (1.0);
+    std::string err;
+    auto data = cache.loadNow (f.getFullPathName().toStdString(), err);
+    REQUIRE (data != nullptr);
+    CHECK (data->isStreamed());
+    CHECK (data->numFrames() == tone->numFrames());
+    CHECK (cache.memoryBytes() == 0);
+
+    Renderer r (2, 256);
+    auto s = setupFor (data);
+    s.timing.sliceMarkers = { 1.0, 2.0 };
+    s.timing.sliceCounts = { 1, 2, 1 }; // Sprung zurück aus der Datei
+    r.engine.start (1, s, 0.0, 0.0);
+    r.renderUntil (4.5);
+    CHECK (*r.engine.finishedAt (1) == doctest::Approx (4.0).epsilon (1e-3));
+    // Vergleich mit dem Original: 0,5 s und 2,5 s (zweiter Durchlauf von Slice 2 = Dateizeit 1,5 s)
+    for (auto [outT, fileT] : { std::pair<double, double> { 0.5, 0.5 }, { 2.5, 1.5 }, { 3.5, 2.5 } })
+        CHECK (r.out.getSample (0, (int) (outT * kSr)) == doctest::Approx (tone->samples.getSample (0, (int) (fileT * kSr))).epsilon (1e-4));
+    dir.deleteRecursively();
+}

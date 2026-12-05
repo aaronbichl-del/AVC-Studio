@@ -13,6 +13,8 @@
 #include <array>
 #include <atomic>
 #include <map>
+#include <mutex>
+#include <thread>
 #include <optional>
 
 namespace avc::media
@@ -138,5 +140,13 @@ private:
     std::atomic<int> activeCount { 0 };
     std::atomic<int> dropped { 0 };
     std::array<std::atomic<float>, kMaxDeviceOutputs> peaks {};
+
+    // Streaming langer Dateien: Vorauslesen auf einem eigenen Thread
+    void prefetchLoop ();
+    std::array<std::atomic<std::int64_t>, kMaxVoices> streamPos {};
+    std::mutex prefetchLock;
+    std::map<int, AudioDataPtr> prefetchList;
+    std::atomic<bool> prefetchQuit { false };
+    std::thread prefetchThread;
 };
 } // namespace avc::media
