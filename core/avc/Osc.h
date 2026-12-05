@@ -35,4 +35,13 @@ struct OscMessage
 // Zerlegt ein UDP-Paket (Nachricht oder Bundle, verschachtelt) in Nachrichten; false bei ungültigen Daten
 bool decodeOsc (const std::uint8_t* data, size_t size, std::vector<OscMessage>& out);
 std::vector<std::uint8_t> encodeOsc (const OscMessage& m);
+
+// Textform „/cue/1/start 1 2.5 "zwei Wörter"“ → Nachricht (ganze Zahlen → Int, Kommazahlen → Float, sonst Text)
+bool parseOscText (const std::string& text, OscMessage& out, std::string& error);
+
+// OSC über TCP (OSC 1.1, wie QLab): SLIP-Rahmung (END = 0xC0)
+std::vector<std::uint8_t> slipEncode (const std::vector<std::uint8_t>& packet);
+
+// Fade-Wert in eine Nachricht einsetzen: „#v“ wird ersetzt, sonst wird der Wert als letztes Argument angehängt
+std::string withFadeValue (const std::string& message, double value);
 } // namespace avc

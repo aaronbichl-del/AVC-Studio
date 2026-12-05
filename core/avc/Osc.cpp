@@ -2,6 +2,7 @@
 #include "Osc.h"
 
 #include <cmath>
+#include <cstdio>
 #include <cstring>
 
 namespace avc
@@ -173,5 +174,89 @@ std::vector<std::uint8_t> encodeOsc (const OscMessage& m)
         }
     }
     return b;
+}
+bool parseOscText (const std::string& text, OscMessage& out, std::string& error)
+{
+    // Wörter trennen, Anführungszeichen zusammenhalten
+    std::vector<std::pair<std::string, bool>> tokens; // Text, war in Anführungszeichen
+    std::string cur;
+    bool quoted = false, inQuote = false;
+    auto flush = [&]
+    {
+        if (! cur.empty() || quoted) tokens.push_back ({ cur, quoted });
+        cur.clear();
+        quoted = false;
+    };
+    for (char ch : text)
+    {
+        if (inQuote)
+        {
+            if (ch == '"') inQuote = false;
+            else cur += ch;
+        }
+        else if (ch == '"') { inQuote = true; quoted = true; }
+        else if (ch == ' ' || ch == '\t' || ch == '\r' || ch == '\n') flush();
+        else cur += ch;
+    }
+    if (inQuote) { error = "Anführungszeichen nicht geschlossen"; return false; }
+    flush();
+    if (tokens.empty() || tokens[0].second || tokens[0].first.empty() || tokens[0].first[0] != '/')
+    {
+        error = "Die Nachricht muss mit einer OSC-Adresse beginnen (z. B. /cue/1/start).";
+        return false;
+    }
+    for (char ch : tokens[0].first)
+        if (ch == ' ' || ch == '#' || ch == ',' || (unsigned char) ch < 32)
+        {
+            error = "Ungültige OSC-Adresse: " + tokens[0].first;
+            return false;
+        }
+    OscMessage m;
+    m.address = tokens[0].first;
+    for (size_t k = 1; k < tokens.size(); ++k)
+    {
+        const auto& [t, q] = tokens[k];
+        if (q) { m.args.push_back (OscArg::text (t)); continue; }
+        const bool digits = t.find_first_of ("0123456789") != std::string::npos;
+        if (digits && t.find_first_not_of ("+-0123456789") == std::string::npos)
+        {
+            try { m.args.push_back (OscArg::integer ((std::int32_t) std::stol (t))); continue; } catch (...) {}
+        }
+        if (digits && t.find_first_not_of ("+-0123456789.eE") == std::string::npos)
+        {
+            try { m.args.push_back (OscArg::number (std::stof (t))); continue; } catch (...) {}
+        }
+        m.args.push_back (OscArg::text (t));
+    }
+    out = std::move (m);
+    return true;
+}
+
+std::vector<std::uint8_t> slipEncode (const std::vector<std::uint8_t>& packet)
+{
+    constexpr std::uint8_t END = 0xC0, ESC = 0xDB, ESC_END = 0xDC, ESC_ESC = 0xDD;
+    std::vector<std::uint8_t> out;
+    out.reserve (packet.size() + 2);
+    out.push_back (END);
+    for (auto b : packet)
+    {
+        if (b == END) { out.push_back (ESC); out.push_back (ESC_END); }
+        else if (b == ESC) { out.push_back (ESC); out.push_back (ESC_ESC); }
+        else out.push_back (b);
+    }
+    out.push_back (END);
+    return out;
+}
+
+std::string withFadeValue (const std::string& message, double value)
+{
+    char buf[32];
+    std::snprintf (buf, sizeof buf, "%.4f", value);
+    std::string v = buf;
+    while (v.size() > 1 && v.back() == '0') v.pop_back();
+    if (v.back() == '.') v += '0'; // immer als Kommazahl (OSC-Float)
+    const auto pos = message.find ("#v");
+    if (pos != std::string::npos) return message.substr (0, pos) + v + message.substr (pos + 2);
+    return message + " " + v;
 }
 } // namespace avc

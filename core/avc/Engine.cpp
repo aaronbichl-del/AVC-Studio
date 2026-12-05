@@ -171,7 +171,7 @@ void Engine::loadCue (const CueId& id, double offset)
     if (c == nullptr) return;
     offset = std::max (0.0, offset);
     loaded[id] = offset;
-    if (isMediaCue (c->type))
+    if (c->playsInHost())
         host.prepare (*c, std::max (0.0, offset - c->preWait));
 }
 
@@ -367,7 +367,7 @@ Engine::Instance* Engine::startInstance (Cue& cue, double at, InstanceId parent,
     inst->cueId = cue.id;
     inst->cue = &cue;
     inst->parent = parent;
-    inst->media = isMediaCue (cue.type);
+    inst->media = cue.playsInHost();
     if (auto it = loaded.find (cue.id); it != loaded.end())
     {
         inst->offset = it->second;
@@ -389,7 +389,7 @@ void Engine::beginAction (Instance& in, double at)
     if (! c.armed)
         return; // deaktiviert: Wartezeiten laufen, Aktion entfällt
 
-    if (isMediaCue (c.type))
+    if (c.playsInHost())
     {
         const std::string why = host.brokenReason (c);
         if (! why.empty())

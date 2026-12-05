@@ -64,6 +64,7 @@ private:
     void buildLight (PropPage&);
     void buildNetwork (PropPage&);
     void buildMidi (PropPage&);
+    template <typename P> void addValueFade (PropPage&, P Cue::* params, double lo, double hi, bool integer);
     void buildTimecode (PropPage&);
     void buildScript (PropPage&);
 

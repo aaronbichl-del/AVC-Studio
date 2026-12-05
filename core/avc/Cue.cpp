@@ -38,6 +38,19 @@ namespace
     }
 } // namespace
 
+double ValueFade::valueAt (double t) const
+{
+    if (duration <= 0.0 || t >= duration) return to;
+    const double x = std::clamp (t / duration, 0.0, 1.0);
+    return from + (to - from) * shapeCurve (curve, x, curveShape);
+}
+
+bool Cue::playsInHost () const
+{
+    if (isMediaCue (type)) return true;
+    return (type == CueType::Network || type == CueType::Midi) && actionDuration() > 0.0;
+}
+
 double Cue::actionDuration () const
 {
     switch (type)
@@ -56,6 +69,8 @@ double Cue::actionDuration () const
         case CueType::Mic: return mic.duration;
         case CueType::Light: return light.fadeTime;
         case CueType::Timecode: return timecode.duration;
+        case CueType::Network: return network.fade.enabled ? std::max (0.0, network.fade.duration) : 0.0;
+        case CueType::Midi: return midi.fade.enabled && midiFadeable (midi.kind) ? std::max (0.0, midi.fade.duration) : 0.0;
         case CueType::Wait: return control.waitDuration;
         case CueType::Group:
         {

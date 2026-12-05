@@ -396,7 +396,7 @@ void Inspector::rebuild ()
             break;
         case CueType::Mic: buildMic (*addPage (tr ("Eingang & Pegel"), 1)); break;
         case CueType::Light: buildLight (*addPage (tr ("Licht"), 1)); break;
-        case CueType::Network: buildNetwork (*addPage (tr ("Netzwerk"), 1)); break;
+        case CueType::Network: buildNetwork (*addPage (tr ("Netzwerk"))); break;
         case CueType::Midi: buildMidi (*addPage (tr ("MIDI"))); break;
         case CueType::Timecode: buildTimecode (*addPage (tr ("Timecode"), 1)); break;
         case CueType::Script: buildScript (*addPage (tr ("Script"), 1)); break;
@@ -698,6 +698,63 @@ void Inspector::buildLight (PropPage& p)
                          write (tr ("Kurve ändern"), [fc] (Cue& c) { c.light.curve = fc; }, nullptr); }));
 }
 
+// Fade eines Zahlwerts (Netzwerk-/MIDI-Cues): an/aus, von, bis, Dauer, Kurve, Senderate
+template <typename P>
+void Inspector::addValueFade (PropPage& p, P Cue::* params, double lo, double hi, bool integer)
+{
+    p.add (std::make_unique<BoolProp> (tr ("Fade"), tr ("Wert über die Zeit senden"),
+        [this, params] { return read<bool> ([params] (const Cue& c) { return (c.*params).fade.enabled; }); },
+        [this, params] (bool v) { write (tr ("Fade ein/aus"), [params, v] (Cue& c) { (c.*params).fade.enabled = v; }, nullptr); }));
+    auto num = [this, &p, params, lo, hi, integer] (const char* label, double ValueFade::* field)
+    {
+        p.add (std::make_unique<TextProp> (tr (label),
+            [this, params, field, integer]
+            {
+                const double v = read<double> ([params, field] (const Cue& c) { return (c.*params).fade.*field; });
+                return integer ? juce::String (juce::roundToInt (v)) : juce::String (v, 3);
+            },
+            [this, params, field, lo, hi, label] (const juce::String& t)
+            {
+                const auto s = t.trim().replaceCharacter (',', '.');
+                if (s.isEmpty() || ! s.containsOnly ("+-0123456789.eE")) return false;
+                const double v = juce::jlimit (lo, hi, s.getDoubleValue());
+                write (tr (label), [params, field, v] (Cue& c) { (c.*params).fade.*field = v; }, nullptr);
+                return true;
+            }));
+    };
+    num ("Von", &ValueFade::from);
+    num ("Bis", &ValueFade::to);
+    p.add (std::make_unique<TextProp> (tr ("Fade-Dauer"),
+        [this, params] { return formatTime (read<double> ([params] (const Cue& c) { return (c.*params).fade.duration; })); },
+        [this, params] (const juce::String& t)
+        {
+            double v;
+            if (! parseTime (t, v) || ! std::isfinite (v) || v < 0) return false;
+            write (tr ("Fade-Dauer ändern"), [params, v] (Cue& c) { (c.*params).fade.duration = v; }, nullptr);
+            return true;
+        }));
+    p.add (std::make_unique<ChoiceProp> (tr ("Kurve"), items ({ "Linear", "S-Kurve", "Schnell", "Langsam" }),
+        [this, params]
+        {
+            const auto fc = read<FadeCurve> ([params] (const Cue& c) { return (c.*params).fade.curve; });
+            return fc == FadeCurve::Linear ? 0 : fc == FadeCurve::SCurve ? 1 : fc == FadeCurve::Sharp ? 2 : fc == FadeCurve::Slow ? 3 : 0;
+        },
+        [this, params] (int i)
+        {
+            const FadeCurve fc = i == 0 ? FadeCurve::Linear : i == 1 ? FadeCurve::SCurve : i == 2 ? FadeCurve::Sharp : FadeCurve::Slow;
+            write (tr ("Kurve ändern"), [params, fc] (Cue& c) { (c.*params).fade.curve = fc; }, nullptr);
+        }));
+    p.add (std::make_unique<TextProp> (tr ("Nachrichten/s"),
+        [this, params] { return juce::String (read<double> ([params] (const Cue& c) { return (c.*params).fade.rate; }), 0); },
+        [this, params] (const juce::String& t)
+        {
+            if (! t.trim().containsOnly ("0123456789") || t.trim().isEmpty()) return false;
+            const double v = juce::jlimit (1.0, 200.0, t.getDoubleValue());
+            write (tr ("Senderate ändern"), [params, v] (Cue& c) { (c.*params).fade.rate = v; }, nullptr);
+            return true;
+        }));
+}
+
 void Inspector::buildNetwork (PropPage& p)
 {
     juce::StringArray names;
@@ -724,9 +781,24 @@ void Inspector::buildNetwork (PropPage& p)
     p.add (std::make_unique<TextProp> (tr ("Nachricht"),
         [this] { return read<juce::String> ([] (const Cue& c) { return juce::String::fromUTF8 (c.network.message.c_str()); }); },
         [this] (const juce::String& t) { const auto m = t.trim().toStdString(); write (tr ("Nachricht ändern"), [m] (Cue& c) { c.network.message = m; }, nullptr); return true; }));
-    auto hint = std::make_unique<juce::Label> (juce::String(), tr ("OSC: Adresse und Argumente, z. B.  /cue/5/start   oder   /pult/fader 1 0.75 \"Text\""));
+    // Befehle für ein anderes AVC Studio oder QLab (gleiches OSC-Wörterbuch)
+    p.add (std::make_unique<ChoiceProp> (tr ("Befehl einsetzen"),
+        items ({ "GO", "Alles stoppen", "STOP (ausblenden)", "Alles pausieren", "Alles fortsetzen", "Cue starten", "Cue stoppen",
+                 "Cue pausieren", "Cue laden", "Playhead auf Cue", "Cue zurücksetzen" }),
+        [] { return -1; },
+        [this] (int i)
+        {
+            static const char* msgs[] = { "/go", "/hardStop", "/panic", "/pause", "/resume", "/cue/1/start", "/cue/1/stop",
+                                          "/cue/1/pause", "/cue/1/load", "/playhead/1", "/cue/1/reset" };
+            const std::string m = msgs[juce::jlimit (0, 10, i)];
+            write (tr ("Nachricht ändern"), [m] (Cue& c) { c.network.message = m; }, nullptr);
+        }));
+    auto hint = std::make_unique<juce::Label> (juce::String(),
+        tr ("OSC: Adresse und Argumente, z. B.  /cue/5/start   oder   /pult/fader 1 #v   (#v = Fade-Wert, sonst angehängt)"));
     hint->setColour (juce::Label::textColourId, colours::textDim);
     p.add (std::make_unique<CustomProp> (juce::String(), std::move (hint), 24));
+    p.columnBreak();
+    addValueFade (p, &Cue::network, -1.0e6, 1.0e6, false);
 }
 
 void Inspector::buildMidi (PropPage& p)
@@ -762,6 +834,11 @@ void Inspector::buildMidi (PropPage& p)
     strProp ("MSC-Cue", &MidiParams::mscCue);
     strProp ("MSC-Liste", &MidiParams::mscList);
     strProp ("SysEx (Hex)", &MidiParams::sysex);
+    p.columnBreak();
+    addValueFade (p, &Cue::midi, 0.0, 16383.0, true);
+    auto hint = std::make_unique<juce::Label> (juce::String(), tr ("Fade nur für Controller (0–127) und Pitch Bend (0–16383)"));
+    hint->setColour (juce::Label::textColourId, colours::textDim);
+    p.add (std::make_unique<CustomProp> (juce::String(), std::move (hint), 24));
 }
 
 void Inspector::buildTimecode (PropPage& p)

@@ -4,8 +4,10 @@
 #include "ShowController.h"
 #include "OscServer.h"
 #include "RemoteServer.h"
+#include "NetworkSender.h"
 
 #include <avc/MidiFilePlayback.h>
+#include <avc/Osc.h>
 
 #include <juce_javascript/juce_javascript.h>
 
@@ -41,42 +43,6 @@ juce::String Timecode::toString () const
 
 namespace showcontrol
 {
-bool parseOscMessage (const juce::String& text, juce::OSCMessage& out, juce::String& error)
-{
-    // Wörter trennen, Anführungszeichen zusammenhalten
-    juce::StringArray tokens;
-    tokens.addTokens (text.trim(), " \t", "\"");
-    tokens.removeEmptyStrings();
-    if (tokens.isEmpty() || ! tokens[0].startsWithChar ('/'))
-    {
-        error = T ("Die Nachricht muss mit einer OSC-Adresse beginnen (z. B. /cue/1/start).");
-        return false;
-    }
-    try
-    {
-        juce::OSCMessage m { juce::OSCAddressPattern (tokens[0]) };
-        for (int i = 1; i < tokens.size(); ++i)
-        {
-            auto t = tokens[i];
-            if (t.startsWithChar ('"'))
-                m.addString (t.unquoted());
-            else if (t.containsOnly ("+-0123456789") && t.containsAnyOf ("0123456789"))
-                m.addInt32 (t.getIntValue());
-            else if (t.containsOnly ("+-0123456789.eE") && t.containsAnyOf ("0123456789"))
-                m.addFloat32 (t.getFloatValue());
-            else
-                m.addString (t);
-        }
-        out = m;
-        return true;
-    }
-    catch (const juce::OSCFormatError& e)
-    {
-        error = T ("Ungültige OSC-Adresse: ") + e.description;
-        return false;
-    }
-}
-
 std::vector<juce::MidiMessage> buildMidi (const MidiParams& p, juce::String& error)
 {
     const int ch = juce::jlimit (1, 16, p.channel);
@@ -204,6 +170,7 @@ public:
             const double now = owner.clock.now();
             std::lock_guard<std::mutex> g (lock);
             runFiles (now);
+            runValues (now);
             for (auto& [id, gen] : gens)
             {
                 if (gen.finished || gen.pausedAt || now < gen.startAt) continue;
@@ -259,9 +226,41 @@ public:
                 notesOff (f);
     }
 
+    // Netzwerk-/MIDI-Fades: Wert über Zeit mit fester Senderate
+    struct ValueGen
+    {
+        ValueFade fade;
+        std::function<void (double)> send;
+        double startAt = 0.0, offset = 0.0, paused = 0.0;
+        std::optional<double> pausedAt, stopAt, finished;
+        double lastSend = -1.0;
+    };
+
+    void runValues (double now)
+    {
+        for (auto& [id, v] : values)
+        {
+            if (v.finished || v.pausedAt || now < v.startAt) continue;
+            if (v.stopAt && now >= *v.stopAt) { v.finished = *v.stopAt; continue; }
+            const double t = now - v.startAt - v.paused + v.offset;
+            if (t >= v.fade.duration)
+            {
+                v.send (v.fade.to); // Endwert immer exakt senden
+                v.finished = v.startAt + v.paused + std::max (0.0, v.fade.duration - v.offset);
+                continue;
+            }
+            if (v.lastSend < 0.0 || now - v.lastSend >= 1.0 / std::max (1.0, v.fade.rate))
+            {
+                v.send (v.fade.valueAt (t));
+                v.lastSend = now;
+            }
+        }
+    }
+
     std::mutex lock;
     std::map<InstanceId, Gen> gens;
     std::map<InstanceId, FileGen> files;
+    std::map<InstanceId, ValueGen> values;
 
 private:
     ShowControl& owner;
@@ -276,12 +275,15 @@ ShowControl::ShowControl (ShowController& c, const media::EngineClock& clk) : co
     oscServer->onIncoming = [this] (const juce::String& t) { noteIncoming (t); };
     remoteServer = std::make_unique<RemoteServer> (controller);
     remoteServer->isSuspended = [this] { return overrides.networkExternal.load(); };
+    net = std::make_unique<NetworkSender>();
+    net->log = [this] (const juce::String& t) { juce::MessageManager::callAsync ([this, t] { controller.log (t); }); };
     tcThread = std::make_unique<TimecodeThread> (*this);
 }
 
 ShowControl::~ShowControl()
 {
     tcThread.reset();
+    net.reset();
     remoteServer.reset();
     oscServer.reset();
     for (auto& in : midiInputs) in->stop();
@@ -369,12 +371,7 @@ void ShowControl::configure (const WorkspaceSettings& ws)
     {
         std::lock_guard<std::mutex> g (lock);
         networkPatches = ws.networkPatches;
-        senders.clear();
-        for (auto& n : networkPatches)
-        {
-            auto snd = std::make_unique<juce::OSCSender>();
-            if (snd->connect (u8 (n.host), n.port)) senders[n.id] = std::move (snd);
-        }
+        net->configure (networkPatches);
         settings = s;
     }
     ltcFormat.store ((int) s.ltcFormat);
@@ -412,9 +409,10 @@ std::string ShowControl::brokenReason (const Cue& c) const
             if (p == nullptr) return "Kein Netzwerk-Patch gewählt";
             if (p->osc)
             {
-                juce::OSCMessage m { juce::OSCAddressPattern ("/x") };
-                juce::String err;
-                if (! showcontrol::parseOscMessage (u8 (c.network.message), m, err)) return err.toStdString();
+                OscMessage m;
+                std::string err;
+                const auto text = c.network.fade.enabled ? withFadeValue (c.network.message, c.network.fade.from) : c.network.message;
+                if (! parseOscText (text, m, err)) return err;
             }
             return {};
         }
@@ -479,28 +477,8 @@ void ShowControl::fire (const Cue& c, double)
     switch (c.type)
     {
         case CueType::Network:
-        {
-            std::lock_guard<std::mutex> g (lock);
-            const NetworkPatch* p = nullptr;
-            for (auto& n : networkPatches) if (n.id == c.network.patch) p = &n;
-            if (p == nullptr) return;
-            if (networkSuspended (u8 (p->host))) return;
-            if (p->osc)
-            {
-                juce::OSCMessage m { juce::OSCAddressPattern ("/x") };
-                juce::String err;
-                auto it = senders.find (p->id);
-                if (it != senders.end() && showcontrol::parseOscMessage (u8 (c.network.message), m, err))
-                    it->second->send (m);
-            }
-            else
-            {
-                juce::DatagramSocket sock;
-                const auto text = u8 (c.network.message).toStdString();
-                sock.write (u8 (p->host), p->port, text.data(), (int) text.size());
-            }
+            sendNetwork (c.network.patch, c.network.message);
             break;
-        }
         case CueType::Midi:
         {
             juce::String err;
@@ -517,6 +495,79 @@ void ShowControl::fire (const Cue& c, double)
         default:
             break;
     }
+}
+
+void ShowControl::sendNetwork (const std::string& patchId, const std::string& text)
+{
+    juce::String host;
+    {
+        std::lock_guard<std::mutex> g (lock);
+        for (auto& n : networkPatches) if (n.id == patchId) host = u8 (n.host);
+    }
+    if (host.isEmpty() || networkSuspended (host)) return;
+    net->send (patchId, text);
+}
+
+// ----------------------------------------------------------------- Netzwerk-/MIDI-Fade
+
+void ShowControl::startValueFade (InstanceId id, const Cue& c, double atTime, double offset)
+{
+    TimecodeThread::ValueGen v;
+    v.startAt = atTime;
+    v.offset = offset;
+    if (c.type == CueType::Network)
+    {
+        v.fade = c.network.fade;
+        const std::string patch = c.network.patch, msg = c.network.message;
+        v.send = [this, patch, msg] (double x) { sendNetwork (patch, withFadeValue (msg, x)); };
+    }
+    else
+    {
+        v.fade = c.midi.fade;
+        const MidiParams p = c.midi;
+        v.send = [this, p] (double x)
+        {
+            const int ch = juce::jlimit (1, 16, p.channel);
+            if (p.kind == MidiKind::PitchBend)
+                sendMidi (juce::MidiMessage::pitchWheel (ch, juce::jlimit (0, 16383, juce::roundToInt (x))));
+            else
+                sendMidi (juce::MidiMessage::controllerEvent (ch, juce::jlimit (0, 127, p.data1), juce::jlimit (0, 127, juce::roundToInt (x))));
+        };
+    }
+    std::lock_guard<std::mutex> g (tcThread->lock);
+    tcThread->values[id] = std::move (v);
+}
+
+void ShowControl::stopValueFade (InstanceId id, double atTime)
+{
+    std::lock_guard<std::mutex> g (tcThread->lock);
+    if (auto it = tcThread->values.find (id); it != tcThread->values.end()) it->second.stopAt = atTime;
+}
+
+void ShowControl::pauseValueFade (InstanceId id, double atTime)
+{
+    std::lock_guard<std::mutex> g (tcThread->lock);
+    if (auto it = tcThread->values.find (id); it != tcThread->values.end() && ! it->second.pausedAt) it->second.pausedAt = atTime;
+}
+
+void ShowControl::resumeValueFade (InstanceId id, double atTime)
+{
+    std::lock_guard<std::mutex> g (tcThread->lock);
+    if (auto it = tcThread->values.find (id); it != tcThread->values.end() && it->second.pausedAt)
+    {
+        it->second.paused += std::max (0.0, atTime - *it->second.pausedAt);
+        it->second.pausedAt.reset();
+    }
+}
+
+std::optional<double> ShowControl::valueFadeFinishedAt (InstanceId id)
+{
+    std::lock_guard<std::mutex> g (tcThread->lock);
+    auto it = tcThread->values.find (id);
+    if (it == tcThread->values.end()) return 0.0;
+    const auto fin = it->second.finished;
+    if (fin) tcThread->values.erase (it);
+    return fin;
 }
 
 // ----------------------------------------------------------------- MIDI-Datei-Cue
@@ -855,15 +906,13 @@ void ShowControl::runScript (const std::string& code, const std::string& cueName
     {
         // avc.osc("Patchname", "/adresse 1 2")
         if (a.numArguments < 2) return juce::var();
-        std::lock_guard<std::mutex> g (lock);
-        for (auto& n : networkPatches)
-            if (u8 (n.name) == a.arguments[0].toString())
-                if (auto it = senders.find (n.id); it != senders.end())
-                {
-                    juce::OSCMessage m { juce::OSCAddressPattern ("/x") };
-                    juce::String err;
-                    if (showcontrol::parseOscMessage (a.arguments[1].toString(), m, err)) it->second->send (m);
-                }
+        std::string id;
+        {
+            std::lock_guard<std::mutex> g (lock);
+            for (auto& n : networkPatches)
+                if (u8 (n.name) == a.arguments[0].toString()) id = n.id;
+        }
+        if (! id.empty()) sendNetwork (id, a.arguments[1].toString().toStdString());
         return juce::var();
     });
     js.registerNativeObject ("avc", api);

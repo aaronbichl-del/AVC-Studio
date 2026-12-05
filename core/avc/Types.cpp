@@ -133,6 +133,8 @@ const char* displayName (CueType t)
     return "?";
 }
 
+bool midiFadeable (MidiKind k) { return k == MidiKind::ControlChange || k == MidiKind::PitchBend; }
+
 bool isMediaCue (CueType t)
 {
     return t == CueType::Audio || t == CueType::Video || t == CueType::Text || t == CueType::Mic || t == CueType::Light || t == CueType::Timecode || t == CueType::Camera || t == CueType::MidiFile;

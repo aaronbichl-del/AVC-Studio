@@ -32,8 +32,6 @@ struct Timecode
 // Bausteine, die sich ohne Geräte prüfen lassen
 namespace showcontrol
 {
-    // „/cue/1/start 1 2.5 "Text"“ → OSC-Nachricht; false bei Syntaxfehler
-    bool parseOscMessage (const juce::String& text, juce::OSCMessage& out, juce::String& error);
     // MIDI-Nachricht(en) für einen MIDI-Cue
     std::vector<juce::MidiMessage> buildMidi (const MidiParams& p, juce::String& error);
     // MIDI-Auslöser eines Cues prüfen („note 1 60“, „cc 1 20 127“, „pc 1 5“)
@@ -51,6 +49,7 @@ namespace showcontrol
 
 class OscServer;
 class RemoteServer;
+class NetworkSender;
 
 // Übersteuerungen (wie QLab „Override Controls“): true = ausgesetzt, Ein- und Ausgang
 struct Overrides
@@ -86,6 +85,12 @@ public:
     void pauseMidiFile (InstanceId id, double atTime);
     void resumeMidiFile (InstanceId id, double atTime);
     std::optional<double> midiFileFinishedAt (InstanceId id);
+    // Netzwerk- und MIDI-Cues mit Fade (Wert über Zeit)
+    void startValueFade (InstanceId id, const Cue& c, double atTime, double offset);
+    void stopValueFade (InstanceId id, double atTime);
+    void pauseValueFade (InstanceId id, double atTime);
+    void resumeValueFade (InstanceId id, double atTime);
+    std::optional<double> valueFadeFinishedAt (InstanceId id);
     // MIDI-Datei lesen: Ereignisse (Sekunden, sortiert, ohne Meta-Ereignisse) und Länge
     using MidiEvents = std::vector<std::pair<double, juce::MidiMessage>>;
     static bool loadMidiFile (const std::string& path, MidiEvents& events, double& duration, std::string& error);
@@ -129,6 +134,7 @@ private:
     void sendMidi (const juce::MidiMessage& m);
     bool midiSuspended (const juce::MidiMessage& m) const;
     void noteIncoming (const juce::String& text);
+    void sendNetwork (const std::string& patchId, const std::string& text); // beachtet die Übersteuerungen
 
     class TimecodeThread;
 
@@ -139,7 +145,7 @@ private:
     int oscPort = 0;
     juce::String timecodeSource;
     juce::uint32 lastTimecodeMs = 0;
-    std::map<std::string, std::unique_ptr<juce::OSCSender>> senders; // je Netzwerk-Patch
+    std::unique_ptr<NetworkSender> net;
     std::vector<NetworkPatch> networkPatches;
     std::vector<std::unique_ptr<juce::MidiInput>> midiInputs;
     std::unique_ptr<juce::MidiOutput> midiOut;

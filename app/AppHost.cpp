@@ -259,6 +259,11 @@ void AppHost::start (InstanceId id, const Cue& c, double atTime, double offset)
         if (control != nullptr) control->startMidiFile (id, c, atTime, offset);
         return;
     }
+    if (c.type == CueType::Network || c.type == CueType::Midi) // mit Fade (sonst fire)
+    {
+        if (control != nullptr) control->startValueFade (id, c, atTime, offset);
+        return;
+    }
     if (c.type == CueType::Light)
     {
         if (dmx != nullptr) dmx->start (id, c, atTime);
@@ -333,7 +338,7 @@ void AppHost::stop (InstanceId id, double at)
 {
     audio.stop (id, at);
     video.stop (id, at);
-    if (control != nullptr) { control->stopTimecode (id, at); control->stopMidiFile (id, at); }
+    if (control != nullptr) { control->stopTimecode (id, at); control->stopMidiFile (id, at); control->stopValueFade (id, at); }
     if (dmx != nullptr) dmx->stop (id, at);
 }
 
@@ -341,7 +346,7 @@ void AppHost::pause (InstanceId id, double at)
 {
     audio.pause (id, at);
     video.pause (id, at);
-    if (control != nullptr) { control->pauseTimecode (id, at); control->pauseMidiFile (id, at); }
+    if (control != nullptr) { control->pauseTimecode (id, at); control->pauseMidiFile (id, at); control->pauseValueFade (id, at); }
     if (dmx != nullptr) dmx->pause (id, at);
 }
 
@@ -349,7 +354,7 @@ void AppHost::resume (InstanceId id, double at)
 {
     audio.resume (id, at);
     video.resume (id, at);
-    if (control != nullptr) { control->resumeTimecode (id, at); control->resumeMidiFile (id, at); }
+    if (control != nullptr) { control->resumeTimecode (id, at); control->resumeMidiFile (id, at); control->resumeValueFade (id, at); }
     if (dmx != nullptr) dmx->resume (id, at);
 }
 
@@ -399,6 +404,8 @@ std::optional<double> AppHost::finishedAt (InstanceId id)
         r = control != nullptr ? control->timecodeFinishedAt (id) : std::optional<double> (0.0);
     else if (t == CueType::MidiFile)
         r = control != nullptr ? control->midiFileFinishedAt (id) : std::optional<double> (0.0);
+    else if (t == CueType::Network || t == CueType::Midi)
+        r = control != nullptr ? control->valueFadeFinishedAt (id) : std::optional<double> (0.0);
     else if (t == CueType::Audio || t == CueType::Mic)
     {
         r = audio.finishedAt (id);

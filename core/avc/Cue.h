@@ -197,10 +197,24 @@ struct LightParams
 };
 
 // Netzwerk-Cue: OSC- oder UDP-Nachricht senden
+// Zahlwert-Fade für Netzwerk- und MIDI-Cues (OSC-Fader, MIDI-Controller, Pitch-Bend)
+struct ValueFade
+{
+    bool enabled = false;
+    double from = 0.0, to = 1.0;
+    double duration = 5.0;
+    FadeCurve curve = FadeCurve::Linear;
+    double curveShape = 0.0;
+    double rate = 30.0;         // Nachrichten pro Sekunde
+    double valueAt (double t) const;
+    bool operator== (const ValueFade&) const = default;
+};
+
 struct NetworkParams
 {
     std::string patch;          // Kennung des Netzwerk-Patches (Ziel)
-    std::string message = "/cue/1/start"; // OSC: Adresse und Argumente; UDP: Klartext
+    std::string message = "/cue/1/start"; // OSC: Adresse und Argumente; Text: Klartext. Beim Fade steht #v für den Wert
+    ValueFade fade;
 };
 
 struct MidiParams
@@ -215,6 +229,7 @@ struct MidiParams
     int mscCommand = 1;         // 1 = GO, 2 = STOP, 3 = RESUME, 0x0A = RESET …
     std::string mscCue, mscList;
     std::string sysex;          // Hex-Bytes ohne F0/F7
+    ValueFade fade;             // Controller-Wert (statt data2) bzw. Pitch-Bend (statt data1) über Zeit
 };
 
 struct TimecodeParams
@@ -300,6 +315,8 @@ struct Cue
     // Dauer der Aktion (ohne Pre-/Post-Wait); kInfinite bei Endlos-Cues; 0 bei Sofort-Aktionen.
     // Gruppen werden aus ihren Kindern berechnet, soweit möglich.
     double actionDuration () const;
+    // Host spielt den Cue über eine Dauer ab (Medien-Cues, Netzwerk-/MIDI-Cues mit Fade)
+    bool playsInHost () const;
 
     // Anzeigename: Name, sonst automatisch aus Typ und Ziel/Datei
     std::string displayName () const;

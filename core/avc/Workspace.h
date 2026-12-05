@@ -59,7 +59,8 @@ struct NetworkPatch
     std::string name = "Netzwerk 1";
     std::string host = "127.0.0.1";
     int port = 53000;
-    bool osc = true;            // false = reiner UDP-Text
+    bool osc = true;            // false = reiner Text
+    bool tcp = false;           // TCP statt UDP (OSC dann mit SLIP-Rahmung wie QLab)
 };
 
 // Scheinwerfer im Licht-Patch

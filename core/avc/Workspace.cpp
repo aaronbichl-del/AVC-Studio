@@ -154,6 +154,26 @@ namespace
 
     using PathFn = std::function<std::string (const std::string&)>;
 
+    json valueFadeToJson (const ValueFade& f)
+    {
+        json j = { { "from", f.from }, { "to", f.to }, { "duration", f.duration }, { "curve", enumName (f.curve) }, { "rate", f.rate } };
+        if (f.curve == FadeCurve::Parametric) j["shape"] = f.curveShape;
+        return j;
+    }
+    ValueFade valueFadeFromJson (const json& j)
+    {
+        ValueFade f;
+        if (! j.is_object()) return f;
+        f.enabled = true;
+        f.from = getNum (j, "from", 0.0);
+        f.to = getNum (j, "to", 1.0);
+        f.duration = std::max (0.0, getNum (j, "duration", 5.0));
+        f.curve = getEnum (j, "curve", FadeCurve::Linear);
+        f.curveShape = std::clamp (getNum (j, "shape", 0.0), -1.0, 1.0);
+        f.rate = std::clamp (getNum (j, "rate", 30.0), 1.0, 1000.0);
+        return f;
+    }
+
     json effectsToJson (const std::vector<EffectSlot>& fx)
     {
         json a = json::array();
@@ -286,11 +306,13 @@ namespace
             }
             case CueType::Network:
                 j["network"] = { { "patch", c.network.patch }, { "message", c.network.message } };
+                if (c.network.fade.enabled) j["network"]["fade"] = valueFadeToJson (c.network.fade);
                 break;
             case CueType::Midi:
                 j["midi"] = { { "kind", enumName (c.midi.kind) }, { "channel", c.midi.channel }, { "data1", c.midi.data1 }, { "data2", c.midi.data2 },
                               { "mscDevice", c.midi.mscDevice }, { "mscFormat", c.midi.mscCommandFormat }, { "mscCommand", c.midi.mscCommand },
                               { "mscCue", c.midi.mscCue }, { "mscList", c.midi.mscList }, { "sysex", c.midi.sysex } };
+                if (c.midi.fade.enabled) j["midi"]["fade"] = valueFadeToJson (c.midi.fade);
                 break;
             case CueType::Timecode:
                 j["timecode"] = { { "format", enumName (c.timecode.format) }, { "start", c.timecode.startTime }, { "duration", num (c.timecode.duration) },
@@ -515,6 +537,7 @@ namespace
         {
             c->network.patch = get<std::string> (*it, "patch", "");
             c->network.message = get<std::string> (*it, "message", "");
+            if (it->contains ("fade")) c->network.fade = valueFadeFromJson ((*it)["fade"]);
         }
         if (auto it = j.find ("midi"); it != j.end() && it->is_object())
         {
@@ -528,6 +551,7 @@ namespace
             m.mscCommand = std::clamp (get (o, "mscCommand", 1), 0, 127);
             m.mscCue = get<std::string> (o, "mscCue", "");
             m.mscList = get<std::string> (o, "mscList", "");
+            if (o.contains ("fade")) m.fade = valueFadeFromJson (o["fade"]);
             m.sysex = get<std::string> (o, "sysex", "");
         }
         if (auto it = j.find ("timecode"); it != j.end() && it->is_object())
@@ -841,7 +865,7 @@ std::string Workspace::toJson (bool pretty) const
     }
     json nps = json::array();
     for (auto& n : settings.networkPatches)
-        nps.push_back ({ { "id", n.id }, { "name", n.name }, { "host", n.host }, { "port", n.port }, { "osc", n.osc } });
+        nps.push_back ({ { "id", n.id }, { "name", n.name }, { "host", n.host }, { "port", n.port }, { "osc", n.osc }, { "tcp", n.tcp } });
     json fixtures = json::array();
     for (auto& f : settings.light.fixtures)
         fixtures.push_back ({ { "id", f.id }, { "name", f.name }, { "universe", f.universe }, { "address", f.address }, { "channels", f.channels } });
@@ -951,6 +975,7 @@ bool Workspace::fromJson (const std::string& text, std::string& error)
         n.host = get<std::string> (nj, "host", "127.0.0.1");
         n.port = std::clamp (get (nj, "port", 53000), 1, 65535);
         n.osc = get (nj, "osc", true);
+        n.tcp = get (nj, "tcp", false);
         s.networkPatches.push_back (n);
     }
     if (auto lj2 = sj.value ("light", json::object()); lj2.is_object())

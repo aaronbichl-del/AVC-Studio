@@ -72,6 +72,7 @@ bool parseEnum (const std::string&, TimecodeOutput&);
 // Deutscher Anzeigename eines Cue-Typs (UTF-8)
 const char* displayName (CueType);
 
+bool midiFadeable (MidiKind k); // Controller und Pitch-Bend lassen sich über Zeit faden
 bool isMediaCue (CueType);      // Audio, Video, Text, Mic, Light, Timecode, Camera, MIDI-Datei (Host spielt sie ab)
 bool isInstantHostCue (CueType); // Network, Midi, Script (Host führt sie sofort aus)
 bool needsCueTarget (CueType);  // Fade, Start, Stop, …

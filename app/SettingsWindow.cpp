@@ -585,7 +585,7 @@ namespace
     public:
         explicit NetworkPage (app::ShowController& c) : controller (c)
         {
-            help.setText (tr ("Eine Zeile je Ziel:  Name; Host; Port; osc|udp      Beispiel:  Lichtpult; 192.168.1.20; 8000; osc"),
+            help.setText (tr ("Eine Zeile je Ziel:  Name; Host; Port; osc|text; udp|tcp      Beispiel:  Lichtpult; 192.168.1.20; 8000; osc; tcp"),
                           juce::dontSendNotification);
             help.setColour (juce::Label::textColourId, colours::textDim);
             editor.setMultiLine (true, false);
@@ -598,7 +598,7 @@ namespace
             app::ShowController::Guard g (controller.modelLock());
             juce::String t;
             for (auto& n : controller.workspace().settings.networkPatches)
-                t << juce::String::fromUTF8 (n.name.c_str()) << "; " << juce::String::fromUTF8 (n.host.c_str()) << "; " << n.port << "; " << (n.osc ? "osc" : "udp") << "\n";
+                t << juce::String::fromUTF8 (n.name.c_str()) << "; " << juce::String::fromUTF8 (n.host.c_str()) << "; " << n.port << "; " << (n.osc ? "osc" : "text") << "; " << (n.tcp ? "tcp" : "udp") << "\n";
             editor.setText (t, false);
         }
         void store ()
@@ -616,7 +616,7 @@ namespace
                 p.addTokens (line, ";", "");
                 if (p.size() < 3 || ! p[2].trim().containsOnly ("0123456789"))
                 {
-                    status.setText (tr ("Zeile ") + juce::String (n) + tr (": Name; Host; Port; osc|udp erwartet"), juce::dontSendNotification);
+                    status.setText (tr ("Zeile ") + juce::String (n) + tr (": Name; Host; Port; osc|text; udp|tcp erwartet"), juce::dontSendNotification);
                     status.setColour (juce::Label::textColourId, colours::broken);
                     return;
                 }
@@ -625,7 +625,9 @@ namespace
                 for (auto& o : old) if (o.name == np.name) np.id = o.id;
                 np.host = p[1].trim().toStdString();
                 np.port = juce::jlimit (1, 65535, p[2].trim().getIntValue());
-                np.osc = p.size() < 4 || ! p[3].trim().equalsIgnoreCase ("udp");
+                // 4. Feld: osc oder text („udp“ = Text, frühere Schreibweise); 5. Feld: udp oder tcp
+                np.osc = p.size() < 4 || p[3].trim().equalsIgnoreCase ("osc") || p[3].trim().isEmpty();
+                np.tcp = p.size() >= 5 && p[4].trim().equalsIgnoreCase ("tcp");
                 list.push_back (np);
             }
             controller.edit (tr ("Netzwerk-Patches ändern"), [&] (Workspace& w) { w.settings.networkPatches = list; });

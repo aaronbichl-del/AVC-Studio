@@ -1053,3 +1053,82 @@ TEST_CASE ("Cue-Vorlagen und Kennwortschutz überleben das Speichern")
     CHECK (r->makeFromTemplate (CueType::Audio)->color == Color { 255, 128, 0, 255 });
     CHECK (std::make_unique<Workspace>()->checkPasscode ("")); // ohne Schutz immer offen
 }
+
+TEST_CASE ("Netzwerk- und MIDI-Fades: Dauer, Werte, OSC-Text, SLIP, Speichern")
+{
+    auto c = makeCue (CueType::Network);
+    CHECK (c->actionDuration() == 0.0);
+    CHECK_FALSE (c->playsInHost());
+    c->network.message = "/fader/1 #v";
+    c->network.fade = { true, 0.0, 1.0, 2.0, FadeCurve::Linear, 0.0, 20.0 };
+    CHECK (c->actionDuration() == doctest::Approx (2.0));
+    CHECK (c->playsInHost());
+    CHECK (c->network.fade.valueAt (0.0) == doctest::Approx (0.0));
+    CHECK (c->network.fade.valueAt (1.0) == doctest::Approx (0.5));
+    CHECK (c->network.fade.valueAt (5.0) == doctest::Approx (1.0));
+
+    CHECK (withFadeValue ("/fader/1 #v", 0.5) == "/fader/1 0.5");
+    CHECK (withFadeValue ("/fader/1 #v 3", 1.0) == "/fader/1 1.0 3");
+    CHECK (withFadeValue ("/level", -12.25) == "/level -12.25");
+
+    OscMessage m;
+    std::string err;
+    REQUIRE (parseOscText ("/cue/5/name \"zwei Wörter\" 3 2.5 -1 text", m, err));
+    CHECK (m.address == "/cue/5/name");
+    REQUIRE (m.args.size() == 5);
+    CHECK (m.args[0].type == OscArg::Type::String);
+    CHECK (m.args[0].s == "zwei Wörter");
+    CHECK (m.args[1].type == OscArg::Type::Int);
+    CHECK (m.args[2].type == OscArg::Type::Float);
+    CHECK (m.args[2].f == doctest::Approx (2.5));
+    CHECK (m.args[3].i == -1);
+    CHECK (m.args[4].s == "text");
+    CHECK_FALSE (parseOscText ("cue/5/start", m, err));
+    CHECK_FALSE (parseOscText ("/a \"offen", m, err));
+
+    const std::vector<std::uint8_t> raw { 1, 0xC0, 2, 0xDB, 3 };
+    CHECK (slipEncode (raw) == std::vector<std::uint8_t> { 0xC0, 1, 0xDB, 0xDC, 2, 0xDB, 0xDD, 3, 0xC0 });
+
+    auto mc = makeCue (CueType::Midi);
+    mc->midi.kind = MidiKind::NoteOn;
+    mc->midi.fade.enabled = true;
+    CHECK (mc->actionDuration() == 0.0); // Noten lassen sich nicht faden
+    mc->midi.kind = MidiKind::PitchBend;
+    mc->midi.fade = { true, 0.0, 16383.0, 3.0, FadeCurve::SCurve, 0.0, 50.0 };
+    CHECK (mc->playsInHost());
+
+    auto w = std::make_unique<Workspace>();
+    NetworkPatch np;
+    np.tcp = true;
+    w->settings.networkPatches.push_back (np);
+    w->lists.front()->addChild (std::move (c));
+    w->lists.front()->addChild (std::move (mc));
+    auto r = std::make_unique<Workspace> (false);
+    REQUIRE (r->fromJson (w->toJson(), err));
+    CHECK (r->settings.networkPatches.back().tcp);
+    const Cue* rn = r->lists.front()->children[r->lists.front()->children.size() - 2].get();
+    const Cue* rm = r->lists.front()->children.back().get();
+    CHECK (rn->network.fade == ValueFade { true, 0.0, 1.0, 2.0, FadeCurve::Linear, 0.0, 20.0 });
+    CHECK (rm->midi.fade.to == doctest::Approx (16383.0));
+    CHECK (rm->midi.fade.curve == FadeCurve::SCurve);
+}
+
+TEST_CASE ("Engine: Netzwerk-Cue mit Fade läuft über den Host und endet nach der Dauer")
+{
+    Rig r;
+    Cue* c = add (r.list, CueType::Network, "1");
+    c->network.fade = { true, 0.0, 1.0, 2.0, FadeCurve::Linear, 0.0, 20.0 };
+    add (r.list, CueType::Network, "2"); // ohne Fade: sofort
+    r.go ();
+    r.run (0.01);
+    REQUIRE (r.host.first ("1") != nullptr);
+    CHECK (r.e().isActive (*c));
+    r.run (1.5);
+    CHECK (r.e().isActive (*c));
+    r.host.finished[r.host.idOf ("1")] = 2.0; // Host meldet das Ende
+    r.run (2.1);
+    CHECK_FALSE (r.e().isActive (*c));
+    r.go ();
+    r.run (2.2);
+    CHECK (r.host.first ("2") == nullptr); // Sofort-Cue geht über fire(), nicht start()
+}
