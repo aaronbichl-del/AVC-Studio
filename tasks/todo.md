@@ -87,6 +87,29 @@ Kern-Grundsatz: Der Audio-Takt ist die Master-Uhr. Cue-Starts werden sampelgenau
 - [ ] NDI (braucht das proprietäre NDI-SDK; Entscheidung des Nutzers)
 - [ ] Mehrere Audiogeräte gleichzeitig (ASIO erlaubt nur einen Treiber je Programm; Weg über Aggregat-Treiber)
 
+## Abgleich mit dem QLab-5-Handbuch (05.12.2026) – fehlt noch
+
+Cue-Typen und Wiedergabe
+- [ ] MIDI-File-Cue (Standard-MIDI-Datei abspielen)
+- [ ] Audio-Effekte (VST3) je Cue, je Cue-Ausgang und je Geräteausgang; Fades über Effektzustände
+- [ ] Fade-Kurven: eigene/parametrische Kurve; 2D-Pfad-Fades (Video-Geometrie, Objekt-Audio), Rate-Fades
+- [ ] „Fade-Aktion zurücknehmen“, „Parameter vom Ziel übernehmen“
+- [ ] Uhrzeit-Auslöser (Wall Clock) je Cue
+
+Show Control
+- [ ] OSC-Antworten und Abfragen (/reply, /listen, /ignore), Show-Control-Broadcast (OSC und MSC)
+- [ ] Übersteuerungen (Override): MIDI, MSC, SysEx, Netzwerk, Timecode, Art-Net global stummschalten
+- [ ] Timecode-Statusfenster
+- [ ] Fernbedienung (QLab Remote): als Weboberfläche im lokalen Netz
+- [ ] Zusammenarbeit mehrerer Rechner an einem Workspace
+
+Werkzeuge
+- [ ] Suchen (und Ersetzen) in der Cue-Liste, Launcher (Cue per Nummer anspringen)
+- [ ] Cue-Eigenschaften einfügen (Auswahl, welche Eigenschaften)
+- [ ] Cue-Folge aufnehmen (Record Cue Sequence), verwandte Cues hervorheben, Ziel-Cues anspringen
+- [ ] Workspace-Vorlagen
+- [ ] Licht-Bibliothek (Gerätedefinitionen mit Parametern), Auto-Patch
+
 ## Spätere Stufen
 
 - Stufe 2: Show Control – OSC (QLab-kompatibles Wörterbuch), MIDI/MSC, Timecode (LTC/MTC), Network-/MIDI-Cues, Fernsteuerung
