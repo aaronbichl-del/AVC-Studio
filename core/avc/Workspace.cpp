@@ -232,6 +232,10 @@ namespace
                     targets.push_back ({ { "param", paramKindName (t.param.kind) }, { "a", t.param.a }, { "b", t.param.b }, { "value", num (t.value) } });
                 j["fade"] = { { "duration", c.fade.duration }, { "curve", enumName (c.fade.curve) },
                               { "relative", c.fade.relative }, { "stopTarget", c.fade.stopTargetWhenDone }, { "targets", targets } };
+                if (c.fade.curve == FadeCurve::Parametric) j["fade"]["shape"] = c.fade.curveShape;
+                if (c.fade.usePath || ! c.fade.path.empty())
+                    j["fade"]["path"] = { { "on", c.fade.usePath }, { "x", { paramKindName (c.fade.pathX.kind), c.fade.pathX.a } },
+                                          { "y", { paramKindName (c.fade.pathY.kind), c.fade.pathY.a } }, { "points", c.fade.path } };
                 break;
             }
             case CueType::Group:
@@ -423,6 +427,21 @@ namespace
             f.curve = getEnum (o, "curve", FadeCurve::SCurve);
             f.relative = get (o, "relative", false);
             f.stopTargetWhenDone = get (o, "stopTarget", false);
+            f.curveShape = std::clamp (getNum (o, "shape", 0.0), -1.0, 1.0);
+            if (auto pj = o.find ("path"); pj != o.end() && pj->is_object())
+            {
+                f.usePath = get (*pj, "on", false);
+                auto axis = [&] (const char* key, ParamId& p)
+                {
+                    if (auto a = pj->find (key); a != pj->end() && a->is_array() && a->size() == 2 && (*a)[0].is_string() && (*a)[1].is_number_integer())
+                        if (paramKindFrom ((*a)[0].get<std::string>(), p.kind)) p.a = (*a)[1].get<int>();
+                };
+                axis ("x", f.pathX);
+                axis ("y", f.pathY);
+                for (auto& pt : pj->value ("points", json::array()))
+                    if (pt.is_array() && pt.size() == 2 && pt[0].is_number() && pt[1].is_number() && f.path.size() < 256)
+                        f.path.push_back ({ pt[0].get<double>(), pt[1].get<double>() });
+            }
             for (auto& t : o.value ("targets", json::array()))
             {
                 FadeTarget ft;

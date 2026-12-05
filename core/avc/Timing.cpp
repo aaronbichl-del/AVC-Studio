@@ -2,14 +2,16 @@
 #include "Timing.h"
 
 #include <algorithm>
+#include <cmath>
 
 namespace avc
 {
-double shapeCurve (FadeCurve curve, double t)
+double shapeCurve (FadeCurve curve, double t, double shape)
 {
     t = std::clamp (t, 0.0, 1.0);
     switch (curve)
     {
+        case FadeCurve::Parametric: return std::pow (t, std::pow (4.0, std::clamp (shape, -1.0, 1.0)));
         case FadeCurve::Linear: return t;
         case FadeCurve::SCurve: return t * t * (3.0 - 2.0 * t);
         case FadeCurve::Sharp:  { const double u = 1.0 - t; return 1.0 - u * u * u; }
@@ -26,12 +28,25 @@ double evaluateRamp (const ParamRamp& r, double startValue, double time)
     if (r.relative && r.hasFrom)
         endValue = r.from + r.to;
 
+    if (r.pathLen >= 2)
+    {
+        const double p0 = r.hasFrom ? r.from : startValue;
+        const double tp = r.duration <= 0.0 ? (time >= r.startTime ? 1.0 : 0.0) : std::clamp ((time - r.startTime) / r.duration, 0.0, 1.0);
+        const double k = shapeCurve (r.curve, tp, r.shape);
+        const double pos = k * (r.pathLen - 1);
+        const int i = std::min ((int) pos, r.pathLen - 2);
+        const double v = r.path[(size_t) i] + (r.path[(size_t) i + 1] - r.path[(size_t) i]) * (pos - i);
+        if (r.relative) return p0 + (v - r.path[0]); // Pfad als Versatz zum Startwert
+        // absolut: in den ersten 10 % vom Startwert auf den Pfad einblenden (kein Sprung)
+        const double merge = std::min (1.0, k / 0.1);
+        return p0 + (v - p0) * merge;
+    }
     const double t = r.duration <= 0.0 ? (time >= r.startTime ? 1.0 : 0.0)
                                        : (time - r.startTime) / r.duration;
     if (t <= 0.0) return startValue;
     if (t >= 1.0) return endValue;
 
-    const double k = shapeCurve (r.curve, t);
+    const double k = shapeCurve (r.curve, t, r.shape);
     if (r.param.isLevel())
     {
         const double a = std::max (startValue, kMinFadeDb);
@@ -49,7 +64,9 @@ void AutomatedValue::applyRamp (const ParamRamp& r)
     ramp = r;
     ramp.hasFrom = true;
     ramp.from = v0;
-    if (r.relative)
+    if (r.pathLen >= 2)
+        ramp.to = r.relative ? v0 + (r.path[(size_t) r.pathLen - 1] - r.path[0]) : r.path[(size_t) r.pathLen - 1]; // Endwert für target()
+    else if (r.relative)
     {
         ramp.relative = false;
         ramp.to = v0 + r.to;

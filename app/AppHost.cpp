@@ -330,6 +330,11 @@ void AppHost::automate (InstanceId id, const ParamRamp& r)
 {
     if (r.param.isAudio())
         audio.automate (id, r);
+    else if (r.param.kind == ParamId::Kind::Rate)
+    {
+        // Rate-Fades nur für Audio-Cues (bei Video blieben Bild und Ton sonst nicht synchron)
+        if (auto it = kinds.find (id); it != kinds.end() && it->second == CueType::Audio) audio.automate (id, r);
+    }
     else
         video.automate (id, r);
 }

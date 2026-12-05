@@ -69,6 +69,34 @@ private:
     int dragging = -1;
 };
 
+// 2D-Pfad eines Fade-Cues zeichnen und bearbeiten
+class PathEditor : public juce::Component
+{
+public:
+    explicit PathEditor (Inspector& inspector);
+    void reload ();
+    void paint (juce::Graphics&) override;
+    void resized () override;
+    void mouseDown (const juce::MouseEvent&) override;
+    void mouseDrag (const juce::MouseEvent&) override;
+    void mouseUp (const juce::MouseEvent&) override;
+    void mouseDoubleClick (const juce::MouseEvent&) override;
+
+private:
+    juce::Rectangle<float> area () const;
+    juce::Point<float> toScreen (std::array<double, 2> p) const;
+    std::array<double, 2> toValue (juce::Point<float> s) const;
+    int hit (juce::Point<float> s) const;
+    void commit (const juce::String& label, bool merge);
+
+    Inspector& inspector;
+    std::vector<std::array<double, 2>> points;
+    double rangeX = 960.0, rangeY = 540.0; // halbe Ausdehnung in Parameterwerten
+    bool objects = false;
+    int dragging = -1;
+    juce::TextButton circle { juce::String::fromUTF8 ("Kreis") }, clear { juce::String::fromUTF8 ("Löschen") }, reverse { juce::String::fromUTF8 ("Umkehren") };
+};
+
 // Wellenform mit Start/Ende, Slices und Abspielposition
 class WaveformView : public juce::Component, private juce::Timer
 {

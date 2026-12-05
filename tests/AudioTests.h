@@ -479,3 +479,26 @@ TEST_CASE ("Audio: Objekt-Audio verteilt nach Position und folgt Fades")
     CHECK (at (1, 2.5) > 0.98f);  // rechts
     CHECK (at (0, 2.5) < 0.16f);
 }
+
+TEST_CASE ("Audio: Rate-Fade beschleunigt die Wiedergabe, mit und ohne Tonhöhenerhalt")
+{
+    using namespace audiotest;
+    for (bool keepPitch : { false, true })
+    {
+        CAPTURE (keepPitch);
+        Renderer r (2, 256);
+        auto s = setupFor (makeDc (4.0, 1));
+        s.preservePitch = keepPitch;
+        REQUIRE (r.engine.start (1, s, 0.0, 0.0));
+        ParamRamp ramp;
+        ramp.param = { ParamId::Kind::Rate };
+        ramp.to = 2.0;
+        ramp.startTime = 1.0;
+        ramp.duration = 0.0; // ab 1 s doppelt so schnell
+        r.engine.automate (1, ramp);
+        r.renderUntil (4.0);
+        // 1 s normal + 3 s Datei bei Rate 2 = 2,5 s
+        REQUIRE (r.engine.finishedAt (1).has_value());
+        CHECK (*r.engine.finishedAt (1) == doctest::Approx (2.5).epsilon (0.03));
+    }
+}

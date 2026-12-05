@@ -13,7 +13,11 @@
 namespace avc
 {
 // Formt den Fortschritt t ∈ [0, 1] gemäß der Kurve
-double shapeCurve (FadeCurve curve, double t);
+// shape: nur für Parametric, −1 (schnell am Anfang) … 0 (linear) … 1 (langsam am Anfang)
+double shapeCurve (FadeCurve curve, double t, double shape = 0.0);
+
+// 2D-Pfad-Fades: Verlauf eines Parameters entlang eines Pfades, gleichmäßig abgetastet
+constexpr int kRampPathSamples = 64;
 
 // Welche Eigenschaft eines laufenden Cues eine Rampe verändert
 struct ParamId
@@ -50,6 +54,11 @@ struct ParamRamp
     double startTime = 0.0;
     double duration = 0.0;
     FadeCurve curve = FadeCurve::SCurve;
+    double shape = 0.0;    // Parametric
+    // Pfad: Werte bei gleichmäßigem Fortschritt (pathLen ≥ 2 ersetzt from/to); feste Größe, damit
+    // Rampen ohne Allokation durch die Audio-Warteschlange gehen
+    std::array<float, kRampPathSamples> path {};
+    int pathLen = 0;
 };
 
 // Wert einer Rampe zum Zeitpunkt time, wenn der Startwert feststeht.

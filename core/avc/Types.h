@@ -34,7 +34,7 @@ enum class GroupMode { StartFirstAndEnter, StartFirst, StartRandom, Playlist, Ti
 // Verhalten, wenn ein laufender Cue erneut gestartet wird (QLab: „Second Trigger“)
 enum class SecondTrigger { DoNothing, Stop, HardStop, Panic, HardStopAndRestart, Parallel };
 
-enum class FadeCurve { Linear, SCurve, Sharp, Slow };
+enum class FadeCurve { Linear, SCurve, Sharp, Slow, Parametric };
 
 enum class DevampMode { NextSlice, StopAfterSlice, EndCueLoop };
 

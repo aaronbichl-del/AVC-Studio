@@ -2,6 +2,7 @@
 #include "Cue.h"
 
 #include <algorithm>
+#include <cmath>
 
 namespace avc
 {
@@ -158,6 +159,29 @@ bool Cue::isAncestorOf (const Cue* other) const
     for (const Cue* p = other ? other->parent : nullptr; p != nullptr; p = p->parent)
         if (p == this) return true;
     return false;
+}
+
+void samplePath (const std::vector<std::array<double, 2>>& pts, ParamRamp& rx, ParamRamp& ry)
+{
+    rx.pathLen = ry.pathLen = 0;
+    if (pts.size() < 2) return;
+    std::vector<double> len (pts.size(), 0.0);
+    for (size_t i = 1; i < pts.size(); ++i)
+        len[i] = len[i - 1] + std::hypot (pts[i][0] - pts[i - 1][0], pts[i][1] - pts[i - 1][1]);
+    const double total = len.back();
+    size_t seg = 1;
+    for (int k = 0; k < kRampPathSamples; ++k)
+    {
+        const double d = total * k / (kRampPathSamples - 1);
+        while (seg < pts.size() - 1 && len[seg] < d) ++seg;
+        const double segLen = len[seg] - len[seg - 1];
+        const double u = segLen > 0.0 ? std::clamp ((d - len[seg - 1]) / segLen, 0.0, 1.0) : (total > 0.0 ? 0.0 : (double) k / (kRampPathSamples - 1));
+        rx.path[(size_t) k] = (float) (pts[seg - 1][0] + (pts[seg][0] - pts[seg - 1][0]) * u);
+        ry.path[(size_t) k] = (float) (pts[seg - 1][1] + (pts[seg][1] - pts[seg - 1][1]) * u);
+    }
+    rx.pathLen = ry.pathLen = kRampPathSamples;
+    rx.to = pts.back()[0];
+    ry.to = pts.back()[1];
 }
 
 std::unique_ptr<Cue> Cue::clone (bool newIds) const

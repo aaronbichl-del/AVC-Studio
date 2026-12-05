@@ -902,3 +902,73 @@ TEST_CASE ("OSC: Nachrichten und Bundles lesen und schreiben")
     const std::uint8_t noSlash[] = { 'g', 'o', 0, 0 };
     CHECK_FALSE (decodeOsc (noSlash, 4, out));
 }
+
+// ===================================================================== Kurven und Pfade
+
+TEST_CASE ("Fade-Kurven: parametrisch und 2D-Pfad")
+{
+    CHECK (shapeCurve (FadeCurve::Parametric, 0.5, 0.0) == doctest::Approx (0.5));
+    CHECK (shapeCurve (FadeCurve::Parametric, 0.5, 1.0) == doctest::Approx (0.0625)); // t^4: langsamer Beginn
+    CHECK (shapeCurve (FadeCurve::Parametric, 0.5, -1.0) == doctest::Approx (std::pow (0.5, 0.25)));
+    CHECK (shapeCurve (FadeCurve::Parametric, 1.0, 0.7) == doctest::Approx (1.0));
+
+    // Pfad: L-Form (0,0) → (100,0) → (100,100), nach Weglänge abgetastet
+    ParamRamp rx, ry;
+    samplePath ({ { 0, 0 }, { 100, 0 }, { 100, 100 } }, rx, ry);
+    REQUIRE (rx.pathLen == kRampPathSamples);
+    CHECK (rx.path[0] == 0.0f);
+    CHECK (rx.path[(size_t) kRampPathSamples - 1] == 100.0f);
+    CHECK (ry.path[(size_t) kRampPathSamples - 1] == 100.0f);
+    rx.startTime = ry.startTime = 0.0;
+    rx.duration = ry.duration = 2.0;
+    rx.curve = ry.curve = FadeCurve::Linear;
+    // Hälfte der Zeit = Ecke des Pfades
+    CHECK (evaluateRamp (rx, 0.0, 1.0) == doctest::Approx (100.0).epsilon (0.02));
+    CHECK (std::abs (evaluateRamp (ry, 0.0, 1.0)) < 2.0); // Abtastung: auf 2 % genau
+    // Einblenden auf den Pfad: Startwert 50, nach 5 % halb auf dem Pfad
+    CHECK (evaluateRamp (ry, 50.0, 0.0) == doctest::Approx (50.0));
+    CHECK (evaluateRamp (ry, 50.0, 2.0) == doctest::Approx (100.0));
+    // relativ: Versatz zum Startwert
+    rx.relative = true;
+    CHECK (evaluateRamp (rx, 10.0, 2.0) == doctest::Approx (110.0));
+    AutomatedValue av;
+    av.reset (10.0);
+    av.applyRamp (rx);
+    CHECK (av.target() == doctest::Approx (110.0));
+    CHECK (av.valueAt (1.0) == doctest::Approx (110.0).epsilon (0.02));
+}
+
+TEST_CASE ("Fade-Cue mit Pfad schickt zwei Pfad-Rampen, Rate-Fade überlässt das Ende dem Host")
+{
+    Rig f;
+    auto* a = addAudio (f.list, "1", 60.0);
+    auto* fade = add (f.list, CueType::Fade, "2");
+    fade->target = a->id;
+    fade->fade.duration = 4.0;
+    fade->fade.usePath = true;
+    fade->fade.pathX = { ParamId::Kind::ObjectX, 0 };
+    fade->fade.pathY = { ParamId::Kind::ObjectY, 0 };
+    fade->fade.path = { { -1, 1 }, { 1, 1 }, { 1, -1 } };
+    fade->fade.targets = { { { ParamId::Kind::MainLevel }, -10.0 }, { { ParamId::Kind::ObjectX, 0 }, 0.0 }, { { ParamId::Kind::Rate }, 0.5 } };
+    f.e().startCue (a->id, 0.0);
+    f.e().startCue (fade->id, 0.0);
+    f.run (0.5);
+    auto* run = f.host.first ("1");
+    REQUIRE (run->ramps.size() == 4); // Pegel, Rate, Pfad X, Pfad Y (ObjectX nur über den Pfad)
+    CHECK (run->ramps[2].param == ParamId { ParamId::Kind::ObjectX, 0 });
+    CHECK (run->ramps[2].pathLen == kRampPathSamples);
+    CHECK (run->ramps[3].param == ParamId { ParamId::Kind::ObjectY, 0 });
+    // Ende kommt nun vom Host: auch nach der berechneten Dauer läuft der Cue weiter
+    f.run (61.0);
+    CHECK (f.e().isActive (*a));
+
+    // JSON-Rundlauf
+    auto ws2 = std::make_unique<Workspace>();
+    std::string err;
+    REQUIRE (ws2->fromJson (f.ws.toJson (false), err));
+    const auto& p = ws2->find (fade->id)->fade;
+    CHECK (p.usePath);
+    CHECK (p.pathX == ParamId { ParamId::Kind::ObjectX, 0 });
+    CHECK (p.path.size() == 3);
+    CHECK (p.path[2][1] == -1.0);
+}

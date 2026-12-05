@@ -128,6 +128,7 @@ struct AudioEngine::Voice
     bool fadeInAtStart = false;
     bool isMic = false;
     bool isLtc = false;
+    AutomatedValue rateAuto; // Rate-Fades
     LtcEncoder ltc;
     std::int64_t ltcRemaining = -1; // Samples bis zum Ende (-1 = endlos)
     std::array<int, kMaxFileChannels> micInputs {};
@@ -379,7 +380,8 @@ bool AudioEngine::start (InstanceId id, const VoiceSetup& s, double atTime, doub
     if (t.fileDuration <= 0.0) t.fileDuration = s.data->duration();
     if (t.fileDuration > s.data->duration()) t.fileDuration = s.data->duration();
     voice.rate = std::clamp (t.rate, 0.03, 33.0);
-    voice.stretchOn = s.preservePitch && std::abs (voice.rate - 1.0) > 1e-6;
+    // Mit Tonhöhenerhalt immer über den Stretcher (auch Rate 1), damit Rate-Fades die Tonhöhe halten
+    voice.stretchOn = s.preservePitch;
     if (voice.stretchOn)
     {
         voice.rate = std::clamp (voice.rate, 0.25, 4.0);
@@ -391,6 +393,7 @@ bool AudioEngine::start (InstanceId id, const VoiceSetup& s, double atTime, doub
         voice.stretchIn.assign ((size_t) kMaxFileChannels * (size_t) voice.stretchStride, 0.0f);
         voice.stretchCarry = 0.0;
     }
+    voice.rateAuto.reset (voice.rate);
     voice.numObjects = std::min ((int) s.objects.size(), kMaxAudioObjects);
     voice.objectSpread = s.objectSpread;
     voice.trim = gainOfDb (s.trimDb);
@@ -587,7 +590,7 @@ void AudioEngine::resume (InstanceId id, double atTime)
 
 void AudioEngine::automate (InstanceId id, const ParamRamp& ramp)
 {
-    if (! ramp.param.isAudio())
+    if (! ramp.param.isAudio() && ramp.param.kind != ParamId::Kind::Rate)
         return;
     const int v = findVoice (id);
     if (v < 0) return;
@@ -780,6 +783,8 @@ void AudioEngine::applyCommand (const Command& c)
                 v.main.applyRamp (r);
             else if (r.param.kind == ParamId::Kind::OutputLevel && r.param.a >= 0 && r.param.a < kMaxCueOutputs)
                 v.outs[(size_t) r.param.a].applyRamp (r);
+            else if (r.param.kind == ParamId::Kind::Rate)
+                v.rateAuto.applyRamp (r);
             else if (r.param.isObject() && r.param.a >= 0 && r.param.a < v.numObjects)
                 (r.param.kind == ParamId::Kind::ObjectX ? v.objects[(size_t) r.param.a].x : v.objects[(size_t) r.param.a].y).applyRamp (r);
             else if (r.param.kind == ParamId::Kind::Crosspoint && r.param.a >= 0 && r.param.a < kMaxFileChannels
@@ -960,6 +965,8 @@ void AudioEngine::renderVoice (Voice& v, float* const* outputs, int numOutputs, 
         const float* sp = src[c];
         return t == 0.0f ? sp[j1] : hermite (sp[i0], sp[j1], sp[i2], sp[i3], t);
     };
+    if (! live) // Rate-Fades: Rate je Block nachführen
+        v.rate = v.stretchOn ? std::clamp (v.rateAuto.valueAt (blockStart), 0.25, 4.0) : std::clamp (v.rateAuto.valueAt (blockStart), 0.03, 33.0);
     const double step = v.rate / sr; // Dateisekunden je Ausgabesample
     float* tmp = scratch.data();
     const int stride = maxBlock;

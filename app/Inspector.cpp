@@ -385,7 +385,7 @@ void Inspector::rebuild ()
             buildText (*addPage (tr ("Text")));
             buildGeometry (*addPage (tr ("Geometrie")), true);
             break;
-        case CueType::Fade: buildFade (*addPage (tr ("Fade"))); break;
+        case CueType::Fade: buildFade (*addPage (tr ("Fade"))); buildFadePath (*addPage (tr ("Pfad"), 2)); break;
         case CueType::Group: buildGroup (*addPage (tr ("Gruppe"))); break;
         case CueType::Load: case CueType::Devamp: case CueType::Target: case CueType::Wait: case CueType::Stop:
             buildControl (*addPage (tr ("Aktion")));
@@ -1339,19 +1339,31 @@ void Inspector::buildFade (PropPage& p)
     p.add (std::make_unique<TextProp> (tr ("Dauer"),
         [this] { return formatTime (read<double> ([] (const Cue& c) { return c.fade.duration; })); },
         [this] (const juce::String& t) { double v; if (! parseTime (t, v) || ! std::isfinite (v) || v < 0) return false; write (tr ("Fade-Dauer ändern"), [v] (Cue& c) { c.fade.duration = v; }, nullptr); return true; }));
-    p.add (std::make_unique<ChoiceProp> (tr ("Kurve"), items ({ "Linear", "S-Kurve", "Schnell", "Langsam" }),
+    p.add (std::make_unique<ChoiceProp> (tr ("Kurve"), items ({ "Linear", "S-Kurve", "Schnell", "Langsam", "Parametrisch" }),
         [this]
         {
             switch (read<FadeCurve> ([] (const Cue& c) { return c.fade.curve; }))
             {
                 case FadeCurve::Linear: return 0; case FadeCurve::SCurve: return 1; case FadeCurve::Sharp: return 2; case FadeCurve::Slow: return 3;
+                case FadeCurve::Parametric: return 4;
             }
             return 1;
         },
         [this] (int i)
         {
-            const FadeCurve fc = i == 0 ? FadeCurve::Linear : i == 1 ? FadeCurve::SCurve : i == 2 ? FadeCurve::Sharp : FadeCurve::Slow;
+            const FadeCurve fc = i == 0 ? FadeCurve::Linear : i == 1 ? FadeCurve::SCurve : i == 2 ? FadeCurve::Sharp : i == 3 ? FadeCurve::Slow : FadeCurve::Parametric;
             write (tr ("Kurve ändern"), [fc] (Cue& c) { c.fade.curve = fc; }, nullptr);
+        }));
+    p.add (std::make_unique<TextProp> (tr ("Kurvenform"),
+        [this] { return num (read<double> ([] (const Cue& c) { return c.fade.curveShape; }), 2); },
+        [this] (const juce::String& t)
+        {
+            // −1 = schnell am Anfang, 0 = linear, 1 = langsam am Anfang (nur „Parametrisch“)
+            double v;
+            if (! parseNumber (t, v)) return false;
+            v = juce::jlimit (-1.0, 1.0, v);
+            write (tr ("Kurvenform ändern"), [v] (Cue& c) { c.fade.curveShape = v; c.fade.curve = FadeCurve::Parametric; }, nullptr);
+            return true;
         }));
     p.add (std::make_unique<BoolProp> (tr ("Modus"), tr ("relativ (Werte addieren)"),
         [this] { return read<bool> ([] (const Cue& c) { return c.fade.relative; }); },
@@ -1419,6 +1431,7 @@ void Inspector::buildFade (PropPage& p)
     // Anzahl der Ausgänge aus dem Patch des Ziels, Objekte bei Objekt-Audio
     int outputs = 2;
     std::vector<AudioObject> objects;
+    bool audioTarget = false;
     {
         app::ShowController::Guard g (controller.modelLock());
         auto& w = controller.workspace();
@@ -1427,6 +1440,7 @@ void Inspector::buildFade (PropPage& p)
             {
                 if (const AudioPatch* pa = w.findPatch (t->type == CueType::Video ? t->video.patch : t->audio.patch))
                     outputs = pa->cueOutputs;
+                audioTarget = t->type == CueType::Audio;
                 if (t->type == CueType::Audio && t->audio.objectAudio)
                     objects = t->audio.objects.empty() ? defaultObjects (std::max (1, t->audio.fileChannels)) : t->audio.objects;
             }
@@ -1447,6 +1461,7 @@ void Inspector::buildFade (PropPage& p)
         addParam (name + " X", { ParamId::Kind::ObjectX, k }, false, objects[(size_t) k].x);
         addParam (name + " Y", { ParamId::Kind::ObjectY, k }, false, objects[(size_t) k].y);
     }
+    if (audioTarget) addParam (tr ("Rate"), { ParamId::Kind::Rate }, false, 1.0);
     addParam (tr ("Deckkraft"), { ParamId::Kind::Opacity }, false, 0.0);
     addParam (tr ("Position X"), { ParamId::Kind::TranslateX }, false, 0.0);
     addParam (tr ("Position Y"), { ParamId::Kind::TranslateY }, false, 0.0);
@@ -1455,6 +1470,39 @@ void Inspector::buildFade (PropPage& p)
     addParam (tr ("Rotation Z"), { ParamId::Kind::RotateZ }, false, 0.0);
     addParam (tr ("Rotation X"), { ParamId::Kind::RotateX }, false, 0.0);
     addParam (tr ("Rotation Y"), { ParamId::Kind::RotateY }, false, 0.0);
+}
+
+void Inspector::buildFadePath (PropPage& p)
+{
+    p.add (std::make_unique<BoolProp> (tr ("2D-Pfad"), tr ("zwei Parameter folgen dem Pfad"),
+        [this] { return read<bool> ([] (const Cue& c) { return c.fade.usePath; }); },
+        [this] (bool b) { write (tr ("Pfad ein/aus"), [b] (Cue& c) { c.fade.usePath = b; }, nullptr); }));
+    // Parameterpaare: Position (Video/Text/Kamera) oder Objekt n (Objekt-Audio)
+    p.add (std::make_unique<ChoiceProp> (tr ("Parameter"),
+        items ({ "Position X/Y", "Objekt 1 X/Y", "Objekt 2 X/Y", "Objekt 3 X/Y", "Objekt 4 X/Y", "Objekt 5 X/Y", "Objekt 6 X/Y", "Objekt 7 X/Y", "Objekt 8 X/Y" }),
+        [this]
+        {
+            const auto px = read<ParamId> ([] (const Cue& c) { return c.fade.pathX; });
+            return px.kind == ParamId::Kind::ObjectX ? 1 + std::clamp (px.a, 0, 7) : 0;
+        },
+        [this] (int i)
+        {
+            write (tr ("Pfad-Parameter"), [i] (Cue& c)
+            {
+                const bool obj = i > 0;
+                c.fade.pathX = obj ? ParamId { ParamId::Kind::ObjectX, i - 1 } : ParamId { ParamId::Kind::TranslateX };
+                c.fade.pathY = obj ? ParamId { ParamId::Kind::ObjectY, i - 1 } : ParamId { ParamId::Kind::TranslateY };
+                c.fade.path.clear();
+            }, nullptr);
+        }));
+    auto hint = std::make_unique<juce::Label> (juce::String(), tr ("Klick setzt Punkte, Ziehen verschiebt, Doppelklick löscht. Absolut: der Pfad beginnt nach kurzer Einblendung am ersten Punkt; relativ: Versatz zur aktuellen Lage."));
+    hint->setColour (juce::Label::textColourId, colours::textDim);
+    hint->setMinimumHorizontalScale (1.0f);
+    p.add (std::make_unique<CustomProp> (juce::String(), std::move (hint), 56));
+    p.columnBreak();
+    auto ed = std::make_unique<PathEditor> (*this);
+    auto* raw = ed.get();
+    p.add (std::make_unique<CustomProp> (juce::String(), std::move (ed), 300, [raw] { raw->reload(); }));
 }
 
 void Inspector::buildGroup (PropPage& p)

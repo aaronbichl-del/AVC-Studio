@@ -5,6 +5,7 @@
 #include "Timing.h"
 #include "Types.h"
 
+#include <array>
 #include <memory>
 #include <optional>
 #include <string>
@@ -129,7 +130,15 @@ struct FadeParams
     bool relative = false;
     bool stopTargetWhenDone = false;
     std::vector<FadeTarget> targets; // nur diese Parameter werden überblendet
+    double curveShape = 0.0;         // Kurve „Parametrisch“: −1 … 1
+    // 2D-Pfad: zwei Parameter (z. B. Position X/Y oder Objekt X/Y) folgen gemeinsam einem Pfad
+    bool usePath = false;
+    ParamId pathX { ParamId::Kind::TranslateX }, pathY { ParamId::Kind::TranslateY };
+    std::vector<std::array<double, 2>> path; // Punkte in Parameterwerten
 };
+
+// Pfad gleichmäßig nach Weglänge abtasten (für 2D-Pfad-Fades)
+void samplePath (const std::vector<std::array<double, 2>>& points, ParamRamp& rx, ParamRamp& ry);
 
 struct GroupParams
 {

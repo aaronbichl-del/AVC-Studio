@@ -562,8 +562,10 @@ void Engine::applyFade (Instance& in, double at)
     {
         if (! x->media || ! x->didAction || x->actionDone || x->panicking)
             continue;
+        const bool path = c.fade.usePath && c.fade.path.size() >= 2;
         for (auto& t : c.fade.targets)
         {
+            if (path && (t.param == c.fade.pathX || t.param == c.fade.pathY)) continue; // folgt dem Pfad
             ParamRamp r;
             r.param = t.param;
             r.to = t.value;
@@ -571,9 +573,30 @@ void Engine::applyFade (Instance& in, double at)
             r.startTime = at;
             r.duration = c.fade.duration;
             r.curve = c.fade.curve;
+            r.shape = c.fade.curveShape;
             host.automate (x->id, r);
             in.fadeApplied.push_back ({ x->id, t.param });
         }
+        if (path)
+        {
+            ParamRamp rx, ry;
+            samplePath (c.fade.path, rx, ry);
+            rx.param = c.fade.pathX;
+            ry.param = c.fade.pathY;
+            for (auto* r : { &rx, &ry })
+            {
+                r->relative = c.fade.relative;
+                r->startTime = at;
+                r->duration = c.fade.duration;
+                r->curve = c.fade.curve;
+                r->shape = c.fade.curveShape;
+                host.automate (x->id, *r);
+                in.fadeApplied.push_back ({ x->id, r->param });
+            }
+        }
+        // Rate- oder Pfad-Fades verschieben das Ende: dann meldet der Host es
+        for (auto& t : c.fade.targets)
+            if (t.param.kind == ParamId::Kind::Rate) x->endFromHost = true;
         if (c.fade.stopTargetWhenDone)
             in.fadeVictims.push_back (x->id);
     }

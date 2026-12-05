@@ -292,6 +292,158 @@ void RoomView::moveObject (int index, juce::Point<float> pos)
     inspector.write (tr ("Objekt verschieben"), [all] (Cue& c) { c.audio.objects = all; }, this, false);
 }
 
+// ===================================================================== 2D-Pfad (Fade-Cue)
+
+PathEditor::PathEditor (Inspector& i) : inspector (i)
+{
+    for (auto* b : { &circle, &clear, &reverse }) addAndMakeVisible (*b);
+    circle.onClick = [this]
+    {
+        points.clear();
+        for (int k = 0; k <= 32; ++k)
+        {
+            const double a = juce::MathConstants<double>::twoPi * k / 32.0;
+            points.push_back ({ std::sin (a) * rangeX * 0.6, std::cos (a) * rangeY * 0.6 });
+        }
+        commit (tr ("Kreis als Pfad"), false);
+    };
+    clear.onClick = [this] { points.clear(); commit (tr ("Pfad löschen"), false); };
+    reverse.onClick = [this] { std::reverse (points.begin(), points.end()); commit (tr ("Pfad umkehren"), false); };
+}
+
+void PathEditor::reload ()
+{
+    {
+        app::ShowController::Guard g (inspector.controller.modelLock());
+        auto& w = inspector.controller.workspace();
+        const Cue* c = w.find (inspector.cueId);
+        if (c == nullptr) return;
+        points = c->fade.path;
+        objects = c->fade.pathX.kind == ParamId::Kind::ObjectX;
+        rangeX = 960.0;
+        rangeY = 540.0;
+        if (objects) rangeX = rangeY = 1.0;
+        else if (const Cue* t = w.find (inspector.controller.engine().effectiveTarget (*c)))
+        {
+            // halbe Stage-Größe des Ziels
+            const std::string& st = t->type == CueType::Text ? t->text.stage : t->video.stage;
+            for (auto& s : w.settings.stages)
+                if (s.id == st) { rangeX = s.width * 0.5; rangeY = s.height * 0.5; }
+        }
+    }
+    repaint();
+}
+
+void PathEditor::resized ()
+{
+    auto r = getLocalBounds().removeFromBottom (28);
+    const int w = (r.getWidth() - 12) / 3;
+    circle.setBounds (r.removeFromLeft (w)); r.removeFromLeft (6);
+    reverse.setBounds (r.removeFromLeft (w)); r.removeFromLeft (6);
+    clear.setBounds (r);
+}
+
+juce::Rectangle<float> PathEditor::area () const
+{
+    auto r = getLocalBounds().withTrimmedBottom (36).toFloat().reduced (6.0f);
+    // Seitenverhältnis des Wertebereichs
+    const float aspect = (float) (rangeX / rangeY);
+    return r.getAspectRatio() > aspect ? r.withSizeKeepingCentre (r.getHeight() * aspect, r.getHeight())
+                                       : r.withSizeKeepingCentre (r.getWidth(), r.getWidth() / aspect);
+}
+
+juce::Point<float> PathEditor::toScreen (std::array<double, 2> p) const
+{
+    const auto r = area();
+    // Video: y nach unten (Pixel), Objekt-Audio: y = 1 vorn (oben)
+    const double ny = objects ? -p[1] / rangeY : p[1] / rangeY;
+    return { r.getCentreX() + (float) (p[0] / rangeX) * r.getWidth() * 0.5f, r.getCentreY() + (float) ny * r.getHeight() * 0.5f };
+}
+
+std::array<double, 2> PathEditor::toValue (juce::Point<float> s) const
+{
+    const auto r = area();
+    const double x = juce::jlimit (-1.0, 1.0, (double) ((s.x - r.getCentreX()) / (r.getWidth() * 0.5f)));
+    double y = juce::jlimit (-1.0, 1.0, (double) ((s.y - r.getCentreY()) / (r.getHeight() * 0.5f)));
+    if (objects) y = -y;
+    return { x * rangeX, y * rangeY };
+}
+
+int PathEditor::hit (juce::Point<float> s) const
+{
+    for (int k = (int) points.size() - 1; k >= 0; --k)
+        if (toScreen (points[(size_t) k]).getDistanceFrom (s) < 9.0f) return k;
+    return -1;
+}
+
+void PathEditor::paint (juce::Graphics& g)
+{
+    const auto r = area();
+    g.setColour (colours::panelLight);
+    g.fillRoundedRectangle (r, 4.0f);
+    g.setColour (colours::outline);
+    g.drawRoundedRectangle (r, 4.0f, 1.0f);
+    g.drawLine (r.getCentreX(), r.getY(), r.getCentreX(), r.getBottom(), 0.5f);
+    g.drawLine (r.getX(), r.getCentreY(), r.getRight(), r.getCentreY(), 0.5f);
+    g.setColour (colours::textDim);
+    g.setFont (uiFont (11.0f));
+    g.drawText (objects ? tr ("Raum (vorn oben)") : tr ("Stage"), r.reduced (6.0f, 4.0f), juce::Justification::topLeft);
+    if (points.empty())
+    {
+        g.drawText (tr ("Klicken, um Punkte zu setzen"), r, juce::Justification::centred);
+        return;
+    }
+    juce::Path path;
+    path.startNewSubPath (toScreen (points[0]));
+    for (size_t k = 1; k < points.size(); ++k) path.lineTo (toScreen (points[k]));
+    g.setColour (colours::accent);
+    g.strokePath (path, juce::PathStrokeType (2.0f, juce::PathStrokeType::curved, juce::PathStrokeType::rounded));
+    for (size_t k = 0; k < points.size(); ++k)
+    {
+        const auto p = toScreen (points[k]);
+        g.setColour (k == 0 ? colours::running : (int) k == dragging ? colours::text : colours::accent);
+        g.fillEllipse (juce::Rectangle<float> (k == 0 ? 12.0f : 8.0f, k == 0 ? 12.0f : 8.0f).withCentre (p));
+    }
+}
+
+void PathEditor::mouseDown (const juce::MouseEvent& e)
+{
+    if (inspector.controller.showMode || ! area().contains (e.position)) return;
+    dragging = hit (e.position);
+    if (dragging < 0 && e.getNumberOfClicks() == 1)
+    {
+        if (points.size() >= 256) return;
+        points.push_back (toValue (e.position));
+        dragging = (int) points.size() - 1;
+        commit (tr ("Pfadpunkt setzen"), false);
+    }
+    repaint();
+}
+
+void PathEditor::mouseDrag (const juce::MouseEvent& e)
+{
+    if (dragging < 0 || dragging >= (int) points.size()) return;
+    points[(size_t) dragging] = toValue (e.position);
+    repaint();
+    commit (tr ("Pfadpunkt verschieben"), true);
+}
+
+void PathEditor::mouseUp (const juce::MouseEvent&) { dragging = -1; repaint(); }
+
+void PathEditor::mouseDoubleClick (const juce::MouseEvent& e)
+{
+    const int k = hit (e.position);
+    if (k < 0 || inspector.controller.showMode) return;
+    points.erase (points.begin() + k);
+    commit (tr ("Pfadpunkt löschen"), false);
+}
+
+void PathEditor::commit (const juce::String& label, bool merge)
+{
+    const auto pts = points;
+    inspector.write (label, [pts] (Cue& c) { c.fade.path = pts; if (pts.size() >= 2) c.fade.usePath = true; }, merge ? this : nullptr, false);
+}
+
 // ===================================================================== Wellenform
 
 WaveformView::WaveformView (Inspector& i) : inspector (i)
