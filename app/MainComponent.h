@@ -69,6 +69,13 @@ private:
     void saveAs (std::function<void (bool)> done = {});
     void save (std::function<void (bool)> done = {});
     std::vector<CueId> topLevelSelection () const;
+    void editSelectedCues (const juce::String& label, std::function<void (Cue&)> fn);
+    void editNotes ();
+    void selectCueByNumber (bool movePlayhead);
+    void movePlayheadToSequence (int delta);
+    bool doubleTap (double& last);           // zweiter Tastendruck innerhalb von 0,5 s (QLab: Esc Esc = sofort stoppen)
+    double lastPanicTap = 0.0, lastPanicSelTap = 0.0;
+    bool inspectorHidden = false, sidebarHidden = false;
 
     app::ShowController& controller;
     juce::ApplicationCommandManager& commands;

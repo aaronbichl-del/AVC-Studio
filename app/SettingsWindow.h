@@ -10,7 +10,7 @@ namespace avc::ui
 class SettingsComponent : public juce::Component
 {
 public:
-    explicit SettingsComponent (app::ShowController& controller);
+    explicit SettingsComponent (app::ShowController& controller, juce::ApplicationCommandManager* commands = nullptr);
     void resized () override;
     void showTab (int index) { tabs.setCurrentTabIndex (index); }
 
@@ -21,7 +21,7 @@ private:
 class SettingsWindow : public juce::DocumentWindow
 {
 public:
-    explicit SettingsWindow (app::ShowController& controller);
+    explicit SettingsWindow (app::ShowController& controller, juce::ApplicationCommandManager* commands = nullptr);
     void closeButtonPressed () override { setVisible (false); }
     SettingsComponent& content () { return *static_cast<SettingsComponent*> (getContentComponent()); }
 };

@@ -75,27 +75,31 @@ und unterstützt ASIO-Audiogeräte.
 
 ## Tastenkürzel
 
-| Taste | Funktion |
+Die Belegung folgt QLab 5 (Strg statt ⌘) und lässt sich unter Einstellungen → Tastenbelegung ändern.
+
+| Taste | Aktion |
 |---|---|
 | Leertaste | GO |
-| Esc | Panik (alles ausblenden); zweimal = sofort stoppen |
-| Umschalt+Esc | Alles sofort stoppen |
-| ↑ / ↓ | Playhead bewegen |
-| P / R | Alle pausieren / fortsetzen |
-| S | Ausgewählte Cues stoppen |
-| V | Vorhören |
-| L | Laden bei Zeit |
-| F2 | Umbenennen |
-| F12 | Show-Modus |
-| Strg+1 … Strg+9 | Neuer Audio-, Video-, Text-, Fade-, Gruppen-, Memo-, Wait-, Start-, Stop-Cue |
-| Strg+G | In Gruppe zusammenfassen |
-| Strg+R | Neu nummerieren |
-| Strg+D | Duplizieren |
-| Strg+Z / Strg+Y | Rückgängig / Wiederholen |
-| Strg+, | Einstellungen |
-| Strg+I | Status und Protokoll |
-
-Dateien lassen sich direkt aus dem Explorer in die Cue-Liste oder ein Cart ziehen.
+| Esc / Esc zweimal | alles ausblenden (STOP) / sofort stoppen |
+| `[` / `]` | alle pausieren / fortsetzen (deutsche Tastatur: AltGr+8 / AltGr+9) |
+| V / L / P | Vorhören / Auswahl laden / Auswahl pausieren-fortsetzen |
+| S / S zweimal | Auswahl ausblenden / sofort stoppen |
+| N, Q, O, T | Nummer, Name, Notizen, Ziel bearbeiten |
+| E, D, W | Pre-Wait, Dauer, Post-Wait bearbeiten |
+| C / F | Fortsetzung wechseln / markieren |
+| Strg+0 … 9 | neuer Cue: Gruppe, Audio, Mikrofon, Video, Kamera, Text, Licht, Fade, Netzwerk, MIDI |
+| ↑ / ↓, Strg+Umschalt+↑/↓ | Playhead bewegen |
+| Strg+↑ / Strg+↓ | Auswahl bewegen |
+| Strg+Alt+↑ / ↓ | Auswahl verschieben |
+| `=` / `-` | Playhead zur nächsten / vorherigen Sequenz |
+| `>` / `<` | alle Gruppen auf- / zuklappen |
+| Strg+T / Strg+R / Strg+D | Laden bei Zeit / neu nummerieren / Nummern löschen |
+| Strg+J / Strg+Alt+J / Strg+Umschalt+J | Cue auswählen / Playhead auf Cue / zu den Zielen springen |
+| Strg+Umschalt+T / Strg+Umschalt+R | Pegel vom Ziel / Fade umkehren |
+| Strg+I / Strg+L / Strg+B | Inspector / Seitenleiste / Status und Warnungen |
+| Strg+Umschalt+[ / ] | Bearbeiten- / Show-Modus |
+| Strg+Umschalt+O / Strg+Umschalt+D / Strg+, | Übersteuerungen / Licht-Dashboard / Einstellungen |
+| Strg+F, Strg+K, Strg+Umschalt+V | Suchen, Launcher, Eigenschaften einfügen |
 
 ## Installation
 

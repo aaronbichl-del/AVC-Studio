@@ -379,6 +379,8 @@ void Inspector::rebuild ()
     }
 
     buildBasics (*addPage (tr ("Grundlagen")));
+    if (builtType != CueType::CueList && builtType != CueType::CueCart)
+        buildTriggers (*addPage (tr ("Trigger"), 1));
     switch (builtType)
     {
         case CueType::Audio: buildAudio(); break;
@@ -513,6 +515,11 @@ void Inspector::buildBasics (PropPage& p)
     p.add (std::make_unique<BoolProp> (tr ("Markiert"), tr ("Zum Nacharbeiten markieren"),
         [this] { return read<bool> ([] (const Cue& c) { return c.flagged; }); },
         [this] (bool b) { write (tr ("Markierung ändern"), [b] (Cue& c) { c.flagged = b; }, nullptr); }));
+}
+
+// Auslöser eines Cues (eigener Reiter wie „Triggers“ in QLab): Taste, MIDI, Timecode, Uhrzeit
+void Inspector::buildTriggers (PropPage& p)
+{
     p.add (std::make_unique<TextProp> (tr ("Tastenkürzel"),
         [this] { return read<juce::String> ([] (const Cue& c) { return juce::String::fromUTF8 (c.hotkey.c_str()); }); },
         [this] (const juce::String& t)
@@ -696,6 +703,31 @@ void Inspector::buildLight (PropPage& p)
         [this] { const auto fc = read<FadeCurve> ([] (const Cue& c) { return c.light.curve; }); return fc == FadeCurve::Linear ? 0 : fc == FadeCurve::SCurve ? 1 : fc == FadeCurve::Sharp ? 2 : 3; },
         [this] (int i) { const FadeCurve fc = i == 0 ? FadeCurve::Linear : i == 1 ? FadeCurve::SCurve : i == 2 ? FadeCurve::Sharp : FadeCurve::Slow;
                          write (tr ("Kurve ändern"), [fc] (Cue& c) { c.light.curve = fc; }, nullptr); }));
+}
+
+void Inspector::fadeFromTarget (bool levels)
+{
+    std::vector<FadeTarget> values;
+    {
+        app::ShowController::Guard g (controller.modelLock());
+        auto& w = controller.workspace();
+        const Cue* c = w.find (cueId);
+        const Cue* t = c != nullptr && c->type == CueType::Fade ? w.find (controller.engine().effectiveTarget (*c)) : nullptr;
+        if (t == nullptr) return;
+        const AudioPatch* pa = w.findPatch (t->type == CueType::Audio ? t->audio.patch : t->type == CueType::Mic ? t->mic.patch : t->video.patch);
+        values = fadeTargetsFromCue (*t, levels, ! levels, pa != nullptr ? pa->cueOutputs : 2);
+    }
+    write (levels ? tr ("Pegel vom Ziel") : tr ("Geometrie vom Ziel"), [values] (Cue& c)
+    {
+        for (auto& v : values)
+        {
+            // ohne verschachteltes Lambda (MSVC)
+            bool found = false;
+            for (auto& x : c.fade.targets)
+                if (x.param == v.param) { x.value = v.value; found = true; }
+            if (! found) c.fade.targets.push_back (v);
+        }
+    }, nullptr, false);
 }
 
 // Fade eines Zahlwerts (Netzwerk-/MIDI-Cues): an/aus, von, bis, Dauer, Kurve, Senderate
@@ -1533,32 +1565,8 @@ void Inspector::buildFade (PropPage& p)
         }
     };
     auto row = std::make_unique<ButtonRow>();
-    auto fromTarget = [this] (bool levels)
-    {
-        std::vector<FadeTarget> values;
-        {
-            app::ShowController::Guard g (controller.modelLock());
-            auto& w = controller.workspace();
-            const Cue* c = w.find (cueId);
-            const Cue* t = c != nullptr ? w.find (controller.engine().effectiveTarget (*c)) : nullptr;
-            if (t == nullptr) return;
-            const AudioPatch* pa = w.findPatch (t->type == CueType::Audio ? t->audio.patch : t->type == CueType::Mic ? t->mic.patch : t->video.patch);
-            values = fadeTargetsFromCue (*t, levels, ! levels, pa != nullptr ? pa->cueOutputs : 2);
-        }
-        write (levels ? tr ("Pegel vom Ziel") : tr ("Geometrie vom Ziel"), [values] (Cue& c)
-        {
-            for (auto& v : values)
-            {
-                // ohne verschachteltes Lambda (MSVC)
-                bool found = false;
-                for (auto& x : c.fade.targets)
-                    if (x.param == v.param) { x.value = v.value; found = true; }
-                if (! found) c.fade.targets.push_back (v);
-            }
-        }, nullptr, false);
-    };
-    row->levels.onClick = [fromTarget] { fromTarget (true); };
-    row->geometry.onClick = [fromTarget] { fromTarget (false); };
+    row->levels.onClick = [this] { fadeFromTarget (true); };
+    row->geometry.onClick = [this] { fadeFromTarget (false); };
     row->revert.onClick = [this] { controller.revertFade (cueId); };
     row->revert.setTooltip (tr ("Setzt die Werte, die dieser Fade ändert, beim laufenden Ziel sofort zurück"));
     p.add (std::make_unique<CustomProp> (tr ("Werkzeuge"), std::move (row)));

@@ -4,6 +4,8 @@
 #include "Icons.h"
 #include "Theme.h"
 
+#include <avc/CueTools.h>
+
 namespace avc::ui
 {
 namespace
@@ -202,49 +204,122 @@ void CueListView::listBoxItemDoubleClicked (int row, const juce::MouseEvent& e)
 {
     if (row < 0 || row >= (int) rows.size() || controller.showMode) return;
     const auto cols = columns (list.getVisibleRowWidth(), kRowHeight);
-    startRename (rows[(size_t) row].cue->id, e.x < cols.name.getX());
+    // Doppelklick bearbeitet die Zelle darunter (wie QLab)
+    EditField f = EditField::Name;
+    if (e.x < cols.name.getX()) f = EditField::Number;
+    else if (cols.target.getHorizontalRange().contains (e.x)) f = EditField::Target;
+    else if (cols.preWait.getHorizontalRange().contains (e.x)) f = EditField::PreWait;
+    else if (cols.action.getHorizontalRange().contains (e.x)) f = EditField::Action;
+    else if (cols.postWait.getHorizontalRange().contains (e.x)) f = EditField::PostWait;
+    const CueId id = rows[(size_t) row].cue->id;
+    startEdit (id, f);
+    if (renameEditor == nullptr && f != EditField::Name) startEdit (id, EditField::Name); // Zelle nicht bearbeitbar
 }
 
-void CueListView::startRename (const CueId& id, bool number)
+void CueListView::startEdit (const CueId& id, EditField field)
 {
     int row = -1;
     for (int i = 0; i < (int) rows.size(); ++i)
         if (rows[(size_t) i].cue->id == id) row = i;
     if (row < 0 || controller.showMode) return;
-    list.scrollToEnsureRowIsOnscreen (row);
-    const auto cols = columns (list.getVisibleRowWidth(), kRowHeight);
-    auto rowBounds = list.getRowPosition (row, true);
-    auto cell = (number ? cols.number : cols.name).withY (0).translated (0, rowBounds.getY() + list.getY());
     Cue* c = rows[(size_t) row].cue;
+    juce::String text;
+    juce::Rectangle<int> col;
+    const auto cols = columns (list.getVisibleRowWidth(), kRowHeight);
+    {
+        app::ShowController::Guard g (controller.modelLock());
+        switch (field)
+        {
+            case EditField::Number: text = juce::String::fromUTF8 (c->number.c_str()); col = cols.number; break;
+            case EditField::Name: text = juce::String::fromUTF8 (c->name.c_str()); col = cols.name; break;
+            case EditField::Target:
+                if (! needsCueTarget (c->type)) return;
+                if (const Cue* t = controller.workspace().find (c->target)) text = juce::String::fromUTF8 (t->number.c_str());
+                col = cols.target;
+                break;
+            case EditField::PreWait: text = formatTime (c->preWait); col = cols.preWait; break;
+            case EditField::PostWait:
+                if (c->continueMode == ContinueMode::AutoFollow) return; // Auto-Follow: Post-Wait folgt der Aktion
+                text = formatTime (c->postWait); col = cols.postWait; break;
+            case EditField::Action:
+                if (! canSetActionDuration (*c)) return;
+                text = formatTime (c->actionDuration()); col = cols.action; break;
+        }
+    }
+    list.scrollToEnsureRowIsOnscreen (row);
+    auto rowBounds = list.getRowPosition (row, true);
+    auto cell = col.withY (0).translated (0, rowBounds.getY() + list.getY());
     renameEditor = std::make_unique<juce::TextEditor>();
     renameEditor->setFont (uiFont (14.0f));
-    renameEditor->setText (juce::String::fromUTF8 ((number ? c->number : c->name).c_str()), false);
+    renameEditor->setText (text, false);
     renameEditor->selectAll();
-    renameEditor->setBounds (cell.withHeight (kRowHeight).reduced (1));
+    renameEditor->setBounds (cell.withHeight (kRowHeight).reduced (1).withWidth (std::max (cell.getWidth(), 90)));
     addAndMakeVisible (*renameEditor);
     renameEditor->grabKeyboardFocus();
     const CueId cueId = id;
-    auto commit = [this, cueId, number]
+    auto commit = [this, cueId, field]
     {
         if (renameEditor == nullptr) return;
-        const auto text = renameEditor->getText().trim().toStdString();
+        const auto raw = renameEditor->getText().trim();
+        const auto text = raw.toStdString();
         juce::MessageManager::callAsync ([safe = juce::Component::SafePointer<CueListView> (this)] { if (safe) safe->renameEditor.reset(); });
-        if (number)
+        auto warn = [] (const juce::String& title, const juce::String& msg)
+        {
+            juce::AlertWindow::showMessageBoxAsync (juce::MessageBoxIconType::WarningIcon, title, msg);
+        };
+        double seconds = 0.0;
+        CueId target;
         {
             app::ShowController::Guard g (controller.modelLock());
             Cue* cur = controller.workspace().find (cueId);
-            if (cur == nullptr || cur->number == text) return;
-            if (controller.workspace().isNumberUsed (text, cur))
+            if (cur == nullptr) return;
+            switch (field)
             {
-                juce::AlertWindow::showMessageBoxAsync (juce::MessageBoxIconType::WarningIcon, tr ("Nummer vergeben"),
-                                                        tr ("Die Cue-Nummer ") + juce::String::fromUTF8 (text.c_str()) + tr (" ist schon vergeben."));
-                return;
+                case EditField::Number:
+                    if (cur->number == text) return;
+                    if (controller.workspace().isNumberUsed (text, cur))
+                    {
+                        warn (tr ("Nummer vergeben"), tr ("Die Cue-Nummer ") + raw + tr (" ist schon vergeben."));
+                        return;
+                    }
+                    break;
+                case EditField::Name: if (cur->name == text) return; break;
+                case EditField::Target:
+                    if (! text.empty())
+                    {
+                        const Cue* t = controller.workspace().findByNumber (text);
+                        if (t == nullptr || t == cur)
+                        {
+                            warn (tr ("Ziel"), tr ("Kein Cue mit der Nummer ") + raw + tr (" gefunden."));
+                            return;
+                        }
+                        target = t->id;
+                    }
+                    if (cur->target == target) return;
+                    break;
+                case EditField::PreWait: case EditField::PostWait: case EditField::Action:
+                    if (! parseTime (raw, seconds) || ! std::isfinite (seconds) || seconds < 0.0)
+                    {
+                        warn (tr ("Zeit"), tr ("Bitte eine Zeit eingeben, z. B. 5, 1:30 oder 0:02.5"));
+                        return;
+                    }
+                    break;
             }
         }
-        controller.edit (number ? tr ("Nummer ändern") : tr ("Name ändern"), [cueId, number, text] (Workspace& w)
+        static const char* labels[] = { "Nummer ändern", "Name ändern", "Ziel ändern", "Pre-Wait ändern", "Dauer ändern", "Post-Wait ändern" };
+        controller.edit (tr (labels[(int) field]), [cueId, field, text, target, seconds] (Workspace& w)
         {
-            if (Cue* cur = w.find (cueId))
-                (number ? cur->number : cur->name) = text;
+            Cue* cur = w.find (cueId);
+            if (cur == nullptr) return;
+            switch (field)
+            {
+                case EditField::Number: cur->number = text; break;
+                case EditField::Name: cur->name = text; break;
+                case EditField::Target: cur->target = target; break;
+                case EditField::PreWait: cur->preWait = seconds; break;
+                case EditField::PostWait: cur->postWait = seconds; break;
+                case EditField::Action: setActionDuration (*cur, seconds); break;
+            }
         });
     };
     renameEditor->onReturnKey = commit;
@@ -600,6 +675,62 @@ void CueListView::itemDropped (const SourceDetails& d)
     dropInto = false;
     repaint();
     moveSelectedTo (parentId, beforeId);
+}
+
+CueId CueListView::neighbour (const CueId& id, int delta) const
+{
+    if (rows.empty()) return {};
+    int row = -1;
+    for (int i = 0; i < (int) rows.size(); ++i)
+        if (rows[(size_t) i].cue->id == id) row = i;
+    const int next = row < 0 ? (delta > 0 ? 0 : (int) rows.size() - 1) : row + delta;
+    if (next < 0 || next >= (int) rows.size()) return {};
+    return rows[(size_t) next].cue->id;
+}
+
+void CueListView::moveSelection (int delta)
+{
+    if (controller.showMode || selection.cues().empty()) return;
+    CueId parentId, beforeId;
+    {
+        app::ShowController::Guard g (controller.modelLock());
+        auto& w = controller.workspace();
+        Cue* first = nullptr;
+        Cue* last = nullptr;
+        for (auto& id : selection.cues())
+        {
+            Cue* c = w.find (id);
+            if (c == nullptr || c->parent == nullptr) return;
+            if (first != nullptr && c->parent != first->parent) return; // nur innerhalb einer Ebene
+            if (first == nullptr || c->indexInParent() < first->indexInParent()) first = c;
+            if (last == nullptr || c->indexInParent() > last->indexInParent()) last = c;
+        }
+        parentId = first->parent->id;
+        if (delta < 0)
+        {
+            Cue* prev = first->indexInParent() > 0 ? first->parent->children[(size_t) first->indexInParent() - 1].get() : nullptr;
+            if (prev == nullptr) return;
+            beforeId = prev->id;
+        }
+        else
+        {
+            Cue* next = last->nextSibling();
+            if (next == nullptr) return;
+            if (Cue* after = next->nextSibling()) beforeId = after->id; // sonst ans Ende
+        }
+    }
+    moveSelectedTo (parentId, beforeId);
+}
+
+void CueListView::setAllCollapsed (bool collapse)
+{
+    collapsed.clear();
+    if (collapse)
+    {
+        app::ShowController::Guard g (controller.modelLock());
+        controller.workspace().forEach ([this] (Cue& c) { if (c.type == CueType::Group && ! c.children.empty()) collapsed.insert (c.id); });
+    }
+    refresh();
 }
 
 void CueListView::moveSelectedTo (const CueId& parentId, const CueId& beforeId)

@@ -37,6 +37,8 @@ public:
     }
     // Ändert den aktuellen Cue – bei allSelected alle ausgewählten Cues gleichen Typs
     void write (const juce::String& label, const std::function<void (Cue&)>& fn, const void* mergeKey, bool allSelected = true);
+    // Fade-Cue: Pegel bzw. Geometrie vom Ziel übernehmen (Strg+Umschalt+T wie in QLab)
+    void fadeFromTarget (bool levels);
 
 private:
     void changeListenerCallback (juce::ChangeBroadcaster*) override;
@@ -46,6 +48,7 @@ private:
     PropPage* addPage (const juce::String& name, int columns = 2);
 
     void buildBasics (PropPage&);
+    void buildTriggers (PropPage&);
     void buildAudio ();
     void buildObjects (PropPage&);
     void buildFadePath (PropPage&);

@@ -98,7 +98,7 @@ private:
     void timerCallback () override;
     app::ShowController& controller;
     juce::String device, workspace;
-    int problems = 0;
+    int problems = 0, cueCount = 0, listCount = 0;
     int tick = 0;
 };
 } // namespace avc::ui

@@ -24,7 +24,12 @@ namespace cmd
         playGo = 0x4000, playPanic, playStopAll, playPauseAll, playResumeAll, playStartSelected, playStopSelected, playAudition,
         playLoadToTime, playheadUp, playheadDown, playPauseSelected,
         viewSettings = 0x5000, viewStatus, viewOutputs, viewShowMode, viewFollowPlayhead, viewDashboard,
-        toolsLauncher = 0x6000, toolsRevertFade, toolsRecord, toolsJumpToTarget, toolsHighlightRelated, viewOverrides, viewTimecode, toolsStreamDeck, toolsMakeTemplate, toolsClearTemplate
+        toolsLauncher = 0x6000, toolsRevertFade, toolsRecord, toolsJumpToTarget, toolsHighlightRelated, viewOverrides, viewTimecode, toolsStreamDeck, toolsMakeTemplate, toolsClearTemplate,
+        // Bedienung wie QLab 5 (Tasten siehe getCommandInfo)
+        qEditNumber = 0x7000, qEditName, qEditNotes, qEditTarget, qEditPreWait, qEditAction, qEditPostWait, qCycleContinue, qFlag,
+        qDeleteNumbers, qMoveUp, qMoveDown, qLoadSelected, qSelectNext, qSelectPrev, qPlayheadNextSeq, qPlayheadPrevSeq,
+        qExpandAll, qCollapseAll, qEditMode, qShowModeOn, qSelectCue, qPlayheadToCue, qLevelsFromTarget, qGeometryFromTarget,
+        qToggleInspector, qToggleSidebar, qPanicSelected
     };
 
     CueType typeFor (juce::CommandID id)
@@ -159,17 +164,30 @@ void MainComponent::resized ()
     addListButton.setBounds (bar.removeFromRight (32).reduced (2));
     listTabs.setBounds (bar);
 
-    auto right = r.removeFromRight (340);
-    activePanel.setBounds (right.withTrimmedLeft (10));
+    if (! sidebarHidden)
+    {
+        auto right = r.removeFromRight (340);
+        activePanel.setBounds (right.withTrimmedLeft (10));
+    }
 
-    // Liste und Inspector mit verschiebbarem Trenner
-    juce::Component* comps[] = { cartView.isVisible() ? static_cast<juce::Component*> (&cartView) : &cueList, resizer.get(), &inspector };
-    layout.layOutComponents (comps, 3, r.getX(), r.getY(), r.getWidth(), r.getHeight(), true, true);
-    auto* listComp = comps[0];
-    listCard = listComp->getBounds();
-    inspectorCard = inspector.getBounds();
-    listComp->setBounds (listCard.reduced (1, 6));
-    inspector.setBounds (inspectorCard.reduced (1, 1));
+    // Liste und Inspector mit verschiebbarem Trenner (Strg+I blendet den Inspector aus, wie in QLab)
+    juce::Component* listComp = cartView.isVisible() ? static_cast<juce::Component*> (&cartView) : &cueList;
+    resizer->setVisible (! inspectorHidden);
+    if (inspectorHidden)
+    {
+        listCard = r;
+        inspectorCard = {};
+        listComp->setBounds (listCard.reduced (1, 6));
+    }
+    else
+    {
+        juce::Component* comps[] = { listComp, resizer.get(), &inspector };
+        layout.layOutComponents (comps, 3, r.getX(), r.getY(), r.getWidth(), r.getHeight(), true, true);
+        listCard = listComp->getBounds();
+        inspectorCard = inspector.getBounds();
+        listComp->setBounds (listCard.reduced (1, 6));
+        inspector.setBounds (inspectorCard.reduced (1, 1));
+    }
     if (cartView.isVisible()) cueList.setBounds (cartView.getBounds());
     else cartView.setBounds (cueList.getBounds());
 }
@@ -345,7 +363,11 @@ void MainComponent::getAllCommands (juce::Array<juce::CommandID>& c)
         cueMic, cueLight, cueNetwork, cueMidi, cueTimecode, cueScript, cueCamera, cueMidiFile,
                   playGo, playPanic, playStopAll, playPauseAll, playResumeAll, playStartSelected, playStopSelected, playAudition,
                   playLoadToTime, playheadUp, playheadDown, playPauseSelected,
-                  viewSettings, viewStatus, viewOutputs, viewShowMode, viewFollowPlayhead });
+                  viewSettings, viewStatus, viewOutputs, viewShowMode, viewFollowPlayhead,
+                  qEditNumber, qEditName, qEditNotes, qEditTarget, qEditPreWait, qEditAction, qEditPostWait, qCycleContinue, qFlag,
+                  qDeleteNumbers, qMoveUp, qMoveDown, qLoadSelected, qSelectNext, qSelectPrev, qPlayheadNextSeq, qPlayheadPrevSeq,
+                  qExpandAll, qCollapseAll, qEditMode, qShowModeOn, qSelectCue, qPlayheadToCue, qLevelsFromTarget, qGeometryFromTarget,
+                  qToggleInspector, qToggleSidebar, qPanicSelected });
 }
 
 void MainComponent::getCommandInfo (juce::CommandID id, juce::ApplicationCommandInfo& info)
@@ -355,7 +377,15 @@ void MainComponent::getCommandInfo (juce::CommandID id, juce::ApplicationCommand
     const auto ctrl = juce::ModifierKeys::commandModifier, shift = juce::ModifierKeys::shiftModifier;
     const bool edit = ! controller.showMode;
     const bool sel = ! selection.empty();
+    const auto alt = juce::ModifierKeys::altModifier;
     auto set = [&] (const char* name, const char* cat, bool active = true) { info.setInfo (tr (name), {}, tr (cat), 0); info.setActive (active); };
+    // Zeichen-Tasten: auch mit Umschalt bzw. AltGr (deutsche Tastatur: [ ] = AltGr+8/9, > = Umschalt+<, = = Umschalt+0)
+    auto symbol = [&] (juce::juce_wchar ch)
+    {
+        info.addDefaultKeypress (ch, 0);
+        info.addDefaultKeypress (ch, shift);
+        info.addDefaultKeypress (ch, ctrl | alt);
+    };
     switch (id)
     {
         case fileNew: set ("Neuer Workspace", "Datei", edit); info.addDefaultKeypress ('n', ctrl); break;
@@ -375,9 +405,9 @@ void MainComponent::getCommandInfo (juce::CommandID id, juce::ApplicationCommand
             break;
         }
         case toolsRecord: set (controller.isRecording() ? "Aufnahme der Cue-Folge beenden" : "Cue-Folge aufnehmen", "Werkzeuge", edit); info.setTicked (controller.isRecording()); break;
-        case toolsJumpToTarget: set ("Zu den Ziel-Cues springen", "Werkzeuge", sel); info.addDefaultKeypress ('j', ctrl | juce::ModifierKeys::altModifier); break;
+        case toolsJumpToTarget: set ("Zu den Ziel-Cues springen", "Werkzeuge", sel); info.addDefaultKeypress ('j', ctrl | shift); break;
         case toolsHighlightRelated: set ("Verwandte Cues hervorheben", "Werkzeuge"); info.setTicked (selection.highlightRelated); break;
-        case viewOverrides: set ("Übersteuerungen …", "Fenster"); info.setTicked (controller.control().overrides.any()); break;
+        case viewOverrides: set ("Übersteuerungen …", "Fenster"); info.setTicked (controller.control().overrides.any()); info.addDefaultKeypress ('o', ctrl | shift); break;
         case viewTimecode: set ("Timecode-Status", "Fenster"); break;
         case toolsStreamDeck: set ("Stream-Deck-Plugin installieren …", "Werkzeuge"); break;
         case toolsMakeTemplate: set ("Auswahl als Vorlage für neue Cues dieses Typs", "Werkzeuge", edit && sel); break;
@@ -394,22 +424,23 @@ void MainComponent::getCommandInfo (juce::CommandID id, juce::ApplicationCommand
         case editCut: set ("Ausschneiden", "Bearbeiten", edit && sel); info.addDefaultKeypress ('x', ctrl); break;
         case editCopy: set ("Kopieren", "Bearbeiten", sel); info.addDefaultKeypress ('c', ctrl); break;
         case editPaste: set ("Einfügen", "Bearbeiten", edit); info.addDefaultKeypress ('v', ctrl); break;
-        case editDuplicate: set ("Duplizieren", "Bearbeiten", edit && sel); info.addDefaultKeypress ('d', ctrl); break;
+        case editDuplicate: set ("Duplizieren", "Bearbeiten", edit && sel); info.addDefaultKeypress ('d', ctrl | alt); break;
         case editDelete: set ("Löschen", "Bearbeiten", edit && sel); info.addDefaultKeypress (KP::deleteKey, 0); info.addDefaultKeypress (KP::backspaceKey, 0); break;
         case editSelectAll: set ("Alles auswählen", "Bearbeiten"); info.addDefaultKeypress ('a', ctrl); break;
         case editRenumber: set ("Neu nummerieren", "Bearbeiten", edit && sel); info.addDefaultKeypress ('r', ctrl); break;
         case editGroup: set ("In Gruppe zusammenfassen", "Bearbeiten", edit && sel); info.addDefaultKeypress ('g', ctrl); break;
         case editRename: set ("Umbenennen", "Bearbeiten", edit && sel); info.addDefaultKeypress (KP::F2Key, 0); break;
 
+        // Strg+0 … 9 wie QLab 5: Gruppe, Audio, Mikrofon, Video, Kamera, Text, Licht, Fade, Netzwerk, MIDI
         case cueAudio: set ("Audio-Cue", "Cue", edit); info.addDefaultKeypress ('1', ctrl); break;
-        case cueVideo: set ("Video-Cue", "Cue", edit); info.addDefaultKeypress ('2', ctrl); break;
-        case cueText: set ("Text-Cue", "Cue", edit); info.addDefaultKeypress ('3', ctrl); break;
-        case cueFade: set ("Fade-Cue", "Cue", edit); info.addDefaultKeypress ('4', ctrl); break;
-        case cueGroup: set ("Gruppen-Cue", "Cue", edit); info.addDefaultKeypress ('5', ctrl); break;
-        case cueMemo: set ("Memo-Cue", "Cue", edit); info.addDefaultKeypress ('6', ctrl); break;
-        case cueWait: set ("Wait-Cue", "Cue", edit); info.addDefaultKeypress ('7', ctrl); break;
-        case cueStart: set ("Start-Cue", "Cue", edit); info.addDefaultKeypress ('8', ctrl); break;
-        case cueStop: set ("Stop-Cue", "Cue", edit); info.addDefaultKeypress ('9', ctrl); break;
+        case cueVideo: set ("Video-Cue", "Cue", edit); info.addDefaultKeypress ('3', ctrl); break;
+        case cueText: set ("Text-Cue", "Cue", edit); info.addDefaultKeypress ('5', ctrl); break;
+        case cueFade: set ("Fade-Cue", "Cue", edit); info.addDefaultKeypress ('7', ctrl); break;
+        case cueGroup: set ("Gruppen-Cue", "Cue", edit); info.addDefaultKeypress ('0', ctrl); break;
+        case cueMemo: set ("Memo-Cue", "Cue", edit); break;
+        case cueWait: set ("Wait-Cue", "Cue", edit); break;
+        case cueStart: set ("Start-Cue", "Cue", edit); break;
+        case cueStop: set ("Stop-Cue", "Cue", edit); break;
         case cuePause: set ("Pause-Cue", "Cue", edit); break;
         case cueLoad: set ("Load-Cue", "Cue", edit); break;
         case cueReset: set ("Reset-Cue", "Cue", edit); break;
@@ -418,13 +449,13 @@ void MainComponent::getCommandInfo (juce::CommandID id, juce::ApplicationCommand
         case cueArm: set ("Arm-Cue", "Cue", edit); break;
         case cueDisarm: set ("Disarm-Cue", "Cue", edit); break;
         case cueDevamp: set ("Devamp-Cue", "Cue", edit); break;
-        case cueMic: set ("Mic-Cue", "Cue", edit); break;
-        case cueLight: set ("Licht-Cue", "Cue", edit); info.addDefaultKeypress ('l', ctrl); break;
-        case cueNetwork: set ("Netzwerk-Cue (OSC)", "Cue", edit); break;
-        case cueMidi: set ("MIDI-Cue", "Cue", edit); break;
+        case cueMic: set ("Mic-Cue", "Cue", edit); info.addDefaultKeypress ('2', ctrl); break;
+        case cueLight: set ("Licht-Cue", "Cue", edit); info.addDefaultKeypress ('6', ctrl); break;
+        case cueNetwork: set ("Netzwerk-Cue (OSC)", "Cue", edit); info.addDefaultKeypress ('8', ctrl); break;
+        case cueMidi: set ("MIDI-Cue", "Cue", edit); info.addDefaultKeypress ('9', ctrl); break;
         case cueTimecode: set ("Timecode-Cue", "Cue", edit); break;
         case cueScript: set ("Script-Cue", "Cue", edit); break;
-        case cueCamera: set ("Kamera-Cue", "Cue", edit); break;
+        case cueCamera: set ("Kamera-Cue", "Cue", edit); info.addDefaultKeypress ('4', ctrl); break;
         case cueMidiFile: set ("MIDI-Datei-Cue", "Cue", edit); break;
         case viewDashboard: set ("Licht-Dashboard", "Fenster"); info.addDefaultKeypress ('d', ctrl | shift); break;
         case newList: set ("Neue Cue-Liste", "Cue", edit); break;
@@ -432,22 +463,52 @@ void MainComponent::getCommandInfo (juce::CommandID id, juce::ApplicationCommand
 
         case playGo: set ("GO", "Wiedergabe"); info.addDefaultKeypress (KP::spaceKey, 0); break;
         case playPanic: set ("Stop (alles ausblenden)", "Wiedergabe"); info.addDefaultKeypress (KP::escapeKey, 0); break;
-        case playStopAll: set ("Alles sofort stoppen", "Wiedergabe"); info.addDefaultKeypress (KP::escapeKey, shift); break;
-        case playPauseAll: set ("Alle pausieren", "Wiedergabe"); info.addDefaultKeypress ('p', 0); break;
-        case playResumeAll: set ("Alle fortsetzen", "Wiedergabe"); info.addDefaultKeypress ('r', 0); break;
+        case playStopAll: set ("Alles sofort stoppen (Esc zweimal)", "Wiedergabe"); info.addDefaultKeypress (KP::escapeKey, shift); break;
+        case playPauseAll: set ("Alle pausieren", "Wiedergabe"); symbol ('['); info.addDefaultKeypress ('8', ctrl | alt); break;  // AltGr+8
+        case playResumeAll: set ("Alle fortsetzen", "Wiedergabe"); symbol (']'); info.addDefaultKeypress ('9', ctrl | alt); break; // AltGr+9
         case playStartSelected: set ("Ausgewählte Cues starten", "Wiedergabe", sel); info.addDefaultKeypress (KP::returnKey, shift); break;
-        case playStopSelected: set ("Ausgewählte Cues stoppen", "Wiedergabe", sel); info.addDefaultKeypress ('s', 0); break;
-        case playPauseSelected: set ("Ausgewählte Cues pausieren/fortsetzen", "Wiedergabe", sel); info.addDefaultKeypress ('p', shift); break;
+        case playStopSelected: set ("Ausgewählte Cues sofort stoppen", "Wiedergabe", sel); break;
+        case playPauseSelected: set ("Ausgewählte Cues pausieren/fortsetzen", "Wiedergabe", sel); info.addDefaultKeypress ('p', 0); break;
         case playAudition: set ("Vorhören", "Wiedergabe", sel); info.addDefaultKeypress ('v', 0); break;
-        case playLoadToTime: set ("Laden bei Zeit …", "Wiedergabe", sel); info.addDefaultKeypress ('l', 0); break;
-        case playheadUp: set ("Playhead nach oben", "Wiedergabe"); info.addDefaultKeypress (KP::upKey, 0); break;
-        case playheadDown: set ("Playhead nach unten", "Wiedergabe"); info.addDefaultKeypress (KP::downKey, 0); break;
+        case playLoadToTime: set ("Laden bei Zeit …", "Wiedergabe", sel); info.addDefaultKeypress ('t', ctrl); break;
+        case playheadUp: set ("Playhead nach oben", "Wiedergabe"); info.addDefaultKeypress (KP::upKey, 0); info.addDefaultKeypress (KP::upKey, ctrl | shift); break;
+        case playheadDown: set ("Playhead nach unten", "Wiedergabe"); info.addDefaultKeypress (KP::downKey, 0); info.addDefaultKeypress (KP::downKey, ctrl | shift); break;
 
         case viewSettings: set ("Einstellungen …", "Fenster"); info.addDefaultKeypress (',', ctrl); break;
-        case viewStatus: set ("Status und Protokoll", "Fenster"); info.addDefaultKeypress ('i', ctrl); break;
-        case viewOutputs: set ("Video-Ausgabe zeigen", "Fenster"); info.setTicked (controller.stages().areOutputsVisible()); info.addDefaultKeypress ('o', ctrl | shift); break;
+        case viewStatus: set ("Status, Warnungen und Protokoll", "Fenster"); info.addDefaultKeypress ('b', ctrl); info.addDefaultKeypress ('w', ctrl | shift); break;
+        case viewOutputs: set ("Video-Ausgabe zeigen", "Fenster"); info.setTicked (controller.stages().areOutputsVisible()); info.addDefaultKeypress ('o', ctrl | alt); break;
         case viewShowMode: set ("Show-Modus (Bearbeiten sperren)", "Fenster"); info.setTicked (controller.showMode); info.addDefaultKeypress (KP::F12Key, 0); break;
         case viewFollowPlayhead: set ("Auswahl setzt Playhead", "Fenster"); info.setTicked (selection.followPlayhead); break;
+
+        // ---- Bedienung wie QLab 5
+        case qEditNumber: set ("Cue-Nummer bearbeiten", "Bearbeiten", edit && sel); info.addDefaultKeypress ('n', 0); break;
+        case qEditName: set ("Cue-Name bearbeiten", "Bearbeiten", edit && sel); info.addDefaultKeypress ('q', 0); break;
+        case qEditNotes: set ("Notizen bearbeiten …", "Bearbeiten", edit && sel); info.addDefaultKeypress ('o', 0); break;
+        case qEditTarget: set ("Ziel bearbeiten", "Bearbeiten", edit && sel); info.addDefaultKeypress ('t', 0); break;
+        case qEditPreWait: set ("Pre-Wait bearbeiten", "Bearbeiten", edit && sel); info.addDefaultKeypress ('e', 0); break;
+        case qEditAction: set ("Dauer bearbeiten", "Bearbeiten", edit && sel); info.addDefaultKeypress ('d', 0); break;
+        case qEditPostWait: set ("Post-Wait bearbeiten", "Bearbeiten", edit && sel); info.addDefaultKeypress ('w', 0); break;
+        case qCycleContinue: set ("Fortsetzung wechseln (keine / Auto-Continue / Auto-Follow)", "Bearbeiten", edit && sel); info.addDefaultKeypress ('c', 0); break;
+        case qFlag: set ("Markieren / Markierung entfernen", "Bearbeiten", edit && sel); info.addDefaultKeypress ('f', 0); break;
+        case qDeleteNumbers: set ("Nummern der Auswahl löschen", "Werkzeuge", edit && sel); info.addDefaultKeypress ('d', ctrl); break;
+        case qMoveUp: set ("Auswahl nach oben verschieben", "Bearbeiten", edit && sel); info.addDefaultKeypress (KP::upKey, ctrl | alt); break;
+        case qMoveDown: set ("Auswahl nach unten verschieben", "Bearbeiten", edit && sel); info.addDefaultKeypress (KP::downKey, ctrl | alt); break;
+        case qLoadSelected: set ("Ausgewählten Cue laden", "Wiedergabe", sel); info.addDefaultKeypress ('l', 0); break;
+        case qPanicSelected: set ("Ausgewählte Cues ausblenden (S zweimal = sofort)", "Wiedergabe", sel); info.addDefaultKeypress ('s', 0); break;
+        case qSelectNext: set ("Nächsten Cue auswählen", "Fenster"); info.addDefaultKeypress (KP::downKey, ctrl); break;
+        case qSelectPrev: set ("Vorherigen Cue auswählen", "Fenster"); info.addDefaultKeypress (KP::upKey, ctrl); break;
+        case qPlayheadNextSeq: set ("Playhead zur nächsten Sequenz", "Wiedergabe"); symbol ('='); break;
+        case qPlayheadPrevSeq: set ("Playhead zur vorherigen Sequenz", "Wiedergabe"); symbol ('-'); break;
+        case qExpandAll: set ("Alle Gruppen aufklappen", "Fenster"); symbol ('>'); break;
+        case qCollapseAll: set ("Alle Gruppen zuklappen", "Fenster"); symbol ('<'); break;
+        case qEditMode: set ("Bearbeiten-Modus", "Fenster"); info.setTicked (! controller.showMode); info.addDefaultKeypress ('[', ctrl | shift); break;
+        case qShowModeOn: set ("Show-Modus", "Fenster"); info.setTicked (controller.showMode); info.addDefaultKeypress (']', ctrl | shift); break;
+        case qSelectCue: set ("Cue auswählen …", "Fenster"); info.addDefaultKeypress ('j', ctrl); break;
+        case qPlayheadToCue: set ("Playhead auf Cue …", "Wiedergabe"); info.addDefaultKeypress ('j', ctrl | alt); break;
+        case qLevelsFromTarget: set ("Pegel vom Ziel übernehmen (Fade-Cue)", "Werkzeuge", edit && sel); info.addDefaultKeypress ('t', ctrl | shift); break;
+        case qGeometryFromTarget: set ("Geometrie vom Ziel übernehmen (Fade-Cue)", "Werkzeuge", edit && sel); info.addDefaultKeypress ('v', ctrl | alt | shift); break;
+        case qToggleInspector: set ("Inspector", "Fenster"); info.setTicked (! inspectorHidden); info.addDefaultKeypress ('i', ctrl); break;
+        case qToggleSidebar: set ("Listen und laufende Cues", "Fenster"); info.setTicked (! sidebarHidden); info.addDefaultKeypress ('l', ctrl); break;
         default: break;
     }
 }
@@ -582,7 +643,10 @@ bool MainComponent::perform (const InvocationInfo& info)
             }
             break;
         }
-        case playPanic: controller.panic(); break;
+        case playPanic:
+            if (doubleTap (lastPanicTap)) controller.stopAll(); // Esc zweimal = sofort stoppen
+            else controller.panic();
+            break;
         case playStopAll: controller.stopAll(); break;
         case playPauseAll: controller.pauseAll(); break;
         case playResumeAll: controller.resumeAll(); break;
@@ -594,6 +658,50 @@ bool MainComponent::perform (const InvocationInfo& info)
         case playheadUp: movePlayhead (-1); break;
         case playheadDown: movePlayhead (1); break;
 
+        // ---- Bedienung wie QLab 5
+        case qEditNumber: cueList.startEdit (selection.primary(), CueListView::EditField::Number); break;
+        case qEditName: cueList.startEdit (selection.primary(), CueListView::EditField::Name); break;
+        case qEditTarget: cueList.startEdit (selection.primary(), CueListView::EditField::Target); break;
+        case qEditPreWait: cueList.startEdit (selection.primary(), CueListView::EditField::PreWait); break;
+        case qEditAction: cueList.startEdit (selection.primary(), CueListView::EditField::Action); break;
+        case qEditPostWait: cueList.startEdit (selection.primary(), CueListView::EditField::PostWait); break;
+        case qEditNotes: editNotes(); break;
+        case qCycleContinue:
+            editSelectedCues (tr ("Fortsetzung wechseln"), [] (Cue& c)
+            {
+                c.continueMode = c.continueMode == ContinueMode::None ? ContinueMode::AutoContinue
+                               : c.continueMode == ContinueMode::AutoContinue ? ContinueMode::AutoFollow : ContinueMode::None;
+            });
+            break;
+        case qFlag: editSelectedCues (tr ("Markierung"), [] (Cue& c) { c.flagged = ! c.flagged; }); break;
+        case qDeleteNumbers: editSelectedCues (tr ("Nummern löschen"), [] (Cue& c) { c.number.clear(); }); break;
+        case qMoveUp: cueList.moveSelection (-1); break;
+        case qMoveDown: cueList.moveSelection (1); break;
+        case qLoadSelected: for (auto& id : topLevelSelection()) controller.loadCue (id, 0.0); break;
+        case qPanicSelected:
+            if (doubleTap (lastPanicSelTap)) for (auto& id : topLevelSelection()) controller.stopCue (id);
+            else for (auto& id : topLevelSelection()) controller.panicCue (id);
+            break;
+        case qSelectNext: case qSelectPrev:
+        {
+            // Auswahl in Anzeigereihenfolge verschieben; der Playhead folgt nur, wenn „Auswahl setzt Playhead“ an ist
+            const CueId next = cueList.neighbour (selection.primary(), info.commandID == qSelectNext ? 1 : -1);
+            if (! next.empty()) { selection.setSingle (next); cueList.scrollToCue (next); }
+            break;
+        }
+        case qPlayheadNextSeq: movePlayheadToSequence (1); break;
+        case qPlayheadPrevSeq: movePlayheadToSequence (-1); break;
+        case qExpandAll: cueList.setAllCollapsed (false); break;
+        case qCollapseAll: cueList.setAllCollapsed (true); break;
+        case qEditMode: if (controller.showMode) commands.invokeDirectly (viewShowMode, false); break;
+        case qShowModeOn: if (! controller.showMode) commands.invokeDirectly (viewShowMode, false); break;
+        case qSelectCue: selectCueByNumber (false); break;
+        case qPlayheadToCue: selectCueByNumber (true); break;
+        case qLevelsFromTarget: inspector.fadeFromTarget (true); break;
+        case qGeometryFromTarget: inspector.fadeFromTarget (false); break;
+        case qToggleInspector: inspectorHidden = ! inspectorHidden; inspector.setVisible (! inspectorHidden); resized(); repaint(); break;
+        case qToggleSidebar: sidebarHidden = ! sidebarHidden; activePanel.setVisible (! sidebarHidden); resized(); repaint(); break;
+
         case viewSettings:
         {
             bool ask;
@@ -603,7 +711,7 @@ bool MainComponent::perform (const InvocationInfo& info)
             }
             auto open = [this]
             {
-                if (settingsWindow == nullptr) settingsWindow = std::make_unique<SettingsWindow> (controller);
+                if (settingsWindow == nullptr) settingsWindow = std::make_unique<SettingsWindow> (controller, &commands);
                 settingsWindow->setVisible (true);
                 settingsWindow->toFront (true);
             };
@@ -1112,6 +1220,115 @@ void MainComponent::loadSelectedToTime ()
         if (r == 1 && parseTime (w->getTextEditorContents ("time"), t) && std::isfinite (t))
             controller.loadCue (id, t);
     }), true);
+}
+
+bool MainComponent::doubleTap (double& last)
+{
+    const double now = juce::Time::getMillisecondCounterHiRes() / 1000.0;
+    const bool twice = now - last < 0.5;
+    last = twice ? 0.0 : now;
+    return twice;
+}
+
+void MainComponent::editSelectedCues (const juce::String& label, std::function<void (Cue&)> fn)
+{
+    const auto ids = selection.cues();
+    if (ids.empty() || controller.showMode) return;
+    controller.edit (label, [ids, fn] (Workspace& w)
+    {
+        for (auto& id : ids)
+            if (Cue* c = w.find (id)) fn (*c);
+    });
+}
+
+void MainComponent::editNotes ()
+{
+    const CueId id = selection.primary();
+    juce::String notes;
+    {
+        app::ShowController::Guard g (controller.modelLock());
+        const Cue* c = controller.workspace().find (id);
+        if (c == nullptr) return;
+        notes = juce::String::fromUTF8 (c->notes.c_str());
+    }
+    auto* w = new juce::AlertWindow (tr ("Notizen"), {}, juce::MessageBoxIconType::NoIcon);
+    auto* ed = new juce::TextEditor();
+    ed->setMultiLine (true, true);
+    ed->setReturnKeyStartsNewLine (true);
+    ed->setFont (uiFont (14.0f));
+    ed->setText (notes, false);
+    ed->setSize (420, 160);
+    w->addCustomComponent (ed);
+    w->addButton ("OK", 1);
+    w->addButton (tr ("Abbrechen"), 0, juce::KeyPress (juce::KeyPress::escapeKey));
+    w->enterModalState (true, juce::ModalCallbackFunction::create ([this, id, ed, w] (int res)
+    {
+        juce::ignoreUnused (w);
+        if (res == 1)
+        {
+            const auto text = ed->getText().toStdString();
+            controller.edit (tr ("Notizen ändern"), [id, text] (Workspace& ws) { if (Cue* c = ws.find (id)) c->notes = text; });
+        }
+        delete ed;
+    }), true);
+    ed->grabKeyboardFocus();
+}
+
+void MainComponent::selectCueByNumber (bool setPlayhead)
+{
+    auto* w = new juce::AlertWindow (setPlayhead ? tr ("Playhead auf Cue") : tr ("Cue auswählen"), tr ("Cue-Nummer:"), juce::MessageBoxIconType::NoIcon);
+    w->addTextEditor ("n", {});
+    w->addButton ("OK", 1, juce::KeyPress (juce::KeyPress::returnKey));
+    w->addButton (tr ("Abbrechen"), 0, juce::KeyPress (juce::KeyPress::escapeKey));
+    w->enterModalState (true, juce::ModalCallbackFunction::create ([this, w, setPlayhead] (int res)
+    {
+        if (res != 1) return;
+        const auto number = w->getTextEditorContents ("n").trim().toStdString();
+        CueId id, list;
+        {
+            app::ShowController::Guard g (controller.modelLock());
+            if (const Cue* c = controller.workspace().findByNumber (number))
+            {
+                id = c->id;
+                const Cue* top = c;
+                while (top->parent != nullptr) top = top->parent; // oberste Ebene = Cue-Liste
+                list = top->id;
+                if (setPlayhead && ! list.empty()) controller.engine().setPlayhead (list, id);
+            }
+        }
+        if (id.empty())
+        {
+            juce::AlertWindow::showMessageBoxAsync (juce::MessageBoxIconType::WarningIcon, tr ("Cue auswählen"),
+                                                    tr ("Kein Cue mit der Nummer ") + juce::String::fromUTF8 (number.c_str()));
+            return;
+        }
+        revealCue (list, id);
+    }), true);
+}
+
+void MainComponent::movePlayheadToSequence (int delta)
+{
+    // Sequenz = Cue mit allen per Auto-Continue/-Follow angehängten Folgecues; Playhead springt zum Anfang der nächsten
+    CueId ph;
+    {
+        app::ShowController::Guard g (controller.modelLock());
+        auto& e = controller.engine();
+        for (int guard = 0; guard < 10000; ++guard)
+        {
+            const CueId before = e.playhead (selection.list);
+            if (delta < 0) e.playheadPrevious (selection.list);
+            else e.playheadNext (selection.list);
+            ph = e.playhead (selection.list);
+            if (ph == before || ph.empty()) break;
+            const Cue* c = controller.workspace().find (ph);
+            if (c == nullptr || c->parent == nullptr) break;
+            const int i = c->indexInParent();
+            const Cue* prev = i > 0 ? c->parent->children[(size_t) i - 1].get() : nullptr;
+            if (prev == nullptr || prev->continueMode == ContinueMode::None) break; // Anfang einer Sequenz
+        }
+    }
+    selection.setSingle (ph);
+    cueList.scrollToCue (ph);
 }
 
 void MainComponent::movePlayhead (int delta)

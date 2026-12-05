@@ -167,6 +167,36 @@ std::vector<FadeTarget> fadeTargetsFromCue (const Cue& t, bool levels, bool geom
     return out;
 }
 
+bool canSetActionDuration (const Cue& c)
+{
+    switch (c.type)
+    {
+        case CueType::Fade: case CueType::Wait: case CueType::Text: case CueType::Mic: case CueType::Light: case CueType::Timecode:
+            return true;
+        case CueType::Network: return c.network.fade.enabled;
+        case CueType::Midi: return c.midi.fade.enabled;
+        default: return false;
+    }
+}
+
+bool setActionDuration (Cue& c, double s)
+{
+    if (! canSetActionDuration (c) || ! std::isfinite (s) || s < 0.0) return false;
+    switch (c.type)
+    {
+        case CueType::Fade: c.fade.duration = s; break;
+        case CueType::Wait: c.control.waitDuration = s; break;
+        case CueType::Text: c.text.duration = s; break;
+        case CueType::Mic: c.mic.duration = s; break;
+        case CueType::Light: c.light.fadeTime = s; break;
+        case CueType::Timecode: c.timecode.duration = s; break;
+        case CueType::Network: c.network.fade.duration = s; break;
+        case CueType::Midi: c.midi.fade.duration = s; break;
+        default: return false;
+    }
+    return true;
+}
+
 bool cueMatches (const Cue& c, const std::string& needle, unsigned fields)
 {
     if (needle.empty()) return false;

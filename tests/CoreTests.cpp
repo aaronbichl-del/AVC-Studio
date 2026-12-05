@@ -1185,3 +1185,22 @@ TEST_CASE ("Eigene Fade-Kurve und Rate-Zeitlinie")
     CHECK (t.elapsedForPosition (2.25) == doctest::Approx (2.0));
     CHECK (t.elapsedForPosition (0.5) == doctest::Approx (0.5));
 }
+
+TEST_CASE ("Aktionsdauer direkt setzen (Taste D)")
+{
+    auto f = makeCue (CueType::Fade);
+    CHECK (setActionDuration (*f, 3.5));
+    CHECK (f->actionDuration() == doctest::Approx (3.5));
+    auto w = makeCue (CueType::Wait);
+    CHECK (setActionDuration (*w, 2.0));
+    CHECK (w->actionDuration() == doctest::Approx (2.0));
+    auto a = makeCue (CueType::Audio);
+    CHECK_FALSE (canSetActionDuration (*a));
+    CHECK_FALSE (setActionDuration (*a, 1.0));
+    auto n = makeCue (CueType::Network);
+    CHECK_FALSE (canSetActionDuration (*n));
+    n->network.fade.enabled = true;
+    CHECK (setActionDuration (*n, 4.0));
+    CHECK (n->actionDuration() == doctest::Approx (4.0));
+    CHECK_FALSE (setActionDuration (*f, -1.0));
+}

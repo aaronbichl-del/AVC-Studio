@@ -34,6 +34,11 @@ std::vector<FadeTarget> fadeTargetsFromCue (const Cue& target, bool levels, bool
 
 // Suchen: Treffer (ohne Groß-/Kleinschreibung) in Nummer, Name, Notizen oder Dateiname
 enum SearchField : unsigned { SearchNumber = 1, SearchName = 2, SearchNotes = 4, SearchFile = 8, SearchAll = 15 };
+// Aktionsdauer direkt setzen (Taste D wie in QLab): Fade, Wait, Text, Mikrofon, Licht, Timecode, Netzwerk-/MIDI-Fade.
+// false, wenn sich die Dauer des Cue-Typs nicht direkt einstellen lässt (z. B. Audio: folgt der Datei).
+bool canSetActionDuration (const Cue& c);
+bool setActionDuration (Cue& c, double seconds);
+
 bool cueMatches (const Cue& c, const std::string& needle, unsigned fields);
 // Ersetzt in Name und/oder Notizen; gibt die Anzahl der Ersetzungen zurück
 int replaceInCue (Cue& c, const std::string& find, const std::string& with, unsigned fields);

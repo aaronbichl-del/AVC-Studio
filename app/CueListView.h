@@ -25,8 +25,14 @@ public:
 
     void refresh ();
     void scrollToCue (const CueId& id);
+    CueId neighbour (const CueId& id, int delta) const; // sichtbare Nachbarzeile (leer am Rand)
     void selectAll ();
-    void startRename (const CueId& id, bool number);
+    // Zelle direkt bearbeiten (wie QLab: N, Q, T, E, D, W)
+    enum class EditField { Number, Name, Target, PreWait, Action, PostWait };
+    void startEdit (const CueId& id, EditField field);
+    void moveSelection (int delta);          // ausgewählte Cues eine Zeile hoch/runter (gleiche Ebene)
+    void setAllCollapsed (bool collapse);    // alle Gruppen auf- oder zuklappen
+    void startRename (const CueId& id, bool number) { startEdit (id, number ? EditField::Number : EditField::Name); }
 
     // Kontextmenü (wird von außen befüllt)
     std::function<void (const CueId& clicked, juce::Point<int> screenPos)> onContextMenu;

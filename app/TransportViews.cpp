@@ -573,15 +573,18 @@ void StatusBar::timerCallback ()
     workspace = controller.title();
     if (tick++ % 4 == 0)
     {
-        int n = 0;
+        int n = 0, cues = 0;
         app::ShowController::Guard g (controller.modelLock());
         auto& w = controller.workspace();
         w.forEach ([&] (Cue& c)
         {
+            if (c.type != CueType::CueList && c.type != CueType::CueCart) ++cues;
             if (isMediaCue (c.type)) { if (! controller.host().brokenReason (c).empty()) ++n; }
             else if (needsCueTarget (c.type) && w.find (controller.engine().effectiveTarget (c)) == nullptr) ++n;
         });
         problems = n;
+        cueCount = cues;
+        listCount = (int) w.lists.size();
     }
     repaint();
 }
@@ -612,7 +615,12 @@ void StatusBar::paint (juce::Graphics& g)
         g.setColour (juce::Colours::white);
         g.drawText (tr ("ÜBERSTEUERT"), ov, juce::Justification::centred);
     }
-    auto dev = r.removeFromLeft (r.getWidth());
+    // Mitte: Anzahl Cues und Listen (wie die Fußzeile in QLab)
+    g.setColour (colours::textDim);
+    g.drawText (juce::String (cueCount) + (cueCount == 1 ? tr (" Cue in ") : tr (" Cues in ")) + juce::String (listCount)
+                    + (listCount == 1 ? tr (" Liste") : tr (" Listen")),
+                r.withSizeKeepingCentre (260, r.getHeight()), juce::Justification::centred);
+    auto dev = r.removeFromLeft (std::max (0, r.getWidth() / 2 - 140));
     g.setColour (controller.devices().getCurrentAudioDevice() != nullptr ? colours::running : colours::preWait);
     g.fillEllipse (dev.removeFromLeft (8).toFloat().withSizeKeepingCentre (7, 7));
     dev.removeFromLeft (8);

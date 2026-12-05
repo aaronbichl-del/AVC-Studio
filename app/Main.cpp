@@ -6,7 +6,7 @@
 
 namespace avc::ui
 {
-class MainWindow : public juce::DocumentWindow
+class MainWindow : public juce::DocumentWindow, private juce::ChangeListener
 {
 public:
     MainWindow (app::ShowController& controller, juce::ApplicationCommandManager& commands)
@@ -19,6 +19,11 @@ public:
         commands.registerAllCommandsForTarget (main);
         commands.setFirstCommandTarget (main);
         addKeyListener (commands.getKeyMappings());
+        // eigene Tastenbelegung des Benutzers laden und bei Änderungen speichern
+        keyMap = &commands;
+        if (auto xml = juce::XmlDocument::parse (keyFile()))
+            commands.getKeyMappings()->restoreFromXml (*xml);
+        commands.getKeyMappings()->addChangeListener (this);
         setMenuBar (main, 26);
         setResizable (true, true);
         setResizeLimits (1000, 650, 10000, 10000);
@@ -28,7 +33,26 @@ public:
         main->grabKeyboardFocus();
     }
 
-    ~MainWindow() override { setMenuBar (nullptr); }
+    ~MainWindow() override
+    {
+        if (keyMap != nullptr) keyMap->getKeyMappings()->removeChangeListener (this);
+        setMenuBar (nullptr);
+    }
+
+    static juce::File keyFile ()
+    {
+        return juce::File::getSpecialLocation (juce::File::userApplicationDataDirectory).getChildFile ("AVC Studio").getChildFile ("keys.xml");
+    }
+    void changeListenerCallback (juce::ChangeBroadcaster*) override
+    {
+        // nur Abweichungen vom Standard speichern (neue Standardtasten späterer Versionen gelten weiter)
+        if (auto xml = keyMap->getKeyMappings()->createXml (true))
+        {
+            keyFile().getParentDirectory().createDirectory();
+            xml->writeTo (keyFile());
+        }
+    }
+    juce::ApplicationCommandManager* keyMap = nullptr;
 
     void closeButtonPressed () override { juce::JUCEApplication::getInstance()->systemRequestedQuit(); }
     MainComponent& main () { return *component; }
@@ -47,6 +71,27 @@ public:
     void initialise (const juce::String& commandLine) override
     {
         juce::LookAndFeel::setDefaultLookAndFeel (&lookAndFeel);
+        // Texte in JUCE-Bausteinen (Tastenbelegung, Dateiauswahl) auf Deutsch
+        juce::LocalisedStrings::setCurrentMappings (new juce::LocalisedStrings (juce::String::fromUTF8 (
+            "language: German\n"
+            "\"reset to defaults\" = \"Standard wiederherstellen\"\n"
+            "\"Reset to defaults\" = \"Standard wiederherstellen\"\n"
+            "\"Are you sure you want to reset all the key-mappings to their default state?\" = \"Alle Tastenbelegungen auf den Standard zurücksetzen?\"\n"
+            "\"Reset\" = \"Zurücksetzen\"\n"
+            "\"Cancel\" = \"Abbrechen\"\n"
+            "\"OK\" = \"OK\"\n"
+            "\"Key\" = \"Taste\"\n"
+            "\"Adds a new key-mapping\" = \"Neue Taste hinzufügen\"\n"
+            "\"New key-mapping\" = \"Neue Taste\"\n"
+            "\"Change key-mapping\" = \"Taste ändern\"\n"
+            "\"Change this key-mapping\" = \"Diese Taste ändern\"\n"
+            "\"Click to change this key-mapping\" = \"Klicken, um die Taste zu ändern\"\n"
+            "\"Remove this key-mapping\" = \"Diese Taste entfernen\"\n"
+            "\"Please press a key combination now...\" = \"Bitte jetzt die Tastenkombination drücken …\"\n"
+            "\"Currently assigned to \\\"CMDN\\\"\" = \"Bisher belegt durch \\\"CMDN\\\"\"\n"
+            "\"This key is already assigned to the command \\\"CMDN\\\"\" = \"Diese Taste gehört schon zum Befehl \\\"CMDN\\\"\"\n"
+            "\"Do you want to re-assign it to this new command instead?\" = \"Soll sie stattdessen diesem Befehl zugeordnet werden?\"\n"
+            "\"Re-assign\" = \"Neu zuordnen\"\n"), false));
         // Werkzeug: AVC_LOGO_PNG=<datei> schreibt das Logo (Symbol), AVC_LOGO_FRAMES=<ordner> die Animation als Einzelbilder
         if (renderLogo())
         {

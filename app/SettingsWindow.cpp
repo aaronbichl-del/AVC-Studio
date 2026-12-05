@@ -684,7 +684,7 @@ namespace
     };
 } // namespace
 
-SettingsComponent::SettingsComponent (app::ShowController& c)
+SettingsComponent::SettingsComponent (app::ShowController& c, juce::ApplicationCommandManager* commands)
 {
     tabs.addTab (tr ("Audiogerät"), colours::panel, new DevicePage (c), true);
     tabs.addTab (tr ("Audio-Patches"), colours::panel, new PatchPage (c), true);
@@ -694,17 +694,19 @@ SettingsComponent::SettingsComponent (app::ShowController& c)
     tabs.addTab (tr ("Licht"), colours::panel, new LightPatchEditor (c), true);
     tabs.addTab (tr ("Plugins"), colours::panel, makePluginListPage (c).release(), true);
     tabs.addTab (tr ("Workspace"), colours::panel, new WorkspacePage (c), true);
+    if (commands != nullptr) // Tastenbelegung ändern (wie die Key Map in QLab); gespeichert je Benutzer
+        tabs.addTab (tr ("Tastenbelegung"), colours::panel, new juce::KeyMappingEditorComponent (*commands->getKeyMappings(), true), true);
     addAndMakeVisible (tabs);
     setSize (900, 620);
 }
 
 void SettingsComponent::resized () { tabs.setBounds (getLocalBounds()); }
 
-SettingsWindow::SettingsWindow (app::ShowController& c)
+SettingsWindow::SettingsWindow (app::ShowController& c, juce::ApplicationCommandManager* commands)
     : juce::DocumentWindow (tr ("Einstellungen"), colours::panel, juce::DocumentWindow::closeButton)
 {
     setUsingNativeTitleBar (true);
-    setContentOwned (new SettingsComponent (c), true);
+    setContentOwned (new SettingsComponent (c, commands), true);
     setResizable (true, false);
     centreWithSize (900, 620);
 }
