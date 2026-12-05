@@ -63,6 +63,14 @@ bool AppHost::refreshMediaInfo (Cue& c)
             }
         }
     }
+    if (c.type == CueType::MidiFile && ! c.midiFile.file.empty())
+    {
+        ShowControl::MidiEvents ev;
+        double dur = 0.0;
+        std::string err;
+        if (ShowControl::loadMidiFile (c.midiFile.file, ev, dur, err))
+            set (c.midiFile.fileDuration, dur);
+    }
     if (c.type == CueType::Video && ! c.video.file.empty())
     {
         auto m = probe (c.video.file);
@@ -127,6 +135,10 @@ std::string AppHost::brokenReason (const Cue& c)
             if (c.mic.inputs.empty()) return "Keine Eingänge gewählt";
             if (ws.findPatch (c.mic.patch) == nullptr) return "Kein Audio-Patch gewählt";
             return {};
+        case CueType::MidiFile:
+            if (c.midiFile.file.empty()) return "Keine Datei gewählt";
+            if (! juce::File (juce::String::fromUTF8 (c.midiFile.file.c_str())).existsAsFile()) return "Datei fehlt";
+            return control != nullptr ? control->brokenReason (c) : "Show Control nicht verfügbar";
         case CueType::Timecode:
             if (c.timecode.output == TimecodeOutput::Ltc)
             {
@@ -232,6 +244,11 @@ void AppHost::start (InstanceId id, const Cue& c, double atTime, double offset)
         if (control != nullptr) control->startTimecode (id, c, atTime, offset);
         return;
     }
+    if (c.type == CueType::MidiFile)
+    {
+        if (control != nullptr) control->startMidiFile (id, c, atTime, offset);
+        return;
+    }
     if (c.type == CueType::Light)
     {
         if (dmx != nullptr) dmx->start (id, c, atTime);
@@ -306,7 +323,7 @@ void AppHost::stop (InstanceId id, double at)
 {
     audio.stop (id, at);
     video.stop (id, at);
-    if (control != nullptr) control->stopTimecode (id, at);
+    if (control != nullptr) { control->stopTimecode (id, at); control->stopMidiFile (id, at); }
     if (dmx != nullptr) dmx->stop (id, at);
 }
 
@@ -314,7 +331,7 @@ void AppHost::pause (InstanceId id, double at)
 {
     audio.pause (id, at);
     video.pause (id, at);
-    if (control != nullptr) control->pauseTimecode (id, at);
+    if (control != nullptr) { control->pauseTimecode (id, at); control->pauseMidiFile (id, at); }
     if (dmx != nullptr) dmx->pause (id, at);
 }
 
@@ -322,7 +339,7 @@ void AppHost::resume (InstanceId id, double at)
 {
     audio.resume (id, at);
     video.resume (id, at);
-    if (control != nullptr) control->resumeTimecode (id, at);
+    if (control != nullptr) { control->resumeTimecode (id, at); control->resumeMidiFile (id, at); }
     if (dmx != nullptr) dmx->resume (id, at);
 }
 
@@ -370,6 +387,8 @@ std::optional<double> AppHost::finishedAt (InstanceId id)
         r = dmx != nullptr ? dmx->finishedAt (id) : std::optional<double> (0.0);
     else if (t == CueType::Timecode)
         r = control != nullptr ? control->timecodeFinishedAt (id) : std::optional<double> (0.0);
+    else if (t == CueType::MidiFile)
+        r = control != nullptr ? control->midiFileFinishedAt (id) : std::optional<double> (0.0);
     else if (t == CueType::Audio || t == CueType::Mic)
     {
         r = audio.finishedAt (id);

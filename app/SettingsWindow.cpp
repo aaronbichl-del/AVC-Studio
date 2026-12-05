@@ -731,7 +731,7 @@ void StatusComponent::relink ()
         {
             w.forEach ([&] (Cue& c)
             {
-                std::string* path = c.type == CueType::Audio ? &c.audio.file : c.type == CueType::Video ? &c.video.file : nullptr;
+                std::string* path = c.type == CueType::Audio ? &c.audio.file : c.type == CueType::Video ? &c.video.file : c.type == CueType::MidiFile ? &c.midiFile.file : nullptr;
                 if (path == nullptr || path->empty()) return;
                 const juce::File f (juce::String::fromUTF8 (path->c_str()));
                 if (f.existsAsFile()) return;
@@ -764,7 +764,7 @@ void StatusComponent::collect ()
             app::ShowController::Guard g (controller.modelLock());
             controller.workspace().forEach ([&] (Cue& c)
             {
-                const std::string& p = c.type == CueType::Audio ? c.audio.file : c.type == CueType::Video ? c.video.file : std::string();
+                const std::string& p = c.type == CueType::Audio ? c.audio.file : c.type == CueType::Video ? c.video.file : c.type == CueType::MidiFile ? c.midiFile.file : std::string();
                 if (p.empty() || mapping.count (p)) return;
                 const juce::File src (juce::String::fromUTF8 (p.c_str()));
                 if (! src.existsAsFile()) return;
@@ -801,7 +801,7 @@ void StatusComponent::collect ()
             {
                 w.forEach ([&] (Cue& c)
                 {
-                    std::string* path = c.type == CueType::Audio ? &c.audio.file : c.type == CueType::Video ? &c.video.file : nullptr;
+                    std::string* path = c.type == CueType::Audio ? &c.audio.file : c.type == CueType::Video ? &c.video.file : c.type == CueType::MidiFile ? &c.midiFile.file : nullptr;
                     if (path == nullptr) return;
                     auto it = map.find (*path);
                     if (it != map.end()) *path = it->second.getFullPathName().toStdString();

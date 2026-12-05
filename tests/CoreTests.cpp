@@ -5,6 +5,7 @@
 
 #include "avc/Engine.h"
 #include "avc/CueTools.h"
+#include "avc/MidiFilePlayback.h"
 #include "avc/Osc.h"
 #include "avc/ObjectAudio.h"
 #include "avc/Timecode.h"
@@ -971,4 +972,48 @@ TEST_CASE ("Fade-Cue mit Pfad schickt zwei Pfad-Rampen, Rate-Fade überlässt da
     CHECK (p.pathX == ParamId { ParamId::Kind::ObjectX, 0 });
     CHECK (p.path.size() == 3);
     CHECK (p.path[2][1] == -1.0);
+}
+
+// ===================================================================== MIDI-Datei
+
+TEST_CASE ("MIDI-Datei: Tempo, Durchläufe, Pause und Einstieg mitten in der Datei")
+{
+    const std::vector<double> times { 0.0, 0.5, 1.0 };
+    MidiFilePlayback p;
+    p.start (&times, 1.5, 2.0, 2, 10.0, 0.0);
+    std::vector<std::pair<double, size_t>> sent;
+    bool ended = false;
+    for (double t = 9.9; t < 12.0; t += 0.01)
+        ended = p.run (t, [&] (size_t i) { sent.push_back ({ t, i }); }) || ended;
+    CHECK (ended);
+    REQUIRE (sent.size() == 6);
+    CHECK (sent[1].first == doctest::Approx (10.25).epsilon (0.002)); // 0,5 s Datei bei Tempo 2
+    CHECK (sent[3].second == 0);                                       // zweiter Durchlauf
+    CHECK (sent[3].first == doctest::Approx (10.75).epsilon (0.002));
+    CHECK (*p.finishedAt() == doctest::Approx (11.5));
+
+    // Pause verschiebt alles
+    MidiFilePlayback q;
+    q.start (&times, 1.5, 1.0, 1, 0.0, 0.0);
+    int n = 0;
+    q.run (0.2, [&] (size_t) { ++n; });
+    q.pause (0.2);
+    q.run (5.0, [&] (size_t) { ++n; });
+    CHECK (n == 1);
+    q.resume (5.0);
+    q.run (5.35, [&] (size_t) { ++n; });
+    CHECK (n == 2); // 0,5 s Dateizeit nach 0,3 s Wiedergabe nach der Pause
+    q.run (10.0, [&] (size_t) { ++n; });
+    CHECK (*q.finishedAt() == doctest::Approx (6.3));
+
+    // Laden bei Zeit: Einstieg bei 0,7 s, endlos
+    MidiFilePlayback r;
+    r.start (&times, 1.5, 1.0, -1, 0.0, 0.7);
+    std::vector<size_t> idx;
+    r.run (0.31, [&] (size_t i) { idx.push_back (i); });
+    CHECK (idx == std::vector<size_t> { 2 });
+    r.run (100.0, [&] (size_t i) { idx.push_back (i); });
+    CHECK_FALSE (r.finishedAt().has_value());
+    r.stop (100.0);
+    CHECK (r.run (100.0, [] (size_t) {}));
 }

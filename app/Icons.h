@@ -210,6 +210,7 @@ inline Icon iconFor (CueType t)
         case CueType::Mic: return Icon::Mic;       case CueType::Light: return Icon::Light;   case CueType::Network: return Icon::Network;
         case CueType::Midi: return Icon::Midi;     case CueType::Timecode: return Icon::Timecode; case CueType::Script: return Icon::Script;
         case CueType::Camera: return Icon::Camera;
+        case CueType::MidiFile: return Icon::Midi;
     }
     return Icon::Memo;
 }
@@ -228,7 +229,7 @@ inline juce::Colour colourFor (CueType t)
         case CueType::Wait:  return juce::Colour (0xfffacc15);
         case CueType::Mic:   return juce::Colour (0xffffa94d);
         case CueType::Light: return juce::Colour (0xfffde68a);
-        case CueType::Network: case CueType::Midi: case CueType::Timecode: return juce::Colour (0xff93c5fd);
+        case CueType::Network: case CueType::Midi: case CueType::MidiFile: case CueType::Timecode: return juce::Colour (0xff93c5fd);
         case CueType::Script: return juce::Colour (0xffd4d4d6);
         default:             return juce::Colour (0xffff7a59);
     }

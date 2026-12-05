@@ -604,6 +604,7 @@ void ShowController::addMediaFiles (const juce::StringArray& paths, Cue* insertA
             CueType type;
             if (audioExt.contains (ext)) type = CueType::Audio;
             else if (videoExt.contains (ext)) type = CueType::Video;
+            else if (ext == "mid" || ext == "midi" || ext == "smf") type = CueType::MidiFile;
             else continue;
             auto c = makeCue (type);
             c->number = w.nextNumber (prev);
@@ -612,6 +613,8 @@ void ShowController::addMediaFiles (const juce::StringArray& paths, Cue* insertA
                 c->audio.file = p.toStdString();
                 if (! w.settings.patches.empty()) c->audio.patch = w.settings.patches.front().id;
             }
+            else if (type == CueType::MidiFile)
+                c->midiFile.file = p.toStdString();
             else
             {
                 c->video.file = p.toStdString();

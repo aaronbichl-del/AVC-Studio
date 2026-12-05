@@ -200,7 +200,8 @@ namespace
     class FileChooserRow : public juce::Component
     {
     public:
-        FileChooserRow (Inspector& i, bool video) : insp (i), isVideo (video)
+        // kind: 0 = Audio, 1 = Video, 2 = MIDI-Datei
+        FileChooserRow (Inspector& i, int k) : insp (i), kind (k)
         {
             name.setColour (juce::Label::textColourId, colours::text);
             choose.setButtonText (tr ("Wählen …"));
@@ -213,7 +214,7 @@ namespace
         }
         void reload ()
         {
-            path = insp.read<juce::String> ([this] (const Cue& c) { return juce::String::fromUTF8 ((isVideo ? c.video.file : c.audio.file).c_str()); });
+            path = insp.read<juce::String> ([this] (const Cue& c) { return juce::String::fromUTF8 ((kind == 1 ? c.video.file : kind == 2 ? c.midiFile.file : c.audio.file).c_str()); });
             name.setText (path.isEmpty() ? tr ("– keine Datei –") : path, juce::dontSendNotification);
             reveal.setEnabled (path.isNotEmpty());
         }
@@ -229,25 +230,26 @@ namespace
     private:
         void pick ()
         {
-            const juce::String pattern = isVideo ? "*.mov;*.mp4;*.m4v;*.avi;*.mkv;*.mxf;*.png;*.jpg;*.jpeg;*.bmp;*.tif;*.tiff"
-                                                 : "*.wav;*.aif;*.aiff;*.flac;*.mp3;*.ogg;*.m4a;*.aac;*.caf;*.w64";
+            const juce::String pattern = kind == 1 ? "*.mov;*.mp4;*.m4v;*.avi;*.mkv;*.mxf;*.png;*.jpg;*.jpeg;*.bmp;*.tif;*.tiff"
+                                       : kind == 2 ? "*.mid;*.midi;*.smf"
+                                                   : "*.wav;*.aif;*.aiff;*.flac;*.mp3;*.ogg;*.m4a;*.aac;*.caf;*.w64";
             chooser = std::make_unique<juce::FileChooser> (tr ("Datei wählen"), juce::File (path).getParentDirectory(), pattern);
             chooser->launchAsync (juce::FileBrowserComponent::openMode | juce::FileBrowserComponent::canSelectFiles, [this] (const juce::FileChooser& fc)
             {
                 const auto f = fc.getResult();
                 if (f == juce::File()) return;
                 const std::string p = f.getFullPathName().toStdString();
-                const bool vid = isVideo;
+                const int k = kind;
                 auto& host = insp.controller.host();
-                insp.write (tr ("Datei wählen"), [p, vid, &host] (Cue& c)
+                insp.write (tr ("Datei wählen"), [p, k, &host] (Cue& c)
                 {
-                    (vid ? c.video.file : c.audio.file) = p;
+                    (k == 1 ? c.video.file : k == 2 ? c.midiFile.file : c.audio.file) = p;
                     host.refreshMediaInfo (c);
                 }, nullptr, false);
             });
         }
         Inspector& insp;
-        bool isVideo;
+        int kind;
         juce::String path;
         juce::Label name;
         juce::TextButton choose, reveal;
@@ -381,6 +383,7 @@ void Inspector::rebuild ()
         case CueType::Audio: buildAudio(); break;
         case CueType::Video: buildVideo (false); break;
         case CueType::Camera: buildVideo (true); break;
+        case CueType::MidiFile: buildMidiFile (*addPage (tr ("MIDI-Datei"))); break;
         case CueType::Text:
             buildText (*addPage (tr ("Text")));
             buildGeometry (*addPage (tr ("Geometrie")), true);
@@ -1046,6 +1049,45 @@ void Inspector::buildVideo (bool camera)
     auto reset = std::make_unique<juce::TextButton> (tr ("Effekte zurücksetzen"));
     reset->onClick = [this] { write (tr ("Effekte zurücksetzen"), [] (Cue& c) { c.video.effects = VideoEffects {}; }, nullptr); };
     fx.add (std::make_unique<CustomProp> (juce::String(), std::move (reset)));
+}
+
+void Inspector::buildMidiFile (PropPage& p)
+{
+    auto file = std::make_unique<FileChooserRow> (*this, 2);
+    auto* fileRaw = file.get();
+    p.add (std::make_unique<CustomProp> (tr ("Datei"), std::move (file), 28, [fileRaw] { fileRaw->reload(); }));
+    auto info = std::make_unique<juce::Label>();
+    auto* infoRaw = info.get();
+    p.add (std::make_unique<CustomProp> (tr ("Länge"), std::move (info), 24, [this, infoRaw]
+    {
+        infoRaw->setText (formatTime (read<double> ([] (const Cue& c) { return c.midiFile.fileDuration; })), juce::dontSendNotification);
+    }));
+    p.add (std::make_unique<TextProp> (tr ("Tempo (Faktor)"),
+        [this] { return num (read<double> ([] (const Cue& c) { return c.midiFile.rate; }), 3); },
+        [this] (const juce::String& t)
+        {
+            double v;
+            if (! parseNumber (t, v) || v <= 0.0) return false;
+            v = juce::jlimit (0.03, 33.0, v);
+            write (tr ("Tempo ändern"), [v] (Cue& c) { c.midiFile.rate = v; }, nullptr);
+            return true;
+        }));
+    p.add (std::make_unique<TextProp> (tr ("Durchläufe"),
+        [this] { const int n = read<int> ([] (const Cue& c) { return c.midiFile.playCount; }); return n < 0 ? juce::String::fromUTF8 ("endlos") : juce::String (n); },
+        [this] (const juce::String& t)
+        {
+            const auto v = t.trim().toLowerCase();
+            int n;
+            if (v == "endlos" || v == "-1" || v == juce::String::fromUTF8 ("∞")) n = -1;
+            else if (v.containsOnly ("0123456789") && v.getIntValue() >= 1) n = v.getIntValue();
+            else return false;
+            write (tr ("Durchläufe ändern"), [n] (Cue& c) { c.midiFile.playCount = n; }, nullptr);
+            return true;
+        }));
+    auto hint = std::make_unique<juce::Label> (juce::String(), tr ("Spielt eine Standard-MIDI-Datei über den MIDI-Ausgang aus den Einstellungen. Beim Stoppen gehen alle Noten aus."));
+    hint->setColour (juce::Label::textColourId, colours::textDim);
+    hint->setMinimumHorizontalScale (1.0f);
+    p.add (std::make_unique<CustomProp> (juce::String(), std::move (hint), 40));
 }
 
 void Inspector::buildCameraSource (PropPage& p)

@@ -30,6 +30,7 @@ add_library(avc_core STATIC
     core/avc/ObjectAudio.cpp core/avc/ObjectAudio.h
     core/avc/CueTools.cpp core/avc/CueTools.h
     core/avc/Osc.cpp core/avc/Osc.h
+    core/avc/MidiFilePlayback.h
     core/avc/UndoStack.h)
 target_include_directories(avc_core PUBLIC core third_party)
 

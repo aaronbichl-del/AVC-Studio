@@ -224,6 +224,15 @@ struct CameraParams
     std::string device; // Gerätename (Windows: DirectShow-Anzeigename), „lavfi:…“ = Testbild
 };
 
+// MIDI-Datei (Standard-MIDI-File) über den MIDI-Ausgang abspielen
+struct MidiFileParams
+{
+    std::string file;
+    double rate = 1.0;          // Tempo-Faktor
+    int playCount = 1;          // −1 = endlos
+    double fileDuration = 0.0;  // aus der Datei
+};
+
 struct ScriptParams
 {
     std::string code = "// avc.go(); avc.start(\"5\");";
@@ -272,6 +281,7 @@ struct Cue
     TimecodeParams timecode;
     ScriptParams script;
     CameraParams camera;
+    MidiFileParams midiFile;
 
     std::vector<std::unique_ptr<Cue>> children; // Group, CueList, CueCart
     Cue* parent = nullptr;                      // nicht besitzend

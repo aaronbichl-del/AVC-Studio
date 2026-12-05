@@ -80,6 +80,15 @@ public:
     void pauseTimecode (InstanceId id, double atTime);
     void resumeTimecode (InstanceId id, double atTime);
     std::optional<double> timecodeFinishedAt (InstanceId id);
+    // MIDI-Datei-Cues
+    void startMidiFile (InstanceId id, const Cue& c, double atTime, double offset);
+    void stopMidiFile (InstanceId id, double atTime);
+    void pauseMidiFile (InstanceId id, double atTime);
+    void resumeMidiFile (InstanceId id, double atTime);
+    std::optional<double> midiFileFinishedAt (InstanceId id);
+    // MIDI-Datei lesen: Ereignisse (Sekunden, sortiert, ohne Meta-Ereignisse) und Länge
+    using MidiEvents = std::vector<std::pair<double, juce::MidiMessage>>;
+    static bool loadMidiFile (const std::string& path, MidiEvents& events, double& duration, std::string& error);
 
     // ---- vom Audio-Thread: LTC am gewählten Eingang erkennen (ohne Sperren, ohne Allokation)
     void processAudioInput (const float* const* inputs, int numInputs, int numSamples, double sampleRate);

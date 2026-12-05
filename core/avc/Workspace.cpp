@@ -225,6 +225,10 @@ namespace
                               { "duration", num (t.duration) } };
                 break;
             }
+            case CueType::MidiFile:
+                j["midiFile"] = { { "file", storePath (c.midiFile.file) }, { "rate", c.midiFile.rate }, { "playCount", c.midiFile.playCount },
+                                  { "duration", c.midiFile.fileDuration } };
+                break;
             case CueType::Fade:
             {
                 json targets = json::array();
@@ -516,6 +520,13 @@ namespace
             c->timecode.patch = get<std::string> (*it, "patch", "");
             c->timecode.channel = std::clamp ((int) getNum (*it, "channel", 0.0), 0, 63);
             c->timecode.levelDb = getNum (*it, "levelDb", -10.0);
+        }
+        if (auto it = j.find ("midiFile"); it != j.end() && it->is_object())
+        {
+            c->midiFile.file = resolve (get<std::string> (*it, "file", ""));
+            c->midiFile.rate = std::clamp (getNum (*it, "rate", 1.0), 0.03, 33.0);
+            c->midiFile.playCount = std::max (-1, (int) getNum (*it, "playCount", 1.0));
+            c->midiFile.fileDuration = std::max (0.0, getNum (*it, "duration", 0.0));
         }
         if (auto it = j.find ("camera"); it != j.end() && it->is_object())
             c->camera.device = get<std::string> (*it, "device", "");

@@ -33,7 +33,7 @@ namespace
         { CueType::Reset, "reset" }, { CueType::GoTo, "goto" }, { CueType::Target, "target" }, { CueType::Arm, "arm" },
         { CueType::Disarm, "disarm" }, { CueType::Devamp, "devamp" }, { CueType::Wait, "wait" }, { CueType::Memo, "memo" },
         { CueType::Mic, "mic" }, { CueType::Light, "light" }, { CueType::Network, "network" }, { CueType::Midi, "midi" },
-        { CueType::Timecode, "timecode" }, { CueType::Script, "script" }, { CueType::Camera, "camera" }
+        { CueType::Timecode, "timecode" }, { CueType::Script, "script" }, { CueType::Camera, "camera" }, { CueType::MidiFile, "midiFile" }
     };
     const std::pair<MidiKind, const char*> midiKinds[] = {
         { MidiKind::NoteOn, "noteOn" }, { MidiKind::NoteOff, "noteOff" }, { MidiKind::ControlChange, "cc" },
@@ -128,13 +128,14 @@ const char* displayName (CueType t)
         case CueType::Timecode: return "Timecode";
         case CueType::Script:  return "Script";
         case CueType::Camera:  return "Kamera";
+        case CueType::MidiFile: return "MIDI-Datei";
     }
     return "?";
 }
 
 bool isMediaCue (CueType t)
 {
-    return t == CueType::Audio || t == CueType::Video || t == CueType::Text || t == CueType::Mic || t == CueType::Light || t == CueType::Timecode || t == CueType::Camera;
+    return t == CueType::Audio || t == CueType::Video || t == CueType::Text || t == CueType::Mic || t == CueType::Light || t == CueType::Timecode || t == CueType::Camera || t == CueType::MidiFile;
 }
 bool isInstantHostCue (CueType t) { return t == CueType::Network || t == CueType::Midi || t == CueType::Script; }
 

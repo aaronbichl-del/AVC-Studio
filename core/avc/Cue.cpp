@@ -3,6 +3,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <filesystem>
 
 namespace avc
 {
@@ -48,6 +49,9 @@ double Cue::actionDuration () const
             return video.timing.actionDuration();
         case CueType::Text: return text.duration;
         case CueType::Camera: return kInfinite; // läuft bis Stop
+        case CueType::MidiFile:
+            if (midiFile.playCount < 0) return kInfinite;
+            return midiFile.fileDuration / std::max (midiFile.rate, 0.01) * std::max (1, midiFile.playCount);
         case CueType::Fade: return fade.duration;
         case CueType::Mic: return mic.duration;
         case CueType::Light: return light.fadeTime;
@@ -102,6 +106,7 @@ std::string Cue::displayName () const
         case CueType::Audio: if (! audio.file.empty()) return baseName (audio.file); break;
         case CueType::Video: if (! video.file.empty()) return baseName (video.file); break;
         case CueType::Text:  return text.text.substr (0, text.text.find ('\n'));
+        case CueType::MidiFile: if (! midiFile.file.empty()) return std::filesystem::path (midiFile.file).filename().string(); break;
         case CueType::Camera: if (! camera.device.empty()) return camera.device.rfind ("lavfi:", 0) == 0 ? std::string ("Testbild") : camera.device; break;
         default: break;
     }
@@ -193,7 +198,7 @@ std::unique_ptr<Cue> Cue::clone (bool newIds) const
     c->continueMode = continueMode; c->secondTrigger = secondTrigger; c->hotkey = hotkey; c->target = target;
     c->cartRow = cartRow; c->cartColumn = cartColumn;
     c->audio = audio; c->video = video; c->text = text; c->fade = fade; c->group = group; c->control = control; c->cart = cart;
-    c->mic = mic; c->light = light; c->network = network; c->midi = midi; c->timecode = timecode; c->script = script; c->camera = camera;
+    c->mic = mic; c->light = light; c->network = network; c->midi = midi; c->timecode = timecode; c->script = script; c->camera = camera; c->midiFile = midiFile;
     c->midiTrigger = midiTrigger; c->timecodeTrigger = timecodeTrigger; c->wallClockTrigger = wallClockTrigger; c->wallClockDays = wallClockDays; c->fadeInTime = fadeInTime; c->fadeOutTime = fadeOutTime;
     for (auto& ch : children)
         c->addChild (ch->clone (newIds));

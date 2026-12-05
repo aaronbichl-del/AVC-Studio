@@ -51,6 +51,7 @@ private:
     void buildFadePath (PropPage&);
     void buildVideo (bool camera);
     void buildCameraSource (PropPage&);
+    void buildMidiFile (PropPage&);
     void buildText (PropPage&);
     void buildTiming (PropPage&, bool video);
     void buildGeometry (PropPage&, bool text);

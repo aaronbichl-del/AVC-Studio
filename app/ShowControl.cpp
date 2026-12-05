@@ -5,6 +5,8 @@
 #include "OscServer.h"
 #include "RemoteServer.h"
 
+#include <avc/MidiFilePlayback.h>
+
 #include <juce_javascript/juce_javascript.h>
 
 namespace avc::app
@@ -201,6 +203,7 @@ public:
             owner.pollLtc();
             const double now = owner.clock.now();
             std::lock_guard<std::mutex> g (lock);
+            runFiles (now);
             for (auto& [id, gen] : gens)
             {
                 if (gen.finished || gen.pausedAt || now < gen.startAt) continue;
@@ -230,8 +233,35 @@ public:
         }
     }
 
+    // MIDI-Datei-Wiedergabe
+    struct FileGen
+    {
+        std::shared_ptr<const MidiEvents> events;
+        std::vector<double> times;
+        MidiFilePlayback play;
+        std::uint16_t channels = 0; // benutzte Kanäle (für „Alle Noten aus“)
+    };
+
+    void notesOff (const FileGen& f)
+    {
+        for (int ch = 1; ch <= 16; ++ch)
+            if ((f.channels >> (ch - 1)) & 1)
+            {
+                owner.sendMidi (juce::MidiMessage::controllerEvent (ch, 64, 0));
+                owner.sendMidi (juce::MidiMessage::allNotesOff (ch));
+            }
+    }
+
+    void runFiles (double now)
+    {
+        for (auto& [id, f] : files)
+            if (f.play.run (now, [this, &f] (size_t i) { owner.sendMidi ((*f.events)[i].second); }))
+                notesOff (f);
+    }
+
     std::mutex lock;
     std::map<InstanceId, Gen> gens;
+    std::map<InstanceId, FileGen> files;
 
 private:
     ShowControl& owner;
@@ -390,6 +420,7 @@ std::string ShowControl::brokenReason (const Cue& c) const
         }
         case CueType::Midi:
         case CueType::Timecode:
+        case CueType::MidiFile:
         {
             if (midiOut == nullptr) return "Kein MIDI-Ausgang verfügbar";
             if (c.type == CueType::Midi)
@@ -486,6 +517,83 @@ void ShowControl::fire (const Cue& c, double)
         default:
             break;
     }
+}
+
+// ----------------------------------------------------------------- MIDI-Datei-Cue
+
+bool ShowControl::loadMidiFile (const std::string& path, MidiEvents& events, double& duration, std::string& error)
+{
+    juce::File f (juce::String::fromUTF8 (path.c_str()));
+    juce::FileInputStream in (f);
+    juce::MidiFile mf;
+    if (! in.openedOk() || ! mf.readFrom (in)) { error = "MIDI-Datei kann nicht gelesen werden"; return false; }
+    mf.convertTimestampTicksToSeconds();
+    events.clear();
+    duration = 0.0;
+    for (int t = 0; t < mf.getNumTracks(); ++t)
+        for (auto* e : *mf.getTrack (t))
+        {
+            duration = std::max (duration, e->message.getTimeStamp());
+            if (e->message.isMetaEvent()) continue;
+            events.push_back ({ e->message.getTimeStamp(), e->message });
+        }
+    std::stable_sort (events.begin(), events.end(), [] (const auto& a, const auto& b) { return a.first < b.first; });
+    return true;
+}
+
+void ShowControl::startMidiFile (InstanceId id, const Cue& c, double atTime, double offset)
+{
+    auto ev = std::make_shared<MidiEvents>();
+    double dur = 0.0;
+    std::string err;
+    if (! loadMidiFile (c.midiFile.file, *ev, dur, err))
+        controller.log (T ("MIDI-Datei: ") + u8 (err));
+    std::lock_guard<std::mutex> g (tcThread->lock);
+    auto& f = tcThread->files[id];
+    f.events = ev;
+    f.times.clear();
+    f.channels = 0;
+    for (auto& [t, m] : *ev)
+    {
+        f.times.push_back (t);
+        if (m.getChannel() > 0) f.channels |= (std::uint16_t) (1u << (m.getChannel() - 1));
+    }
+    f.play.start (&f.times, dur, c.midiFile.rate, c.midiFile.playCount, atTime, offset);
+
+}
+
+void ShowControl::stopMidiFile (InstanceId id, double atTime)
+{
+    std::lock_guard<std::mutex> g (tcThread->lock);
+    if (auto it = tcThread->files.find (id); it != tcThread->files.end()) it->second.play.stop (atTime);
+}
+
+void ShowControl::pauseMidiFile (InstanceId id, double atTime)
+{
+    std::lock_guard<std::mutex> g (tcThread->lock);
+    if (auto it = tcThread->files.find (id); it != tcThread->files.end() && ! it->second.play.isPaused())
+    {
+        it->second.play.pause (atTime);
+        tcThread->notesOff (it->second);
+    }
+}
+
+void ShowControl::resumeMidiFile (InstanceId id, double atTime)
+{
+    std::lock_guard<std::mutex> g (tcThread->lock);
+    if (auto it = tcThread->files.find (id); it != tcThread->files.end()) it->second.play.resume (atTime);
+}
+
+std::optional<double> ShowControl::midiFileFinishedAt (InstanceId id)
+{
+    std::lock_guard<std::mutex> g (tcThread->lock);
+    auto it = tcThread->files.find (id);
+    if (it == tcThread->files.end()) return 0.0;
+    const auto fin = it->second.play.finishedAt();
+    if (! fin) return std::nullopt;
+    const double t = *fin;
+    tcThread->files.erase (it);
+    return t;
 }
 
 // ----------------------------------------------------------------- Timecode-Cue
