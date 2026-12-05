@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 #include "TransportViews.h"
 
+#include "ShowControl.h"
+
 namespace avc::ui
 {
 using icons::Icon;
@@ -602,6 +604,14 @@ void StatusBar::paint (juce::Graphics& g)
     g.setColour (colours::textDim);
     g.drawText (workspace, right.withTrimmedRight (18), juce::Justification::centredRight, true);
 
+    if (controller.control().overrides.any())
+    {
+        auto ov = r.removeFromRight (150);
+        g.setColour (colours::panic);
+        g.fillRoundedRectangle (ov.toFloat().reduced (0.0f, 5.0f), 4.0f);
+        g.setColour (juce::Colours::white);
+        g.drawText (tr ("ÜBERSTEUERT"), ov, juce::Justification::centred);
+    }
     auto dev = r.removeFromLeft (r.getWidth());
     g.setColour (controller.devices().getCurrentAudioDevice() != nullptr ? colours::running : colours::preWait);
     g.fillEllipse (dev.removeFromLeft (8).toFloat().withSizeKeepingCentre (7, 7));

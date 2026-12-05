@@ -3,6 +3,8 @@
 
 #include <avc/CueTools.h>
 
+#include "ShowControl.h"
+
 #include "LightViews.h"
 
 #include <avc/LightCommand.h>
@@ -22,7 +24,7 @@ namespace cmd
         playGo = 0x4000, playPanic, playStopAll, playPauseAll, playResumeAll, playStartSelected, playStopSelected, playAudition,
         playLoadToTime, playheadUp, playheadDown, playPauseSelected,
         viewSettings = 0x5000, viewStatus, viewOutputs, viewShowMode, viewFollowPlayhead, viewDashboard,
-        toolsLauncher = 0x6000, toolsRevertFade, toolsRecord, toolsJumpToTarget, toolsHighlightRelated
+        toolsLauncher = 0x6000, toolsRevertFade, toolsRecord, toolsJumpToTarget, toolsHighlightRelated, viewOverrides, viewTimecode
     };
 
     CueType typeFor (juce::CommandID id)
@@ -334,7 +336,7 @@ void MainComponent::getAllCommands (juce::Array<juce::CommandID>& c)
 {
     using namespace cmd;
     c.addArray ({ fileNew, fileOpen, fileSave, fileSaveAs, fileSaveTemplate, editFind, editPasteProps,
-                  toolsLauncher, toolsRevertFade, toolsRecord, toolsJumpToTarget, toolsHighlightRelated, viewDashboard,
+                  toolsLauncher, toolsRevertFade, toolsRecord, toolsJumpToTarget, toolsHighlightRelated, viewDashboard, viewOverrides, viewTimecode,
                   editUndo, editRedo, editCut, editCopy, editPaste, editDuplicate, editDelete, editSelectAll, editRenumber, editGroup, editRename,
                   cueAudio, cueVideo, cueText, cueFade, cueGroup, cueMemo, cueWait, cueStart, cueStop, cuePause, cueLoad, cueReset,
                   cueGoTo, cueTarget, cueArm, cueDisarm, cueDevamp, newList, newCart,
@@ -373,6 +375,8 @@ void MainComponent::getCommandInfo (juce::CommandID id, juce::ApplicationCommand
         case toolsRecord: set (controller.isRecording() ? "Aufnahme der Cue-Folge beenden" : "Cue-Folge aufnehmen", "Werkzeuge", edit); info.setTicked (controller.isRecording()); break;
         case toolsJumpToTarget: set ("Zu den Ziel-Cues springen", "Werkzeuge", sel); info.addDefaultKeypress ('j', ctrl | juce::ModifierKeys::altModifier); break;
         case toolsHighlightRelated: set ("Verwandte Cues hervorheben", "Werkzeuge"); info.setTicked (selection.highlightRelated); break;
+        case viewOverrides: set ("Übersteuerungen …", "Fenster"); info.setTicked (controller.control().overrides.any()); break;
+        case viewTimecode: set ("Timecode-Status", "Fenster"); break;
 
         case editUndo: set ("Rückgängig", "Bearbeiten", edit); info.shortName = tr ("Rückgängig: ") + controller.undoLabel(); info.addDefaultKeypress ('z', ctrl); break;
         case editRedo: set ("Wiederholen", "Bearbeiten", edit); info.addDefaultKeypress ('y', ctrl); info.addDefaultKeypress ('z', ctrl | shift); break;
@@ -477,6 +481,16 @@ bool MainComponent::perform (const InvocationInfo& info)
         case toolsRecord: toggleRecording(); break;
         case toolsJumpToTarget: jumpToTargets(); break;
         case toolsHighlightRelated: selection.highlightRelated = ! selection.highlightRelated; cueList.repaint(); break;
+        case viewOverrides:
+            if (overridesWindow == nullptr) overridesWindow = std::make_unique<OverridesWindow> (controller);
+            overridesWindow->setVisible (true);
+            overridesWindow->toFront (true);
+            break;
+        case viewTimecode:
+            if (timecodeWindow == nullptr) timecodeWindow = std::make_unique<TimecodeWindow> (controller);
+            timecodeWindow->setVisible (true);
+            timecodeWindow->toFront (true);
+            break;
 
         case editUndo: controller.undo(); break;
         case editRedo: controller.redo(); break;
@@ -631,7 +645,7 @@ juce::PopupMenu MainComponent::getMenuForIndex (int index, const juce::String&)
         case 4:
             add (toolsLauncher); m.addSeparator(); add (toolsRecord); add (toolsRevertFade); m.addSeparator(); add (toolsJumpToTarget); add (toolsHighlightRelated);
             break;
-        case 5: add (viewSettings); add (viewStatus); add (viewDashboard); m.addSeparator(); add (viewOutputs); add (viewShowMode); add (viewFollowPlayhead); break;
+        case 5: add (viewSettings); add (viewStatus); add (viewDashboard); add (viewOverrides); add (viewTimecode); m.addSeparator(); add (viewOutputs); add (viewShowMode); add (viewFollowPlayhead); break;
         default: break;
     }
     return m;

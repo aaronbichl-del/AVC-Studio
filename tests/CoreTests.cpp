@@ -5,6 +5,7 @@
 
 #include "avc/Engine.h"
 #include "avc/CueTools.h"
+#include "avc/Osc.h"
 #include "avc/ObjectAudio.h"
 #include "avc/Timecode.h"
 
@@ -856,4 +857,48 @@ TEST_CASE ("Werkzeuge: Werte vom Ziel, Suchen/Ersetzen, Uhrzeit-Auslöser")
     Cue mid;
     mid.wallClockTrigger = 0.0;
     CHECK (wallClockDue (mid, 86399.5, 0.2, 2));
+}
+
+// ===================================================================== OSC
+
+TEST_CASE ("OSC: Nachrichten und Bundles lesen und schreiben")
+{
+    OscMessage m;
+    m.address = "/cue/12/name";
+    m.args = { OscArg::text ("Donner"), OscArg::integer (-5), OscArg::number (0.25f), OscArg::boolean (true) };
+    const auto bytes = encodeOsc (m);
+    CHECK (bytes.size() % 4 == 0);
+    std::vector<OscMessage> out;
+    REQUIRE (decodeOsc (bytes.data(), bytes.size(), out));
+    REQUIRE (out.size() == 1);
+    CHECK (out[0].address == "/cue/12/name");
+    REQUIRE (out[0].args.size() == 4);
+    CHECK (out[0].args[0].s == "Donner");
+    CHECK (out[0].args[1].i == -5);
+    CHECK (out[0].args[2].f == 0.25f);
+    CHECK (out[0].args[3].type == OscArg::Type::True);
+    CHECK (out[0].args[2].asString() == "0.25");
+
+    // Bundle mit zwei Nachrichten
+    OscMessage go { "/go", {} };
+    const auto a = encodeOsc (go), b = encodeOsc (m);
+    std::vector<std::uint8_t> bundle { '#', 'b', 'u', 'n', 'd', 'l', 'e', 0, 0, 0, 0, 0, 0, 0, 0, 1 };
+    for (auto* part : { &a, &b })
+    {
+        const auto n = (std::uint32_t) part->size();
+        for (int k = 3; k >= 0; --k) bundle.push_back ((std::uint8_t) (n >> (k * 8)));
+        bundle.insert (bundle.end(), part->begin(), part->end());
+    }
+    out.clear();
+    REQUIRE (decodeOsc (bundle.data(), bundle.size(), out));
+    REQUIRE (out.size() == 2);
+    CHECK (out[0].address == "/go");
+    CHECK (out[1].args[0].s == "Donner");
+
+    // kaputte Daten
+    std::vector<std::uint8_t> junk { '/', 'a', 0, 0, ',', 'i', 0, 0, 1, 2 };
+    out.clear();
+    CHECK_FALSE (decodeOsc (junk.data(), junk.size(), out));
+    const std::uint8_t noSlash[] = { 'g', 'o', 0, 0 };
+    CHECK_FALSE (decodeOsc (noSlash, 4, out));
 }

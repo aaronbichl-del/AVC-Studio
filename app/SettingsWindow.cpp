@@ -464,6 +464,47 @@ namespace
                     change ("MSC-Geräte-ID", [id] (ControlSettings& s) { s.mscDeviceId = id; });
                     return true;
                 }));
+            props.add (std::make_unique<BoolProp> (tr ("MSC senden"), tr ("Broadcast: GO mit Cue-Nummer, ALL_OFF bei Stopp/Panik"),
+                [get] { return get().mscBroadcast; }, [change] (bool b) { change ("MSC-Broadcast", [b] (ControlSettings& s) { s.mscBroadcast = b; }); }));
+            props.add (std::make_unique<ChoiceProp> (tr ("MSC-Format"), juce::StringArray { tr ("Licht (01)"), tr ("Ton (10)"), tr ("Video (30)"), tr ("Alle (7F)") },
+                [get] { const int f = get().mscBroadcastFormat; return f == 0x01 ? 0 : f == 0x10 ? 1 : f == 0x30 ? 2 : 3; },
+                [change] (int i) { const int f = i == 0 ? 0x01 : i == 1 ? 0x10 : i == 2 ? 0x30 : 0x7F; change ("MSC-Format", [f] (ControlSettings& s) { s.mscBroadcastFormat = f; }); }));
+            props.add (std::make_unique<TextProp> (tr ("MSC-Ziel-ID"),
+                [get] { return juce::String (get().mscBroadcastDevice); },
+                [change] (const juce::String& t)
+                {
+                    if (! t.trim().containsOnly ("0123456789") || t.trim().isEmpty()) return false;
+                    const int id = juce::jlimit (0, 127, t.getIntValue());
+                    change ("MSC-Ziel-ID", [id] (ControlSettings& s) { s.mscBroadcastDevice = id; });
+                    return true;
+                }));
+            props.add (std::make_unique<BoolProp> (tr ("Fernbedienung"), tr ("Im Browser bedienen (Tablet/Handy im selben Netz)"),
+                [get] { return get().remoteEnabled; }, [change] (bool b) { change ("Fernbedienung", [b] (ControlSettings& s) { s.remoteEnabled = b; }); }));
+            props.add (std::make_unique<TextProp> (tr ("Fernbedienungs-Port"),
+                [get] { return juce::String (get().remotePort); },
+                [change] (const juce::String& t)
+                {
+                    if (! t.trim().containsOnly ("0123456789") || t.trim().isEmpty()) return false;
+                    const int port = juce::jlimit (1, 65535, t.getIntValue());
+                    change ("Fernbedienungs-Port", [port] (ControlSettings& s) { s.remotePort = port; });
+                    return true;
+                }));
+            props.add (std::make_unique<TextProp> (tr ("Kennwort"),
+                [get] { return juce::String::fromUTF8 (get().remotePin.c_str()); },
+                [change] (const juce::String& t)
+                {
+                    const auto pin = t.trim().toStdString();
+                    change ("Kennwort der Fernbedienung", [pin] (ControlSettings& s) { s.remotePin = pin; });
+                    return true;
+                }));
+            auto addr = std::make_unique<juce::Label>();
+            auto* addrRaw = addr.get();
+            props.add (std::make_unique<CustomProp> (tr ("Adresse"), std::move (addr), 24, [this, addrRaw]
+            {
+                const auto a = controller.control().remoteAddress();
+                addrRaw->setText (a.isEmpty() ? tr ("aus") : a, juce::dontSendNotification);
+                addrRaw->setColour (juce::Label::textColourId, a.isEmpty() ? colours::textDim : colours::accent);
+            }));
             props.add (std::make_unique<BoolProp> (tr ("Timecode"), tr ("MTC/LTC empfangen und Timecode-Auslöser auswerten"),
                 [get] { return get().timecodeEnabled; }, [change] (bool b) { change ("Timecode", [b] (ControlSettings& s) { s.timecodeEnabled = b; }); }));
             props.add (std::make_unique<TextProp> (tr ("LTC-Eingang"),

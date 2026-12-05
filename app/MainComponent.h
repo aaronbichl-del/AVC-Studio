@@ -7,6 +7,7 @@
 #include "SettingsWindow.h"
 #include "TransportViews.h"
 #include "ToolWindows.h"
+#include "ControlWindows.h"
 
 namespace avc::ui
 {
@@ -92,6 +93,8 @@ private:
     std::unique_ptr<juce::DocumentWindow> dashboardWindow;
     std::unique_ptr<FindWindow> findWindow;
     std::unique_ptr<LauncherWindow> launcherWindow;
+    std::unique_ptr<OverridesWindow> overridesWindow;
+    std::unique_ptr<TimecodeWindow> timecodeWindow;
     std::unique_ptr<juce::FileChooser> chooser;
     std::vector<CueId> listIds;
     CueId lastStandby;

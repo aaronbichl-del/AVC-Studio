@@ -343,7 +343,7 @@ void DmxEngine::sendLoop ()
         sacn = settings.sacn;
         host = juce::String::fromUTF8 (settings.artnetHost.c_str());
     }
-    if ((! art && ! sacn) || socket == nullptr)
+    if ((! art && ! sacn) || socket == nullptr || outputSuspended.load())
         return;
     const double t = now();
     for (int u : universesInUse())

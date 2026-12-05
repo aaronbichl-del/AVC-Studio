@@ -38,6 +38,8 @@ public:
 
     // ---- Einrichtung
     void configure (const LightSettings& settings);
+    // Übersteuerung: Art-Net/sACN-Ausgabe aussetzen (Werte laufen intern weiter)
+    std::atomic<bool> outputSuspended { false };
 
     // ---- Steuerung (Engine-Thread)
     std::string brokenReason (const Cue& cue) const;

@@ -49,8 +49,21 @@ namespace showcontrol
     bool parseMsc (const juce::MidiMessage& m, Msc& out);
 }
 
-class ShowControl : private juce::OSCReceiver::Listener<juce::OSCReceiver::MessageLoopCallback>,
-                    private juce::MidiInputCallback
+class OscServer;
+class RemoteServer;
+
+// Übersteuerungen (wie QLab „Override Controls“): true = ausgesetzt, Ein- und Ausgang
+struct Overrides
+{
+    std::atomic<bool> midiVoice { false }, msc { false }, sysex { false }, networkExternal { false }, networkLocal { false },
+        timecode { false }, dmx { false };
+    bool any () const
+    {
+        return midiVoice || msc || sysex || networkExternal || networkLocal || timecode || dmx;
+    }
+};
+
+class ShowControl : private juce::MidiInputCallback
 {
 public:
     ShowControl (ShowController& controller, const media::EngineClock& clock);
@@ -71,29 +84,52 @@ public:
     // ---- vom Audio-Thread: LTC am gewählten Eingang erkennen (ohne Sperren, ohne Allokation)
     void processAudioInput (const float* const* inputs, int numInputs, int numSamples, double sampleRate);
 
+    // Übersteuerungen (Fenster „Übersteuerungen“)
+    Overrides overrides;
+    bool networkSuspended (const juce::String& host) const;
+
+    // Show-Control-Broadcast per MSC (vom Nachrichtenthread)
+    void broadcastGo (const std::string& cueNumber);
+    void broadcastAllOff ();
+    void broadcastReset ();
+
+    // Nachrichtenthread, ~4×/s: OSC-Updates an /listen-Clients
+    void tick ();
+
     // Anzeige
+    int oscListeners () const;
+    juce::String remoteAddress () const;   // leer = Fernbedienung aus
+    struct TimecodeStatus
+    {
+        juce::String value, source, format;   // source: „MTC“ oder „LTC“
+        double secondsSinceLast = -1.0;      // < 0 = noch nie empfangen
+        bool enabled = false;
+    };
+    TimecodeStatus timecodeStatus () const;
     juce::String lastIncoming () const;
     juce::String receivedTimecode () const;
     static juce::StringArray midiInputNames ();
     static juce::StringArray midiOutputNames ();
 
 private:
-    void oscMessageReceived (const juce::OSCMessage&) override;
-    void oscBundleReceived (const juce::OSCBundle&) override;
     void handleIncomingMidiMessage (juce::MidiInput*, const juce::MidiMessage&) override;
     void handleMidiOnMessageThread (const juce::MidiMessage&);
     void handleTimecode (double seconds);
     void pollLtc ();
     void runScript (const std::string& code, const std::string& cueName);
     void sendMidi (const juce::MidiMessage& m);
+    bool midiSuspended (const juce::MidiMessage& m) const;
     void noteIncoming (const juce::String& text);
 
     class TimecodeThread;
 
     ShowController& controller;
     const media::EngineClock& clock;
-    juce::OSCReceiver oscIn;
+    std::unique_ptr<OscServer> oscServer;
+    std::unique_ptr<RemoteServer> remoteServer;
     int oscPort = 0;
+    juce::String timecodeSource;
+    juce::uint32 lastTimecodeMs = 0;
     std::map<std::string, std::unique_ptr<juce::OSCSender>> senders; // je Netzwerk-Patch
     std::vector<NetworkPatch> networkPatches;
     std::vector<std::unique_ptr<juce::MidiInput>> midiInputs;

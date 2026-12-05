@@ -430,6 +430,11 @@ juce::String ShowController::title () const
 void ShowController::timerCallback ()
 {
     checkWallClock();
+    if (showControl != nullptr)
+    {
+        showControl->tick();
+        dmxEngine.outputSuspended.store (showControl->overrides.dmx.load());
+    }
     const auto ms = juce::Time::getMillisecondCounter();
     if (dirty && ms - lastAutosave > 30000)
     {
@@ -454,11 +459,10 @@ void ShowController::timerCallback ()
 void ShowController::go (const CueId& listId)
 {
     Guard g (lock);
-    if (recording)
-    {
-        const CueId ph = cueEngine->playhead (listId);
-        if (! ph.empty()) recorded.push_back ({ ph, now() });
-    }
+    const CueId ph = cueEngine->playhead (listId);
+    if (recording && ! ph.empty()) recorded.push_back ({ ph, now() });
+    if (const Cue* c = ws.find (ph); c != nullptr && showControl != nullptr)
+        showControl->broadcastGo (c->number);
     cueEngine->go (listId, now());
 }
 
@@ -508,6 +512,7 @@ void ShowController::panic ()
     Guard g (lock);
     cueEngine->panic (now());
     stopAudition();
+    if (showControl != nullptr) showControl->broadcastAllOff();
 }
 
 void ShowController::stopAll ()
@@ -515,6 +520,7 @@ void ShowController::stopAll ()
     Guard g (lock);
     cueEngine->stopAll (now());
     stopAudition();
+    if (showControl != nullptr) showControl->broadcastAllOff();
 }
 
 void ShowController::pauseAll ()

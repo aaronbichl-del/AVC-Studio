@@ -767,7 +767,9 @@ std::string Workspace::toJson (bool pretty) const
                         { "control", { { "osc", ctl.oscEnabled }, { "oscPort", ctl.oscPort }, { "midiInput", ctl.midiInput },
                                        { "midiOutput", ctl.midiOutput }, { "mscReceive", ctl.mscReceive }, { "mscDevice", ctl.mscDeviceId },
                                        { "timecode", ctl.timecodeEnabled }, { "ltcInput", ctl.ltcInput },
-                                       { "ltcFormat", enumName (ctl.ltcFormat) } } } } },
+                                       { "ltcFormat", enumName (ctl.ltcFormat) }, { "mscBroadcast", ctl.mscBroadcast },
+                                       { "mscBroadcastDevice", ctl.mscBroadcastDevice }, { "mscBroadcastFormat", ctl.mscBroadcastFormat },
+                                       { "remote", ctl.remoteEnabled }, { "remotePort", ctl.remotePort }, { "remotePin", ctl.remotePin } } } } },
         { "lists", lj }
     };
     return root.dump (pretty ? 2 : -1);
@@ -867,6 +869,12 @@ bool Workspace::fromJson (const std::string& text, std::string& error)
     {
         s.control.oscEnabled = get (cj, "osc", true);
         s.control.oscPort = std::clamp (get (cj, "oscPort", 53000), 1, 65535);
+        s.control.mscBroadcast = get (cj, "mscBroadcast", false);
+        s.control.mscBroadcastDevice = std::clamp (get (cj, "mscBroadcastDevice", 0x7F), 0, 0x7F);
+        s.control.mscBroadcastFormat = std::clamp (get (cj, "mscBroadcastFormat", 0x10), 0, 0x7F);
+        s.control.remoteEnabled = get (cj, "remote", false);
+        s.control.remotePort = std::clamp (get (cj, "remotePort", 8080), 1, 65535);
+        s.control.remotePin = get<std::string> (cj, "remotePin", "");
         s.control.midiInput = get<std::string> (cj, "midiInput", "");
         s.control.midiOutput = get<std::string> (cj, "midiOutput", "");
         s.control.mscReceive = get (cj, "mscReceive", true);

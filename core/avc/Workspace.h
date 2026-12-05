@@ -90,6 +90,14 @@ struct ControlSettings
     bool timecodeEnabled = false; // Timecode empfangen (MTC und LTC) und Auslöser auswerten
     int ltcInput = -1;            // Geräte-Eingang für LTC (0-basiert, -1 = aus)
     TimecodeFormat ltcFormat = TimecodeFormat::Fps25;
+    // Show-Control-Broadcast per MSC (GO mit Cue-Nummer, ALL_OFF, RESET)
+    bool mscBroadcast = false;
+    int mscBroadcastDevice = 0x7F; // 127 = alle Geräte
+    int mscBroadcastFormat = 0x10; // Befehlsformat (0x10 = Sound, 0x01 = Licht, 0x30 = Video …)
+    // Fernbedienung im Browser (lokales Netz)
+    bool remoteEnabled = false;
+    int remotePort = 8080;
+    std::string remotePin;         // leer = ohne Kennwort
 };
 
 struct WorkspaceSettings

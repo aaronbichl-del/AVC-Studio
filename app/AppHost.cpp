@@ -219,7 +219,8 @@ void AppHost::start (InstanceId id, const Cue& c, double atTime, double offset)
         media::LtcSetup l;
         l.patch = c.timecode.patch;
         l.channel = c.timecode.channel;
-        l.levelDb = c.timecode.levelDb;
+        // Übersteuerung „Timecode“: Cue läuft stumm (Zeitverhalten bleibt gleich)
+        l.levelDb = control != nullptr && control->overrides.timecode.load() ? kSilentDb : c.timecode.levelDb;
         l.format = c.timecode.format;
         l.startSeconds = c.timecode.startTime + offset;
         l.duration = std::isfinite (c.timecode.duration) ? std::max (0.0, c.timecode.duration - offset) : kInfinite;

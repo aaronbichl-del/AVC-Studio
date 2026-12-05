@@ -2,6 +2,8 @@
 #include "ShowControl.h"
 
 #include "ShowController.h"
+#include "OscServer.h"
+#include "RemoteServer.h"
 
 #include <juce_javascript/juce_javascript.h>
 
@@ -239,16 +241,65 @@ private:
 
 ShowControl::ShowControl (ShowController& c, const media::EngineClock& clk) : controller (c), clock (clk)
 {
-    oscIn.addListener (this);
+    oscServer = std::make_unique<OscServer> (controller);
+    oscServer->isSuspended = [this] (bool local) { return local ? overrides.networkLocal.load() : overrides.networkExternal.load(); };
+    oscServer->onIncoming = [this] (const juce::String& t) { noteIncoming (t); };
+    remoteServer = std::make_unique<RemoteServer> (controller);
+    remoteServer->isSuspended = [this] { return overrides.networkExternal.load(); };
     tcThread = std::make_unique<TimecodeThread> (*this);
 }
 
 ShowControl::~ShowControl()
 {
     tcThread.reset();
-    oscIn.removeListener (this);
-    oscIn.disconnect();
+    remoteServer.reset();
+    oscServer.reset();
     for (auto& in : midiInputs) in->stop();
+}
+
+bool ShowControl::networkSuspended (const juce::String& host) const
+{
+    const bool local = host == "localhost" || OscServer::isLocalAddress (host);
+    return local ? overrides.networkLocal.load() : overrides.networkExternal.load();
+}
+
+int ShowControl::oscListeners () const { return oscServer->listenerCount(); }
+
+juce::String ShowControl::remoteAddress () const { return remoteServer->address(); }
+
+void ShowControl::tick () { oscServer->tick(); }
+
+// ----------------------------------------------------------------- MSC-Broadcast
+
+namespace
+{
+    juce::MidiMessage mscMessage (int device, int format, int command, const std::string& cue)
+    {
+        std::vector<juce::uint8> d { 0x7F, (juce::uint8) device, 0x02, (juce::uint8) format, (juce::uint8) command };
+        for (char ch : cue) d.push_back ((juce::uint8) ch);
+        return juce::MidiMessage::createSysExMessage (d.data(), (int) d.size());
+    }
+}
+
+void ShowControl::broadcastGo (const std::string& cueNumber)
+{
+    ControlSettings s;
+    { std::lock_guard<std::mutex> g (lock); s = settings; }
+    if (s.mscBroadcast) sendMidi (mscMessage (s.mscBroadcastDevice, s.mscBroadcastFormat, 0x01, cueNumber));
+}
+
+void ShowControl::broadcastAllOff ()
+{
+    ControlSettings s;
+    { std::lock_guard<std::mutex> g (lock); s = settings; }
+    if (s.mscBroadcast) sendMidi (mscMessage (s.mscBroadcastDevice, s.mscBroadcastFormat, 0x08, {}));
+}
+
+void ShowControl::broadcastReset ()
+{
+    ControlSettings s;
+    { std::lock_guard<std::mutex> g (lock); s = settings; }
+    if (s.mscBroadcast) sendMidi (mscMessage (s.mscBroadcastDevice, s.mscBroadcastFormat, 0x0A, {}));
 }
 
 juce::StringArray ShowControl::midiInputNames ()
@@ -268,18 +319,21 @@ juce::StringArray ShowControl::midiOutputNames ()
 void ShowControl::configure (const WorkspaceSettings& ws)
 {
     const auto& s = ws.control;
-    // OSC-Empfang
-    if (! s.oscEnabled) { oscIn.disconnect(); oscPort = 0; }
-    else if (s.oscPort != oscPort)
+    // OSC-Empfang (mit Antworten an den Absender)
+    const int wantOsc = s.oscEnabled ? s.oscPort : 0;
+    if (wantOsc != oscPort)
     {
-        oscIn.disconnect();
-        if (oscIn.connect (s.oscPort)) oscPort = s.oscPort;
+        if (oscServer->listen (wantOsc)) oscPort = wantOsc;
         else
         {
+            oscServer->listen (0);
             oscPort = 0;
             controller.log (T ("OSC-Port ") + juce::String (s.oscPort) + T (" ist belegt – OSC-Empfang aus."));
         }
     }
+    // Browser-Fernbedienung
+    if (! remoteServer->start (s.remoteEnabled ? s.remotePort : 0, s.remotePin))
+        controller.log (T ("Fernbedienung: Port ") + juce::String (s.remotePort) + T (" ist belegt."));
 
     // Netzwerk-Ziele
     {
@@ -353,8 +407,37 @@ std::string ShowControl::brokenReason (const Cue& c) const
     }
 }
 
+namespace
+{
+    // Art einer MIDI-Nachricht für die Übersteuerungen
+    enum class MidiKindClass { Voice, Msc, SysEx, Timecode };
+    MidiKindClass classify (const juce::MidiMessage& m)
+    {
+        if (m.isQuarterFrame() || m.isFullFrame()) return MidiKindClass::Timecode;
+        if (m.isSysEx())
+        {
+            const auto* d = m.getSysExData();
+            return m.getSysExDataSize() >= 3 && d[0] == 0x7F && d[2] == 0x02 ? MidiKindClass::Msc : MidiKindClass::SysEx;
+        }
+        return MidiKindClass::Voice;
+    }
+}
+
+bool ShowControl::midiSuspended (const juce::MidiMessage& m) const
+{
+    switch (classify (m))
+    {
+        case MidiKindClass::Voice: return overrides.midiVoice.load();
+        case MidiKindClass::Msc: return overrides.msc.load();
+        case MidiKindClass::SysEx: return overrides.sysex.load();
+        case MidiKindClass::Timecode: return overrides.timecode.load();
+    }
+    return false;
+}
+
 void ShowControl::sendMidi (const juce::MidiMessage& m)
 {
+    if (midiSuspended (m)) return;
     std::lock_guard<std::mutex> g (lock);
     if (midiOut != nullptr)
         midiOut->sendMessageNow (m);
@@ -370,6 +453,7 @@ void ShowControl::fire (const Cue& c, double)
             const NetworkPatch* p = nullptr;
             for (auto& n : networkPatches) if (n.id == c.network.patch) p = &n;
             if (p == nullptr) return;
+            if (networkSuspended (u8 (p->host))) return;
             if (p->osc)
             {
                 juce::OSCMessage m { juce::OSCAddressPattern ("/x") };
@@ -465,71 +549,28 @@ juce::String ShowControl::lastIncoming () const
     return incoming;
 }
 
+ShowControl::TimecodeStatus ShowControl::timecodeStatus () const
+{
+    TimecodeStatus st;
+    std::lock_guard<std::mutex> g (lock);
+    st.enabled = settings.timecodeEnabled;
+    st.source = timecodeSource;
+    st.value = lastTimecode < 0.0 ? juce::String ("--:--:--:--") : Timecode::fromSeconds (lastTimecode, mtcFormat).toString();
+    st.format = mtcFormat == TimecodeFormat::Fps24 ? "24 fps" : mtcFormat == TimecodeFormat::Fps25 ? "25 fps"
+              : mtcFormat == TimecodeFormat::Fps2997Drop ? T ("29,97 Drop-Frame") : "30 fps";
+    if (lastTimecodeMs != 0) st.secondsSinceLast = (juce::Time::getMillisecondCounter() - lastTimecodeMs) / 1000.0;
+    return st;
+}
+
 juce::String ShowControl::receivedTimecode () const
 {
     std::lock_guard<std::mutex> g (lock);
     return lastTimecode < 0.0 ? juce::String ("--:--:--:--") : Timecode::fromSeconds (lastTimecode, mtcFormat).toString();
 }
 
-void ShowControl::oscBundleReceived (const juce::OSCBundle& b)
-{
-    for (auto& e : b)
-    {
-        if (e.isMessage()) oscMessageReceived (e.getMessage());
-        else if (e.isBundle()) oscBundleReceived (e.getBundle());
-    }
-}
-
-void ShowControl::oscMessageReceived (const juce::OSCMessage& m)
-{
-    auto addr = m.getAddressPattern().toString();
-    noteIncoming ("OSC " + addr);
-    // QLab-Präfix /workspace/<id> ignorieren
-    if (addr.startsWith ("/workspace/"))
-        addr = addr.fromFirstOccurrenceOf ("/workspace/", false, false).fromFirstOccurrenceOf ("/", true, false);
-    juce::StringArray parts;
-    parts.addTokens (addr, "/", "");
-    parts.removeEmptyStrings();
-    if (parts.isEmpty()) return;
-
-    auto cueByNumber = [this] (const juce::String& n)
-    {
-        ShowController::Guard g (controller.modelLock());
-        const Cue* c = controller.workspace().findByNumber (n.toStdString());
-        return c != nullptr ? c->id : CueId {};
-    };
-    const auto cmd = parts[0].toLowerCase();
-    if (cmd == "go") controller.go (controller.mainListId());
-    else if (cmd == "stop" || cmd == "hardstop") controller.stopAll();
-    else if (cmd == "panic") controller.panic();
-    else if (cmd == "pause") controller.pauseAll();
-    else if (cmd == "resume") controller.resumeAll();
-    else if (cmd == "reset") { controller.stopAll(); }
-    else if (cmd == "playhead" && parts.size() >= 2)
-    {
-        ShowController::Guard g (controller.modelLock());
-        const auto list = controller.mainListId();
-        if (parts[1] == "next") controller.engine().playheadNext (list);
-        else if (parts[1] == "previous") controller.engine().playheadPrevious (list);
-        else if (Cue* c = controller.workspace().findByNumber (parts[1].toStdString()))
-            controller.engine().setPlayhead (controller.workspace().listOf (c)->id, c->id);
-    }
-    else if (cmd == "cue" && parts.size() >= 3)
-    {
-        const CueId id = cueByNumber (parts[1]);
-        if (id.empty()) { controller.log (T ("OSC: Cue „") + parts[1] + T ("“ nicht gefunden")); return; }
-        const auto action = parts[2].toLowerCase();
-        if (action == "start" || action == "go") controller.startCue (id);
-        else if (action == "stop" || action == "hardstop") controller.stopCue (id);
-        else if (action == "pause") controller.pauseOrResumeCue (id);
-        else if (action == "resume") controller.pauseOrResumeCue (id);
-        else if (action == "load") controller.loadCue (id, m.size() > 0 && m[0].isFloat32() ? m[0].getFloat32() : m.size() > 0 && m[0].isInt32() ? (double) m[0].getInt32() : 0.0);
-        else if (action == "panic") controller.panicCue (id);
-    }
-}
-
 void ShowControl::handleIncomingMidiMessage (juce::MidiInput*, const juce::MidiMessage& m)
 {
+    if (midiSuspended (m)) return;
     // Viertelbilder direkt hier auswerten (häufig), alles andere im Nachrichten-Thread
     if (m.isQuarterFrame())
     {
@@ -547,6 +588,7 @@ void ShowControl::handleIncomingMidiMessage (juce::MidiInput*, const juce::MidiM
                 tc.minutes = mtcPieces[4] | ((mtcPieces[5] & 3) << 4);
                 tc.hours = mtcPieces[6] | ((mtcPieces[7] & 1) << 4);
                 const int rate = (mtcPieces[7] >> 1) & 3;
+                timecodeSource = "MTC";
                 mtcFormat = rate == 0 ? TimecodeFormat::Fps24 : rate == 1 ? TimecodeFormat::Fps25 : rate == 2 ? TimecodeFormat::Fps2997Drop : TimecodeFormat::Fps30;
                 // Ein vollständiger Satz dauert 2 Bilder
                 seconds = tc.toSeconds (mtcFormat) + 2.0 / Timecode::fps (mtcFormat);
@@ -570,7 +612,7 @@ void ShowControl::handleMidiOnMessageThread (const juce::MidiMessage& m)
         m.getFullFrameParameters (hours, minutes, seconds, frames, type);
         const auto f = type == juce::MidiMessage::fps24 ? TimecodeFormat::Fps24 : type == juce::MidiMessage::fps25 ? TimecodeFormat::Fps25
                      : type == juce::MidiMessage::fps30drop ? TimecodeFormat::Fps2997Drop : TimecodeFormat::Fps30;
-        { std::lock_guard<std::mutex> g (lock); mtcFormat = f; lastTimecode = -1.0; } // Sprung: keine Auslöser dazwischen
+        { std::lock_guard<std::mutex> g (lock); mtcFormat = f; lastTimecode = -1.0; timecodeSource = "MTC"; } // Sprung: keine Auslöser dazwischen
         handleTimecode (Timecode { hours, minutes, seconds, frames }.toSeconds (f));
         return;
     }
@@ -640,15 +682,17 @@ void ShowControl::pollLtc ()
     if (n == ltcHandled) return;
     ltcHandled = n;
     const double seconds = ltcSeconds.load (std::memory_order_relaxed);
-    { std::lock_guard<std::mutex> g (lock); mtcFormat = (TimecodeFormat) ltcFormat.load(); }
+    { std::lock_guard<std::mutex> g (lock); mtcFormat = (TimecodeFormat) ltcFormat.load(); timecodeSource = "LTC"; }
     juce::MessageManager::callAsync ([this, seconds] { handleTimecode (seconds); });
 }
 
 void ShowControl::handleTimecode (double seconds)
 {
+    if (overrides.timecode.load()) return;
     double prev;
     {
         std::lock_guard<std::mutex> g (lock);
+        lastTimecodeMs = juce::Time::getMillisecondCounter();
         if (! settings.timecodeEnabled) { lastTimecode = seconds; return; }
         prev = lastTimecode;
         lastTimecode = seconds;
