@@ -3,6 +3,7 @@
 #pragma once
 
 #include "audio/AudioEngine.h"
+#include "audio/ExternalOutput.h"
 
 #include <avc/Engine.h>
 #include <avc/Timecode.h>
@@ -602,4 +603,54 @@ TEST_CASE ("Audio: Patch-Effekte bearbeiten die Summe aller Cues des Patches")
     r.engine.setPatchEffects ("p1", nullptr);
     r.renderUntil (0.8);
     CHECK (r.out.getSample (0, (int) (0.7 * kSr)) == doctest::Approx (2.0f).epsilon (1e-4));
+}
+
+TEST_CASE ("Audio: Zusatzgerät mit eigenem Takt – Ring, Drift-Ausgleich, Routing")
+{
+    using namespace avc::media;
+    using namespace audiotest;
+    // Leser 0,1 % schneller als Schreiber: Füllstand bleibt durch die Regelung stabil, keine Aussetzer
+    ExternalOutput ext (2, 48000.0, 48000.0 * 1.001, 1024, 256);
+    std::vector<float> l (256), r (256);
+    float* outs[2] = { l.data(), r.data() };
+    double phase = 0.0;
+    int written = 0, readTotal = 0;
+    double ratioSum = 0.0;
+    int ratioCount = 0;
+    for (int block = 0; block < 12000; ++block)
+    {
+        ext.clearScratch (256);
+        for (int i = 0; i < 256; ++i, phase += 2.0 * 3.14159265358979 * 440.0 / 48000.0)
+            ext.channel (0)[i] = ext.channel (1)[i] = (float) std::sin (phase);
+        ext.commit (256);
+        written += 256;
+        // Leser holt so viel, wie seiner (schnelleren) Uhr entspricht
+        while (readTotal < (int) (written * 1.001) - 256)
+        {
+            ext.read (outs, 2, 256);
+            readTotal += 256;
+            if (block > 6000) { ratioSum += ext.currentRatio(); ++ratioCount; }
+        }
+    }
+    CHECK (ext.underruns() <= 1); // höchstens das erste Einschwingen
+    CHECK (ext.fillFrames() == doctest::Approx (1024.0).epsilon (0.3));
+    CHECK (ratioSum / ratioCount == doctest::Approx (1.0 / 1.001).epsilon (0.0001)); // eingeschwungen
+    CHECK (ext.currentRatio() == doctest::Approx (1.0 / 1.001).epsilon (0.0005));    // Restwelligkeit klein
+    float pk = 0.0f;
+    for (float v : l) pk = std::max (pk, std::abs (v));
+    CHECK (pk == doctest::Approx (1.0f).epsilon (0.02)); // Sinus kommt unverzerrt an
+
+    // Engine: Patch auf das Zusatzgerät → Hauptausgänge still, Zusatzgerät bekommt den Ton
+    Renderer rd (2, 256);
+    auto dev = std::make_shared<ExternalOutput> (2, kSr, kSr, 512, 256);
+    rd.engine.setPatchDevice ("p1", dev);
+    auto s = setupFor (makeDc (1.0, 1));
+    REQUIRE (rd.engine.start (1, s, 0.0, 0.0));
+    rd.renderUntil (0.5);
+    CHECK (rd.out.getSample (0, (int) (0.3 * kSr)) == doctest::Approx (0.0f));
+    CHECK (dev->fillFrames() > 0.4 * kSr); // alles im Ring, niemand liest
+    std::vector<float> a (64), b (64);
+    float* o2[2] = { a.data(), b.data() };
+    dev->read (o2, 2, 64);
+    CHECK (a[10] == doctest::Approx (1.0f).epsilon (1e-3));
 }

@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 #include "SettingsWindow.h"
 #include "PluginViews.h"
+#include "ExtraAudioDevices.h"
 
 #include "LightViews.h"
 #include "Props.h"
@@ -87,6 +88,23 @@ namespace
             props.add (std::make_unique<TextProp> (tr ("Name"),
                 [this] { return withPatch<juce::String> ([] (AudioPatch& p) { return juce::String::fromUTF8 (p.name.c_str()); }); },
                 [this] (const juce::String& t) { const auto s = t.toStdString(); return change (tr ("Patch umbenennen"), [s] (AudioPatch& p) { p.name = s; }); }));
+            // Ausgabegerät des Patches: Hauptgerät oder ein weiteres Gerät (mit Drift-Ausgleich)
+            outputDevices.add (tr ("Hauptgerät"));
+            outputDevices.addArray (app::ExtraAudioDevices::availableOutputs (controller.devices()));
+            props.add (std::make_unique<ChoiceProp> (tr ("Audiogerät"), outputDevices,
+                [this]
+                {
+                    const auto d = withPatch<std::string> ([] (AudioPatch& p) { return p.device; });
+                    if (d.empty()) return 0;
+                    const int k = outputDevices.indexOf (juce::String::fromUTF8 (d.c_str()));
+                    if (k < 0) { outputDevices.add (juce::String::fromUTF8 (d.c_str())); return outputDevices.size() - 1; } // gerade nicht vorhanden
+                    return k;
+                },
+                [this] (int i)
+                {
+                    const std::string d = i <= 0 ? std::string() : outputDevices[i].toStdString();
+                    change (tr ("Audiogerät des Patches"), [d] (AudioPatch& p) { p.device = d; });
+                }));
             props.add (std::make_unique<TextProp> (tr ("Cue-Ausgänge"),
                 [this] { return juce::String (withPatch<int> ([] (AudioPatch& p) { return p.cueOutputs; })); },
                 [this] (const juce::String& t)
@@ -166,7 +184,7 @@ namespace
             remove.setBounds (buttons.withTrimmedLeft (6));
             list.setBounds (left.withTrimmedBottom (6));
             r.removeFromLeft (12);
-            props.setBounds (r.removeFromTop (176)); // fünf Zeilen
+            props.setBounds (r.removeFromTop (210)); // sechs Zeilen
             if (fx != nullptr)
             {
                 fxLabel.setBounds (r.removeFromTop (20));
@@ -237,6 +255,16 @@ namespace
     private:
         int deviceOutputs () const
         {
+            // Zusatzgerät: dessen Kanäle; sonst die des Hauptgeräts
+            std::string extra;
+            {
+                app::ShowController::Guard g (controller.modelLock());
+                const auto& ps = controller.workspace().settings.patches;
+                const int r = list.getSelectedRow();
+                if (r >= 0 && r < (int) ps.size()) extra = ps[(size_t) r].device;
+            }
+            if (! extra.empty())
+                return juce::jlimit (1, 64, std::max (2, controller.extraAudio().outputChannels (extra)));
             if (auto* dev = controller.devices().getCurrentAudioDevice())
                 return juce::jlimit (1, 64, dev->getActiveOutputChannels().getHighestBit() + 1);
             return juce::jlimit (1, 64, controller.workspace().settings.deviceOutputs);
@@ -282,6 +310,7 @@ namespace
         juce::TextButton add, remove;
         PropPage props { 1 };
         std::unique_ptr<EffectsEditor> fx;
+        juce::StringArray outputDevices;
         juce::Label fxLabel { {}, juce::String::fromUTF8 ("Effekte auf den Patch-Ausgängen (Summe aller Cues dieses Patches)") };
         juce::Label hint;
         juce::Rectangle<int> grid;

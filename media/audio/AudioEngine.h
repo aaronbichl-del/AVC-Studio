@@ -19,6 +19,7 @@
 
 namespace avc::media
 {
+class ExternalOutput;
 constexpr int kMaxVoices = 128;
 constexpr int kMaxFileChannels = 24;
 constexpr int kMaxCueOutputs = 64;
@@ -101,6 +102,8 @@ public:
     void setMasterEffects (std::shared_ptr<EffectProcessor> fx, int numChannels);
     // Effekte auf den Cue-Ausgängen eines Patches (Summe aller Cues dieses Patches); nullptr = keine
     void setPatchEffects (const std::string& patchId, std::shared_ptr<EffectProcessor> fx);
+    // Patch auf ein weiteres Audiogerät ausgeben (Routen zeigen dann auf dessen Kanäle); nullptr = Hauptgerät
+    void setPatchDevice (const std::string& patchId, std::shared_ptr<class ExternalOutput> sink);
     // nur ohne laufenden Audio-Thread: alle gehaltenen Effekte (Ausgänge und Stimmen) freigeben
     void releaseEffects ();
     void stop (InstanceId id, double atTime);
@@ -160,6 +163,7 @@ private:
     struct PatchFx
     {
         std::shared_ptr<EffectProcessor> fx;
+        std::shared_ptr<ExternalOutput> sink;
         std::vector<float> bus;   // channels × frames
         int channels = 0, frames = 0;
         bool used = false;        // Audio-Thread: im laufenden Block beschrieben
@@ -167,6 +171,10 @@ private:
     };
     std::array<std::atomic<PatchFx*>, kMaxPatches> patchFx {};
     std::vector<std::shared_ptr<PatchFx>> patchKeep;
+    struct PatchWant { std::shared_ptr<EffectProcessor> fx; std::shared_ptr<ExternalOutput> sink; };
+    std::map<std::string, PatchWant> patchWant; // gewünschte Bearbeitung je Patch-Kennung (nie im Audio-Thread)
+    std::mutex patchLock;                       // schützt patchWant und patchKeep (Bedien- und Geräte-Thread)
+    void updatePatchHolder (const std::string& patchId, bool fxChanged);
     void renderPatchEffects (float* const* outputs, int numOutputs, int numSamples);
     std::array<Slot, kMaxVoices> slots;
     std::map<InstanceId, double> finished;

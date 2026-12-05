@@ -19,6 +19,7 @@
 
 namespace avc::app
 {
+class ExtraAudioDevices;
 class ShowControl;
 
 class PluginLibrary;
@@ -53,6 +54,9 @@ public:
     // Kette für den Effekt-Editor: Cue-Kennung, leer = Ausgangs-Effekte, patchEffectsKey (id) = Patch-Effekte
     std::shared_ptr<class PluginChain> editorChain (const CueId& cue);
     static CueId patchEffectsKey (const std::string& patchId) { return "patch:" + patchId; }
+    // Zusatzgeräte (Audio-Patch auf ein weiteres Gerät)
+    ExtraAudioDevices& extraAudio () { return *extraDevices; }
+    void updateExtraDevices (bool rebuild);
     juce::AudioDeviceManager& devices () { return deviceManager; }
     double now () const { return engineClock.now(); }
 
@@ -150,6 +154,7 @@ private:
     std::unique_ptr<PluginLibrary> pluginLibrary;
     std::shared_ptr<PluginChain> masterChain;
     std::map<std::string, std::shared_ptr<PluginChain>> patchChains; // Effekte je Patch
+    std::unique_ptr<ExtraAudioDevices> extraDevices;                  // Zusatzgeräte je Patch
     juce::AudioDeviceManager deviceManager;
     UndoStack undoStack;
 

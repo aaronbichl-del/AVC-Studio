@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 #include "ShowController.h"
+#include "ExtraAudioDevices.h"
 
 #include <avc/CueTools.h>
 
@@ -90,6 +91,7 @@ ShowController::ShowController()
     appHost->setDmx (&dmxEngine);
 
     audioEngine.prepare (48000.0, 4096);
+    extraDevices = std::make_unique<ExtraAudioDevices> (audioEngine, [this] (const juce::String& t) { log (t); });
     applyPatchesAndStages();
 
     const auto err = deviceManager.initialiseWithDefaultDevices (0, 2);
@@ -116,6 +118,7 @@ ShowController::~ShowController()
         cueEngine->stopAll (now());
         appHost->effectPool.clear();
     }
+    extraDevices->closeAll();
     audioEngine.releaseEffects();
     masterChain.reset();
     patchChains.clear();
@@ -133,6 +136,8 @@ void ShowController::audioDeviceAboutToStart (juce::AudioIODevice* device)
     deviceRate = device->getCurrentSampleRate();
     audioEngine.prepare (deviceRate, std::max (4096, device->getCurrentBufferSizeSamples() * 2));
     deviceActive.store (true);
+    // Zusatzgeräte an Rate und Blockgröße des Hauptgeräts anpassen
+    juce::MessageManager::callAsync ([this] { updateExtraDevices (true); });
     log (tr ("Audiogerät gestartet: ") + device->getName() + " (" + juce::String (deviceRate, 0) + " Hz, "
          + juce::String (device->getCurrentBufferSizeSamples()) + " Samples)");
 }
@@ -211,14 +216,27 @@ void ShowController::storeAudioDevice ()
 
 void ShowController::applyPatchesAndStages ()
 {
-    Guard g (lock);
-    audioEngine.setPatches (ws.settings.patches);
-    videoEngine.setStages (ws.settings.stages);
-    if (stageManager != nullptr)
-        stageManager->configure (ws.settings.stages);
-    dmxEngine.configure (ws.settings.light);
-    if (showControl != nullptr)
-        showControl->configure (ws.settings);
+    {
+        Guard g (lock);
+        audioEngine.setPatches (ws.settings.patches);
+        videoEngine.setStages (ws.settings.stages);
+        if (stageManager != nullptr)
+            stageManager->configure (ws.settings.stages);
+        dmxEngine.configure (ws.settings.light);
+        if (showControl != nullptr)
+            showControl->configure (ws.settings);
+    }
+    updateExtraDevices (false); // Geräte öffnen kann dauern: außerhalb der Sperre
+}
+
+void ShowController::updateExtraDevices (bool rebuild)
+{
+    std::vector<AudioPatch> patches;
+    {
+        Guard g (lock);
+        patches = ws.settings.patches;
+    }
+    extraDevices->apply (patches, deviceRate > 0.0 ? deviceRate : 48000.0, audioEngine.maxBlockSize(), rebuild);
 }
 
 void ShowController::refreshLightLevels (Workspace& w)

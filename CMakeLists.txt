@@ -87,6 +87,7 @@ endif()
 set(AVC_MEDIA_SOURCES
     media/audio/AudioData.cpp media/audio/AudioData.h
     media/audio/AudioEngine.cpp media/audio/AudioEngine.h
+    media/audio/ExternalOutput.cpp media/audio/ExternalOutput.h
     media/audio/EngineClock.h
     media/video/MediaProbe.cpp media/video/MediaProbe.h
     media/video/FfmpegAudio.cpp media/video/FfmpegAudio.h

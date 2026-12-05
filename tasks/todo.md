@@ -120,12 +120,20 @@ Reihenfolge: kleine Lücken zuerst, je Punkt Test + CI-Prüfung, dann Download-O
 - [x] D Effekte je Patch-Ausgang (Summenbus je Patch, Einstellungen → Audio-Patches)
 - [x] E Video-Ausgänge: mehrere Ausgänge je Stage, Eckpunkt-Entzerrung (projektiv), weiche Kanten, Masken, Testbild (live unter Xvfb geprüft)
 - [x] F Licht-Bibliothek (22 eingebaute + eigene Gerätetypen), Licht-Gruppen in der Befehlszeile, Auto-Patch mit Anzahl (Universumswechsel)
-- [ ] G Mehrere Audiogeräte gleichzeitig (Zusatzgeräte mit Drift-Ausgleich)
+- [x] G Mehrere Audiogeräte gleichzeitig: Audiogerät je Patch, Drift-Ausgleich (PI-Regler, Resampling), getestet mit simuliertem Takt; offen: Test mit echten Geräten unter Windows
 - [ ] H NDI senden (Stage) und empfangen (als Kamera), NDI-Laufzeit wird zur Laufzeit geladen
 - [ ] I Zusammenarbeit mehrerer Rechner (Workspace über Netzwerk teilen)
 - [ ] J Lasttest (50 Audio-Cues, 4 × 1080p-Video) unter Linux
 - [ ] K Stream Deck: Drehregler für Pegel und Geometrie
 - [ ] L Bedienung und Aufbau so nah an QLab 5 wie rechtlich möglich (Fensteraufbau, Tastenkürzel, Spalten, Inspector-Reiter, Abläufe; keine Namen, Logos, Symbole oder Grafiken von Figure 53)
+- [ ] M Wünsche aus der QLab-Gemeinde (Auftrag 05.12., 22:11):
+  - [ ] Browser als Video-Eingang (Webseite mit Alpha und Ton als Cue/Ebene)
+  - [ ] NDI als Eingang (zusammen mit H)
+  - [ ] Loop-Crossfade für Audio (Überblendzeit am Loop-Punkt)
+  - [ ] Netzwerk-Patches einzeln ein-/ausschalten (Häkchen, per OSC/MIDI/Script steuerbar)
+  - [ ] Playhead in Playlist-Gruppen halten (Option statt „KEEP“ im Namen)
+  - [ ] Während der Wiedergabe zu Slice-Markern springen
+  - [ ] Einfache Bedienoberfläche (Play/Stop/Pause/Panic für Laien) und Backup-Abgleich mit zweitem Rechner
 
 ## Spätere Stufen
 

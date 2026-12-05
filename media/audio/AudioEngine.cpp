@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 #include "AudioEngine.h"
+#include "ExternalOutput.h"
 
 #include <avc/ObjectAudio.h>
 #include <avc/Timecode.h>
@@ -233,6 +234,9 @@ void AudioEngine::prepare (double sampleRate, int maxBlockSize)
     maxBlock = std::max (64, maxBlockSize);
     scratch.assign ((size_t) kMaxFileChannels * (size_t) maxBlock, 0.0f);
     fxScratch.assign ((size_t) kMaxCueOutputs * (size_t) maxBlock, 0.0f);
+    // Patch-Busse an die neue Blockgröße und Abtastrate anpassen
+    std::lock_guard<std::mutex> g (patchLock);
+    for (auto& [id, w] : patchWant) updatePatchHolder (id, true);
 }
 
 void AudioEngine::releaseEffects ()
@@ -241,6 +245,8 @@ void AudioEngine::releaseEffects ()
     masterKeep.clear();
     for (auto& p : patchFx) p.store (nullptr);
     patchKeep.clear();
+    std::lock_guard<std::mutex> g (patchLock);
+    patchWant.clear();
     for (auto& v : voices) v->fx = nullptr;
     for (auto& s : slots) s.fx.reset();
 }
@@ -260,21 +266,42 @@ void AudioEngine::setMasterEffects (std::shared_ptr<EffectProcessor> fx, int num
 
 void AudioEngine::setPatchEffects (const std::string& patchId, std::shared_ptr<EffectProcessor> fx)
 {
+    std::lock_guard<std::mutex> g (patchLock);
+    auto& w = patchWant[patchId];
+    if (w.fx == fx) return; // unverändert: Effekte laufen ohne Unterbrechung (Hall-Fahnen bleiben)
+    w.fx = std::move (fx);
+    updatePatchHolder (patchId, true);
+}
+
+void AudioEngine::setPatchDevice (const std::string& patchId, std::shared_ptr<ExternalOutput> sink)
+{
+    std::lock_guard<std::mutex> g (patchLock);
+    auto& w = patchWant[patchId];
+    if (w.sink == sink) return;
+    w.sink = std::move (sink);
+    updatePatchHolder (patchId, false);
+}
+
+void AudioEngine::updatePatchHolder (const std::string& patchId, bool fxChanged)
+{
     auto it = patchIndex.find (patchId);
     if (it == patchIndex.end()) return;
     const int i = it->second;
-    if (PatchFx* cur = patchFx[(size_t) i].load(); (cur == nullptr && fx == nullptr) || (cur != nullptr && cur->fx == fx))
-        return; // unverändert: Effekte laufen ohne Unterbrechung (Hall-Fahnen bleiben)
+    const auto& w = patchWant[patchId];
     std::shared_ptr<PatchFx> holder;
-    if (fx != nullptr)
+    if (w.fx != nullptr || w.sink != nullptr)
     {
         holder = std::make_shared<PatchFx>();
         holder->channels = std::clamp (i < (int) patchOutputs.size() ? patchOutputs[(size_t) i] : 2, 1, kMaxCueOutputs);
         holder->frames = maxBlock;
         holder->bus.assign ((size_t) holder->channels * (size_t) maxBlock, 0.0f);
-        fx->prepare (sr, maxBlock, holder->channels);
-        fx->reset();
-        holder->fx = std::move (fx);
+        holder->fx = w.fx;
+        holder->sink = w.sink;
+        if (holder->fx != nullptr && fxChanged)
+        {
+            holder->fx->prepare (sr, maxBlock, holder->channels);
+            holder->fx->reset();
+        }
     }
     patchFx[(size_t) i].store (holder.get(), std::memory_order_release);
     // alte Busse noch eine Weile halten (der Audio-Thread könnte sie im laufenden Block nutzen)
@@ -285,23 +312,37 @@ void AudioEngine::setPatchEffects (const std::string& patchId, std::shared_ptr<E
 void AudioEngine::renderPatchEffects (float* const* outputs, int numOutputs, int numSamples)
 {
     if (rtPatches == nullptr) return;
+    // Zusatzgeräte: mehrere Patches können dasselbe Gerät nutzen → je Gerät einmal leeren, sammeln, einmal anhängen
+    std::array<ExternalOutput*, kMaxPatches> sinks {};
+    int numSinks = 0;
     for (int i = 0; i < rtPatches->count; ++i)
     {
         PatchFx* p = patchFx[(size_t) i].load (std::memory_order_acquire);
-        if (p == nullptr || ! p->used || numSamples > p->frames) continue;
+        if (p == nullptr || numSamples > p->frames) continue;
+        // jeden Block bearbeiten, auch ohne laufende Cues: Hall-Fahnen klingen aus, Zusatzgeräte bekommen lückenlos Daten
         std::array<float*, kMaxCueOutputs> ch {};
         for (int c = 0; c < p->channels; ++c) ch[(size_t) c] = p->channel (c);
-        p->fx->process (ch.data(), p->channels, numSamples);
+        if (p->fx != nullptr) p->fx->process (ch.data(), p->channels, numSamples);
         const auto& patch = rtPatches->patches[(size_t) i];
+        ExternalOutput* sink = p->sink.get();
+        if (sink != nullptr && std::find (sinks.begin(), sinks.begin() + numSinks, sink) == sinks.begin() + numSinks)
+        {
+            sink->clearScratch (numSamples);
+            sinks[(size_t) numSinks++] = sink;
+        }
         for (int r = 0; r < patch.numRoutes; ++r)
         {
             const auto& route = patch.routes[(size_t) r];
-            if (route.device >= numOutputs || outputs[route.device] == nullptr || route.cueOutput >= p->channels) continue;
-            juce::FloatVectorOperations::addWithMultiply (outputs[route.device], ch[(size_t) route.cueOutput], route.gain, numSamples);
+            if (route.cueOutput >= p->channels) continue;
+            float* dst = nullptr;
+            if (sink != nullptr) dst = route.device < sink->channels() ? sink->channel (route.device) : nullptr;
+            else dst = route.device < numOutputs ? outputs[route.device] : nullptr;
+            if (dst != nullptr) juce::FloatVectorOperations::addWithMultiply (dst, ch[(size_t) route.cueOutput], route.gain, numSamples);
         }
         for (int c = 0; c < p->channels; ++c) juce::FloatVectorOperations::clear (ch[(size_t) c], numSamples);
         p->used = false;
     }
+    for (int k = 0; k < numSinks; ++k) sinks[(size_t) k]->commit (numSamples);
 }
 
 void AudioEngine::setPatches (const std::vector<AudioPatch>& patches)
@@ -343,6 +384,14 @@ void AudioEngine::setPatches (const std::vector<AudioPatch>& patches)
         }
         patchIndex[src.id] = i;
         patchOutputs.push_back (p.cueOutputs);
+    }
+    // gewünschte Patch-Bearbeitung (Effekte, Zusatzgerät) auf die neuen Indizes übertragen
+    std::lock_guard<std::mutex> pg (patchLock);
+    for (auto it = patchWant.begin(); it != patchWant.end();)
+    {
+        if (patchIndex.count (it->first) == 0) { it = patchWant.erase (it); continue; }
+        updatePatchHolder (it->first, true);
+        ++it;
     }
     Command c;
     c.type = Command::Type::SetPatches;
