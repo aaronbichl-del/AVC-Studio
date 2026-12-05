@@ -102,6 +102,7 @@ struct ControlSettings
 
 struct WorkspaceSettings
 {
+    std::vector<EffectSlot> masterEffects; // Effekte auf allen Geräteausgängen
     std::vector<AudioPatch> patches;
     std::vector<VideoStage> stages;
     std::string auditionPatch;      // leer = kein Vorhören

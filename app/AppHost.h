@@ -9,12 +9,14 @@
 
 #include <avc/Engine.h>
 
+#include <functional>
 #include <map>
 #include <mutex>
 
 namespace avc::app
 {
 class ShowControl;
+class PluginChain;
 
 class AppHost : public MediaHost
 {
@@ -35,6 +37,10 @@ public:
 
     void setShowControl (ShowControl* sc) { control = sc; }
     void setDmx (media::DmxEngine* d) { dmx = d; }
+
+    // Effektketten je Audio-Cue (frei = nur hier gehalten); unter modelLock vom Nachrichtenthread gesetzt
+    std::map<CueId, std::vector<std::shared_ptr<PluginChain>>> effectPool;
+    std::function<void (const juce::String&)> log;
 
     // Vorhören eines Audio-Cues über den Vorhör-Patch (ohne Playhead/Engine)
     void audition (InstanceId id, const Cue& c, double atTime);

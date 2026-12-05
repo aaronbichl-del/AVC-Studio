@@ -154,6 +154,23 @@ namespace
 
     using PathFn = std::function<std::string (const std::string&)>;
 
+    json effectsToJson (const std::vector<EffectSlot>& fx)
+    {
+        json a = json::array();
+        for (auto& e : fx) a.push_back ({ { "plugin", e.plugin }, { "name", e.name }, { "state", e.state }, { "bypass", e.bypass } });
+        return a;
+    }
+
+    std::vector<EffectSlot> effectsFromJson (const json& a)
+    {
+        std::vector<EffectSlot> out;
+        if (! a.is_array()) return out;
+        for (auto& e : a)
+            if (e.is_object())
+                out.push_back ({ get<std::string> (e, "plugin", ""), get<std::string> (e, "name", ""), get<std::string> (e, "state", ""), get (e, "bypass", false) });
+        return out;
+    }
+
     json cueToJson (const Cue& c, const PathFn& storePath)
     {
         json j = {
@@ -186,6 +203,7 @@ namespace
                                { "main", num (a.mainDb) }, { "outputs", outs }, { "crosspoints", xp },
                                { "trim", a.trimDb }, { "preservePitch", a.preservePitch },
                                { "channels", a.fileChannels }, { "sampleRate", a.fileSampleRate } };
+                if (! a.effects.empty()) j["audio"]["effects"] = effectsToJson (a.effects);
                 if (a.objectAudio || ! a.objects.empty())
                 {
                     json objs = json::array();
@@ -361,6 +379,7 @@ namespace
                     a.crosspoints.push_back ({ p[0].get<int>(), p[1].get<int>(), levelValue (p[2]) });
             a.trimDb = getNum (o, "trim", 0.0);
             a.preservePitch = get (o, "preservePitch", false);
+            if (o.contains ("effects")) a.effects = effectsFromJson (o["effects"]);
             a.objectAudio = get (o, "objectAudio", false);
             a.objectSpread = std::clamp (getNum (o, "spread", 0.0), 0.0, 1.0);
             for (auto& oj : o.value ("objects", json::array()))
@@ -791,7 +810,7 @@ std::string Workspace::toJson (bool pretty) const
                         { "audioDeviceType", settings.audioDeviceType }, { "audioDeviceName", settings.audioDeviceName },
                         { "sampleRate", settings.sampleRate }, { "bufferSize", settings.bufferSize },
                         { "deviceOutputs", settings.deviceOutputs }, { "deviceInputs", settings.deviceInputs },
-                        { "networkPatches", nps },
+                        { "networkPatches", nps }, { "masterEffects", effectsToJson (settings.masterEffects) },
                         { "light", { { "artnet", settings.light.artnet }, { "sacn", settings.light.sacn },
                                      { "artnetHost", settings.light.artnetHost }, { "fixtures", fixtures } } },
                         { "control", { { "osc", ctl.oscEnabled }, { "oscPort", ctl.oscPort }, { "midiInput", ctl.midiInput },
@@ -895,6 +914,7 @@ bool Workspace::fromJson (const std::string& text, std::string& error)
             s.light.fixtures.push_back (f);
         }
     }
+    if (sj.contains ("masterEffects")) s.masterEffects = effectsFromJson (sj["masterEffects"]);
     if (auto cj = sj.value ("control", json::object()); cj.is_object())
     {
         s.control.oscEnabled = get (cj, "osc", true);

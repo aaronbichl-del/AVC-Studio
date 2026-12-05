@@ -502,3 +502,45 @@ TEST_CASE ("Audio: Rate-Fade beschleunigt die Wiedergabe, mit und ohne Tonhöhen
         CHECK (*r.engine.finishedAt (1) == doctest::Approx (2.5).epsilon (0.03));
     }
 }
+
+namespace audiotest
+{
+    // Test-Effekt: Pegel ändern und Aufrufe zählen
+    struct GainFx : EffectProcessor
+    {
+        float gain = 0.5f;
+        int prepared = 0, channels = 0;
+        void prepare (double, int, int ch) override { ++prepared; channels = ch; }
+        void process (float* const* ch, int n, int samples) override
+        {
+            for (int c = 0; c < n; ++c) juce::FloatVectorOperations::multiply (ch[c], gain, samples);
+        }
+    };
+}
+
+TEST_CASE ("Audio: Cue-Effekte und Effekte auf allen Ausgängen")
+{
+    using namespace audiotest;
+    Renderer r (2, 256);
+    auto fx = std::make_shared<GainFx>();
+    auto s = setupFor (makeDc (1.0, 1));
+    s.effects = fx;
+    REQUIRE (r.engine.start (1, s, 0.0, 0.0));
+    s.effects.reset(); // nur noch Test und Stimme halten die Kette
+    r.renderUntil (0.5);
+    CHECK (fx->prepared == 1);
+    CHECK (fx->channels == 2); // Cue-Ausgänge des Patches
+    CHECK (r.out.getSample (0, (int) (0.3 * kSr)) == doctest::Approx (0.5f).epsilon (1e-4));
+    CHECK (r.out.getSample (1, (int) (0.3 * kSr)) == doctest::Approx (0.5f).epsilon (1e-4));
+
+    auto master = std::make_shared<GainFx>();
+    master->gain = 0.5f;
+    r.engine.setMasterEffects (master, 2);
+    r.renderUntil (0.8);
+    CHECK (r.out.getSample (0, (int) (0.7 * kSr)) == doctest::Approx (0.25f).epsilon (1e-4));
+    r.engine.setMasterEffects (nullptr, 2);
+    r.renderUntil (1.5);
+    CHECK (r.engine.finishedAt (1).has_value());
+    r.engine.isPlaying (1);      // räumt Rückmeldungen ab
+    CHECK (fx.use_count() == 1); // Kette wieder frei (auf dem Engine-Thread freigegeben)
+}

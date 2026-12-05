@@ -27,6 +27,18 @@ constexpr int kMaxPatches = 32;
 constexpr int kMaxRoutes = 512;
 constexpr int kMaxCrosspointRamps = 32;
 
+// Effektkette (z. B. VST3-Plugins), unabhängig von JUCEs Plugin-Hosting
+class EffectProcessor
+{
+public:
+    virtual ~EffectProcessor() = default;
+    // außerhalb des Audio-Threads
+    virtual void prepare (double sampleRate, int maxBlock, int numChannels) = 0;
+    virtual void reset () {}
+    // Audio-Thread: in place, ohne Allokation
+    virtual void process (float* const* channels, int numChannels, int numSamples) = 0;
+};
+
 // Was eine Stimme zum Start braucht (aus Audio-Cue oder Tonspur eines Video-Cues)
 struct VoiceSetup
 {
@@ -41,6 +53,8 @@ struct VoiceSetup
     // Objekt-Audio: ersetzt die Matrix, wenn nicht leer
     std::vector<AudioObject> objects;
     double objectSpread = 0.0;
+    // Cue-Effekte: bearbeiten die Cue-Ausgänge vor dem Patch (eine Kette je laufender Stimme)
+    std::shared_ptr<EffectProcessor> effects;
 };
 
 // Live-Eingang (Mic-Cue)
@@ -74,11 +88,16 @@ public:
     void prepare (double sampleRate, int maxBlockSize);
     void setPatches (const std::vector<AudioPatch>& patches);
     double sampleRate () const { return sr; }
+    int maxBlockSize () const { return maxBlock; }
 
     // ---- Steuerung (Engine-Thread)
     bool start (InstanceId id, const VoiceSetup& setup, double atTime, double offset);
     bool startMic (InstanceId id, const MicSetup& setup, double atTime);
     bool startLtc (InstanceId id, const LtcSetup& setup, double atTime);
+    // Effekte auf allen Geräteausgängen (z. B. Limiter, EQ der Anlage); nullptr = keine
+    void setMasterEffects (std::shared_ptr<EffectProcessor> fx, int numChannels);
+    // nur ohne laufenden Audio-Thread: alle gehaltenen Effekte (Ausgänge und Stimmen) freigeben
+    void releaseEffects ();
     void stop (InstanceId id, double atTime);
     void pause (InstanceId id, double atTime);
     void resume (InstanceId id, double atTime);
@@ -127,7 +146,11 @@ private:
         InstanceId id = 0;
         bool busy = false;
         AudioDataPtr data; // hält die Daten am Leben, solange die Stimme sie nutzt
+        std::shared_ptr<EffectProcessor> fx;
     };
+    std::vector<float> fxScratch; // Cue-Ausgänge einer Stimme mit Effekten
+    std::atomic<EffectProcessor*> masterFx { nullptr };
+    std::vector<std::shared_ptr<EffectProcessor>> masterKeep;
     std::array<Slot, kMaxVoices> slots;
     std::map<InstanceId, double> finished;
     std::map<std::string, int> patchIndex;

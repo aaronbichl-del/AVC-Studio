@@ -21,9 +21,12 @@ namespace avc::app
 {
 class ShowControl;
 
+class PluginLibrary;
+
 class ShowController : public juce::ChangeBroadcaster,
                        private juce::AudioIODeviceCallback,
-                       private juce::Timer
+                       private juce::Timer,
+                       private juce::AsyncUpdater
 {
 public:
     ShowController();
@@ -43,6 +46,11 @@ public:
     media::StageManager& stages () { return *stageManager; }
     media::DmxEngine& dmx () { return dmxEngine; }
     ShowControl& control () { return *showControl; }
+    PluginLibrary& plugins () { return *pluginLibrary; }
+    // Effektketten (Cue-Effekte und Geräteausgänge) neu aufbauen – asynchron im Nachrichtenthread
+    void requestEffectRefresh () { triggerAsyncUpdate(); }
+    // Kette für den Plugin-Editor: Cue-Effekte (cue) bzw. Ausgangs-Effekte (leere Kennung)
+    std::shared_ptr<class PluginChain> editorChain (const CueId& cue);
     juce::AudioDeviceManager& devices () { return deviceManager; }
     double now () const { return engineClock.now(); }
 
@@ -121,6 +129,8 @@ private:
     void timerCallback () override;
 
     void afterWorkspaceReplaced ();
+    void handleAsyncUpdate () override { refreshEffects(); }
+    void refreshEffects ();
     void engineTick ();
     void markDirty ();
 
@@ -135,6 +145,8 @@ private:
     std::unique_ptr<Engine> cueEngine;
     std::unique_ptr<media::StageManager> stageManager;
     std::unique_ptr<ShowControl> showControl;
+    std::unique_ptr<PluginLibrary> pluginLibrary;
+    std::shared_ptr<PluginChain> masterChain;
     juce::AudioDeviceManager deviceManager;
     UndoStack undoStack;
 

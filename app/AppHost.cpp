@@ -4,6 +4,7 @@
 #include <avc/ObjectAudio.h>
 
 #include "ShowControl.h"
+#include "PluginHost.h"
 
 #include <juce_core/juce_core.h>
 
@@ -210,6 +211,15 @@ void AppHost::start (InstanceId id, const Cue& c, double atTime, double offset)
             // noch nicht geladen: einmalig blockierend laden (sollte durch Vorladen nicht vorkommen)
             std::string err;
             s.data = files.loadNow (c.audio.file, err);
+        }
+        if (! c.audio.effects.empty())
+        {
+            // freie Effektkette (nur im Pool gehalten) für diese Stimme nehmen
+            if (auto it = effectPool.find (c.id); it != effectPool.end())
+                for (auto& chain : it->second)
+                    if (chain.use_count() == 1) { s.effects = chain; break; }
+            if (s.effects == nullptr && log)
+                log (juce::String::fromUTF8 ("Effekte nicht bereit für Cue ") + juce::String::fromUTF8 (c.number.c_str()) + juce::String::fromUTF8 (" – spielt ohne Effekte"));
         }
         audio.start (id, s, atTime, offset);
         scheduleIntegratedFades (id, c, atTime, offset);

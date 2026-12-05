@@ -5,6 +5,7 @@
 
 #include "Theme.h"
 #include "ShowControl.h"
+#include "PluginHost.h"
 
 #include <avc/LightCommand.h>
 #include "video/FfmpegAudio.h"
@@ -78,6 +79,8 @@ ShowController::ShowController()
 
     fileCache.setFallbackDecoder ([] (const std::string& path, std::string& err) { return media::decodeAudioWithFfmpeg (path, err); });
     appHost = std::make_unique<AppHost> (ws, audioEngine, fileCache, videoEngine);
+    appHost->log = [this] (const juce::String& t) { log (t); };
+    pluginLibrary = std::make_unique<PluginLibrary>();
     cueEngine = std::make_unique<Engine> (ws, *appHost);
     cueEngine->setLookahead (0.03);
     cueEngine->setLogger ([this] (const std::string& m) { log (juce::String::fromUTF8 (m.c_str())); });
@@ -102,10 +105,19 @@ ShowController::ShowController()
 
 ShowController::~ShowController()
 {
+    cancelPendingUpdate();
     stopTimer();
     tickThread.reset();
     deviceManager.removeAudioCallback (this); // zuerst: der Audio-Thread nutzt showControl
     deviceManager.closeAudioDevice();
+    // Plugins vor der Plugin-Bibliothek freigeben
+    {
+        Guard g (lock);
+        cueEngine->stopAll (now());
+        appHost->effectPool.clear();
+    }
+    audioEngine.releaseEffects();
+    masterChain.reset();
     appHost->setShowControl (nullptr);
     showControl.reset();
     nullAudio.reset();
@@ -256,6 +268,7 @@ void ShowController::edit (const juce::String& label, const std::function<void (
                 cueEngine->cueEdited (c);
         });
         appHost->preload();
+        requestEffectRefresh();
         lastEditLabel = label;
         lastMergeKey = mergeKey;
         lastEditTime = ms;
@@ -304,6 +317,73 @@ void ShowController::afterWorkspaceReplaced ()
     cueEngine->rebind (now());
     applyPatchesAndStages();
     appHost->preload();
+    requestEffectRefresh();
+}
+
+void ShowController::refreshEffects ()
+{
+    // Wunschzustand unter Sperre lesen, Plugins außerhalb der Sperre bauen (kann dauern)
+    struct Want
+    {
+        std::vector<EffectSlot> slots;
+        int outputs = 2;
+    };
+    std::map<CueId, Want> want;
+    std::map<CueId, std::vector<std::shared_ptr<PluginChain>>> old;
+    std::vector<EffectSlot> master;
+    int deviceOutputs = 2;
+    {
+        Guard g (lock);
+        ws.forEach ([&] (Cue& c)
+        {
+            if (c.type != CueType::Audio || c.audio.effects.empty()) return;
+            const AudioPatch* p = ws.findPatch (c.audio.patch);
+            want[c.id] = { c.audio.effects, p != nullptr ? p->cueOutputs : 2 };
+        });
+        old = appHost->effectPool;
+        master = ws.settings.masterEffects;
+        if (auto* d = deviceManager.getCurrentAudioDevice()) deviceOutputs = std::max (1, d->getActiveOutputChannels().countNumberOfSetBits());
+    }
+    const double sr = audioEngine.sampleRate();
+    const int block = std::max (512, audioEngine.maxBlockSize());
+    std::map<CueId, std::vector<std::shared_ptr<PluginChain>>> pool;
+    for (auto& [id, w] : want)
+    {
+        if (auto it = old.find (id); it != old.end() && ! it->second.empty() && it->second.front()->config == w.slots)
+        {
+            pool[id] = it->second; // unverändert
+            continue;
+        }
+        for (int k = 0; k < 2; ++k) // zwei Ketten: Cue kann überlappend laufen
+        {
+            std::vector<std::string> errors;
+            pool[id].push_back (PluginChain::build (*pluginLibrary, w.slots, sr, block, w.outputs, errors));
+            if (k == 0) for (auto& e : errors) log (tr ("Effekt: ") + juce::String::fromUTF8 (e.c_str()));
+        }
+    }
+    {
+        Guard g (lock);
+        appHost->effectPool = std::move (pool);
+    }
+    if (master.empty())
+    {
+        if (masterChain != nullptr) { audioEngine.setMasterEffects (nullptr, deviceOutputs); masterChain.reset(); }
+    }
+    else if (masterChain == nullptr || masterChain->config != master)
+    {
+        std::vector<std::string> errors;
+        masterChain = PluginChain::build (*pluginLibrary, master, sr, block, deviceOutputs, errors);
+        for (auto& e : errors) log (tr ("Ausgangs-Effekt: ") + juce::String::fromUTF8 (e.c_str()));
+        audioEngine.setMasterEffects (masterChain, deviceOutputs);
+    }
+}
+
+std::shared_ptr<PluginChain> ShowController::editorChain (const CueId& cue)
+{
+    if (cue.empty()) return masterChain;
+    Guard g (lock);
+    auto it = appHost->effectPool.find (cue);
+    return it != appHost->effectPool.end() && ! it->second.empty() ? it->second.front() : nullptr;
 }
 
 // ----------------------------------------------------------------- Dateien

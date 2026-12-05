@@ -3,6 +3,7 @@
 
 #include "Icons.h"
 #include "MediaWidgets.h"
+#include "PluginViews.h"
 #include "ShowControl.h"
 
 #include <avc/CueTools.h>
@@ -872,6 +873,13 @@ void Inspector::buildAudio ()
 
     buildTiming (*addPage (tr ("Zeit & Loops"), 2), false);
     buildObjects (*addPage (tr ("Objekt-Audio"), 2));
+    auto& fxPage = *addPage (tr ("Effekte"), 1);
+    auto fx = std::make_unique<EffectsEditor> (controller,
+        [this] { return read<std::vector<EffectSlot>> ([] (const Cue& c) { return c.audio.effects; }); },
+        [this] (const std::vector<EffectSlot>& s, const juce::String& label) { write (label, [s] (Cue& c) { c.audio.effects = s; }, nullptr, false); },
+        cueId);
+    auto* fxRaw = fx.get();
+    fxPage.add (std::make_unique<CustomProp> (tr ("Cue-Effekte"), std::move (fx), 230, [fxRaw] { fxRaw->reload(); }));
 }
 
 void Inspector::buildObjects (PropPage& p)

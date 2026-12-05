@@ -120,6 +120,9 @@ if(AVC_BUILD_APP)
         JUCE_ASIO=1
         JUCE_WASAPI=1
         JUCE_DIRECTSOUND=1
+        JUCE_PLUGINHOST_VST3=1
+        JUCE_PLUGINHOST_AU=0
+        JUCE_PLUGINHOST_LADSPA=0
         $<$<PLATFORM_ID:Linux>:JUCE_ALSA=0>
         $<$<PLATFORM_ID:Linux>:JUCE_JACK=0>
         JUCE_APPLICATION_NAME_STRING="$<TARGET_PROPERTY:AVCStudio,JUCE_PRODUCT_NAME>"
@@ -131,6 +134,7 @@ if(AVC_BUILD_APP)
         juce::juce_osc
         juce::juce_javascript
         juce::juce_audio_utils
+        juce::juce_audio_processors
         juce::juce_audio_devices
         juce::juce_audio_formats
         juce::juce_recommended_config_flags

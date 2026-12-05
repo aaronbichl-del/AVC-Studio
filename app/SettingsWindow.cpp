@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 #include "SettingsWindow.h"
+#include "PluginViews.h"
 
 #include "LightViews.h"
 #include "Props.h"
@@ -628,6 +629,7 @@ SettingsComponent::SettingsComponent (app::ShowController& c)
     tabs.addTab (tr ("Show Control"), colours::panel, new ControlPage (c), true);
     tabs.addTab (tr ("Netzwerk"), colours::panel, new NetworkPage (c), true);
     tabs.addTab (tr ("Licht"), colours::panel, new LightPatchEditor (c), true);
+    tabs.addTab (tr ("Plugins"), colours::panel, makePluginListPage (c).release(), true);
     tabs.addTab (tr ("Workspace"), colours::panel, new WorkspacePage (c), true);
     addAndMakeVisible (tabs);
     setSize (900, 620);

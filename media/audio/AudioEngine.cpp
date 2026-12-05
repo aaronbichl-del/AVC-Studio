@@ -129,6 +129,7 @@ struct AudioEngine::Voice
     bool isMic = false;
     bool isLtc = false;
     AutomatedValue rateAuto; // Rate-Fades
+    EffectProcessor* fx = nullptr; // Cue-Effekte (gehalten von Slot::fx)
     LtcEncoder ltc;
     std::int64_t ltcRemaining = -1; // Samples bis zum Ende (-1 = endlos)
     std::array<int, kMaxFileChannels> micInputs {};
@@ -229,6 +230,28 @@ void AudioEngine::prepare (double sampleRate, int maxBlockSize)
     sr = sampleRate > 0.0 ? sampleRate : 48000.0;
     maxBlock = std::max (64, maxBlockSize);
     scratch.assign ((size_t) kMaxFileChannels * (size_t) maxBlock, 0.0f);
+    fxScratch.assign ((size_t) kMaxCueOutputs * (size_t) maxBlock, 0.0f);
+}
+
+void AudioEngine::releaseEffects ()
+{
+    masterFx.store (nullptr);
+    masterKeep.clear();
+    for (auto& v : voices) v->fx = nullptr;
+    for (auto& s : slots) s.fx.reset();
+}
+
+void AudioEngine::setMasterEffects (std::shared_ptr<EffectProcessor> fx, int numChannels)
+{
+    if (fx != nullptr)
+    {
+        fx->prepare (sr, maxBlock, std::clamp (numChannels, 1, kMaxDeviceOutputs));
+        fx->reset();
+    }
+    masterFx.store (fx.get());
+    // alte Ketten noch eine Weile halten (der Audio-Thread könnte sie im laufenden Block nutzen)
+    masterKeep.push_back (std::move (fx));
+    if (masterKeep.size() > 8) masterKeep.erase (masterKeep.begin());
 }
 
 void AudioEngine::setPatches (const std::vector<AudioPatch>& patches)
@@ -310,6 +333,7 @@ void AudioEngine::drainReturns ()
             {
                 s.busy = false;
                 s.data.reset();
+                s.fx.reset();
                 s.id = 0;
                 std::lock_guard<std::mutex> g (prefetchLock);
                 prefetchList.erase (r.voice);
@@ -438,9 +462,16 @@ bool AudioEngine::start (InstanceId id, const VoiceSetup& s, double atTime, doub
     voice.fadeInAtStart = offset > 0.0;
 
     auto& slot = slots[(size_t) v];
+    voice.fx = s.effects.get();
+    if (voice.fx != nullptr)
+    {
+        voice.fx->prepare (sr, maxBlock, voice.cueOutputs);
+        voice.fx->reset();
+    }
     slot.busy = true;
     slot.id = id;
     slot.data = s.data;
+    slot.fx = s.effects;
     finished.erase (id);
 
     Command c;
@@ -469,6 +500,7 @@ bool AudioEngine::startMic (InstanceId id, const MicSetup& m, double atTime)
     voice.id = id;
     voice.isMic = true;
     voice.numObjects = 0;
+    voice.fx = nullptr;
     voice.isLtc = false;
     voice.stretchOn = false;
     voice.streamed = false;
@@ -518,6 +550,7 @@ bool AudioEngine::startLtc (InstanceId id, const LtcSetup& l, double atTime)
     voice.isMic = false;
     voice.isLtc = true;
     voice.numObjects = 0;
+    voice.fx = nullptr;
     voice.stretchOn = false;
     voice.streamed = false;
     voice.data = nullptr;
@@ -893,6 +926,9 @@ void AudioEngine::process (const float* const* inputs, int numInputs, float* con
     }
     activeCount.store (numActive, std::memory_order_relaxed);
 
+    if (auto* m = masterFx.load (std::memory_order_acquire))
+        m->process (outputs, std::min (numOutputs, kMaxDeviceOutputs), numSamples);
+
     for (int c = 0; c < std::min (numOutputs, kMaxDeviceOutputs); ++c)
     {
         if (outputs[c] == nullptr) continue;
@@ -1120,6 +1156,36 @@ void AudioEngine::renderVoice (Voice& v, float* const* outputs, int numOutputs, 
             v.objectMatrix (t0, patch.spkX.data(), patch.spkY.data(), v.objGain0);
             v.objectMatrix (t1, patch.spkX.data(), patch.spkY.data(), v.objGain1);
         }
+        if (v.fx != nullptr)
+        {
+            // Mit Effekten: erst die Cue-Ausgänge bilden, bearbeiten, dann über die Routen verteilen
+            std::array<float*, kMaxCueOutputs> bus {};
+            for (int o = 0; o < v.cueOutputs; ++o)
+            {
+                bus[(size_t) o] = fxScratch.data() + (size_t) o * (size_t) maxBlock;
+                juce::FloatVectorOperations::clear (bus[(size_t) o], n);
+                const float out0 = gainOfDb (v.outs[(size_t) o].valueAt (t0)) * main0;
+                const float out1 = gainOfDb (v.outs[(size_t) o].valueAt (t1)) * main1;
+                for (int c = 0; c < inCh; ++c)
+                {
+                    const float g0 = (objects ? v.objGain0[(size_t) c][(size_t) o] : v.crosspointGain (c, o, t0)) * out0;
+                    const float g1 = (objects ? v.objGain1[(size_t) c][(size_t) o] : v.crosspointGain (c, o, t1)) * out1;
+                    if (g0 == 0.0f && g1 == 0.0f) continue;
+                    const float* in = tmp + (size_t) c * (size_t) stride + (size_t) s0;
+                    const float dg = (g1 - g0) / (float) n;
+                    float g = g0;
+                    for (int i = 0; i < n; ++i, g += dg) bus[(size_t) o][i] += in[i] * g;
+                }
+            }
+            v.fx->process (bus.data(), v.cueOutputs, n);
+            for (int r = 0; r < patch.numRoutes; ++r)
+            {
+                const auto& route = patch.routes[(size_t) r];
+                if (route.device >= numOutputs || outputs[route.device] == nullptr || route.cueOutput >= v.cueOutputs) continue;
+                juce::FloatVectorOperations::addWithMultiply (outputs[route.device] + s0, bus[(size_t) route.cueOutput], route.gain, n);
+            }
+        }
+        else
         for (int r = 0; r < patch.numRoutes; ++r)
         {
             const auto& route = patch.routes[(size_t) r];

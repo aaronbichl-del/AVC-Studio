@@ -36,6 +36,16 @@ struct AudioObject
     std::vector<int> channels; // Dateikanäle (0-basiert)
 };
 
+// Ein Effekt-Plugin (VST3) mit gespeichertem Zustand
+struct EffectSlot
+{
+    std::string plugin;   // Kennung des Plugins (JUCE PluginDescription::createIdentifierString)
+    std::string name;
+    std::string state;    // Base64
+    bool bypass = false;
+    bool operator== (const EffectSlot& o) const { return plugin == o.plugin && state == o.state && bypass == o.bypass && name == o.name; }
+};
+
 struct AudioParams
 {
     std::string file;          // Pfad (absolut im Speicher, relativ in der Datei)
@@ -50,6 +60,7 @@ struct AudioParams
     bool objectAudio = false;
     std::vector<AudioObject> objects;
     double objectSpread = 0.0;  // 0 = punktförmig … 1 = breit
+    std::vector<EffectSlot> effects; // Cue-Effekte auf den Cue-Ausgängen
     int fileChannels = 0;      // vom Host eingetragen, nur Anzeige
     double fileSampleRate = 0.0;
 
