@@ -133,7 +133,7 @@ Reihenfolge: kleine Lücken zuerst, je Punkt Test + CI-Prüfung, dann Download-O
   - [x] Netzwerk-Patches einzeln ein-/ausschalten (Häkchen; OSC /networkPatch/<Name>/enabled; Script avc.setNetworkPatch; MIDI über Script-Cue) – live geprüft
   - [x] Playhead in Playlist-Gruppen halten (Gruppe → „Playhead halten“)
   - [x] Während der Wiedergabe zu Slice-Markern springen (Alt+→/←, OSC /cue/<n>/nextSlice, previousSlice, sliceJump; Audio und Video)
-  - [ ] Einfache Bedienoberfläche (Play/Stop/Pause/Panic für Laien) und Backup-Abgleich mit zweitem Rechner
+  - [x] Einfache Bedienoberfläche (Fenster → Einfache Bedienung, Strg+Umschalt+E; Workspace kann so starten; Vollansicht mit Kennwort) und Backup-Spiegelung aller Bedienbefehle per OSC (Show Control → Backup-Rechner) – live geprüft; Workspace-Abgleich folgt mit Block I
 
 ## Spätere Stufen
 

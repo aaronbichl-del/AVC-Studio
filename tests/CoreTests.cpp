@@ -1392,3 +1392,19 @@ TEST_CASE ("Slice-Sprung während der Wiedergabe")
     p.jumpToSegment (5, true); // darüber hinaus: bleibt im letzten
     CHECK (p.segmentIndex() == 2);
 }
+
+TEST_CASE ("Backup-Spiegelung und einfache Oberfläche werden gespeichert")
+{
+    auto w = std::make_unique<Workspace>();
+    w->settings.control.backupEnabled = true;
+    w->settings.control.backupHost = "10.0.0.7";
+    w->settings.control.backupPort = 53001;
+    w->settings.startSimple = true;
+    auto r = std::make_unique<Workspace> (false);
+    std::string err;
+    REQUIRE (r->fromJson (w->toJson(), err));
+    CHECK (r->settings.control.backupEnabled);
+    CHECK (r->settings.control.backupHost == "10.0.0.7");
+    CHECK (r->settings.control.backupPort == 53001);
+    CHECK (r->settings.startSimple);
+}

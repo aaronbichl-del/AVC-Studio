@@ -130,6 +130,10 @@ struct ControlSettings
     bool remoteEnabled = false;
     int remotePort = 8080;
     std::string remotePin;         // leer = ohne Kennwort
+    // Backup-Rechner: alle Bedienbefehle (GO mit Playhead, Stop, Pause …) per OSC spiegeln
+    bool backupEnabled = false;
+    std::string backupHost = "192.168.1.2";
+    int backupPort = 53000;
 };
 
 // Kennwortschutz (wie QLab-Passcodes): Show-Modus verlassen, Bearbeiten und Einstellungen nur mit Kennwort
@@ -142,6 +146,7 @@ struct LockSettings
 
 struct WorkspaceSettings
 {
+    bool startSimple = false; // beim Öffnen die einfache Bedienoberfläche zeigen (Play/Pause/Stop für Laien)
     std::map<CueType, std::string> cueTemplates; // Vorlage je Cue-Typ (ein Cue im Format „avc-studio-cues“)
     LockSettings lock;
     std::vector<EffectSlot> masterEffects; // Effekte auf allen Geräteausgängen

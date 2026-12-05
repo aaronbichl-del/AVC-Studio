@@ -912,7 +912,7 @@ std::string Workspace::toJson (bool pretty) const
                         { "sampleRate", settings.sampleRate }, { "bufferSize", settings.bufferSize },
                         { "deviceOutputs", settings.deviceOutputs }, { "deviceInputs", settings.deviceInputs },
                         { "networkPatches", nps }, { "masterEffects", effectsToJson (settings.masterEffects) },
-                        { "templates", templates },
+                        { "templates", templates }, { "startSimple", settings.startSimple },
                         { "lock", { { "passcode", settings.lock.passcodeHash }, { "protectSettings", settings.lock.protectSettings } } },
                         { "light", { { "artnet", settings.light.artnet }, { "sacn", settings.light.sacn },
                                      { "artnetHost", settings.light.artnetHost }, { "fixtures", fixtures },
@@ -922,7 +922,8 @@ std::string Workspace::toJson (bool pretty) const
                                        { "timecode", ctl.timecodeEnabled }, { "ltcInput", ctl.ltcInput },
                                        { "ltcFormat", enumName (ctl.ltcFormat) }, { "mscBroadcast", ctl.mscBroadcast },
                                        { "mscBroadcastDevice", ctl.mscBroadcastDevice }, { "mscBroadcastFormat", ctl.mscBroadcastFormat },
-                                       { "remote", ctl.remoteEnabled }, { "remotePort", ctl.remotePort }, { "remotePin", ctl.remotePin } } } } },
+                                       { "remote", ctl.remoteEnabled }, { "remotePort", ctl.remotePort }, { "remotePin", ctl.remotePin },
+                                       { "backup", ctl.backupEnabled }, { "backupHost", ctl.backupHost }, { "backupPort", ctl.backupPort } } } } },
         { "lists", lj }
     };
     return root.dump (pretty ? 2 : -1);
@@ -1050,6 +1051,7 @@ bool Workspace::fromJson (const std::string& text, std::string& error)
             CueType type;
             if (parseEnum (key, type) && t.is_object()) s.cueTemplates[type] = t.dump();
         }
+    s.startSimple = get (sj, "startSimple", false);
     if (auto kj = sj.value ("lock", json::object()); kj.is_object())
     {
         s.lock.passcodeHash = get<std::string> (kj, "passcode", "");
@@ -1065,6 +1067,9 @@ bool Workspace::fromJson (const std::string& text, std::string& error)
         s.control.remoteEnabled = get (cj, "remote", false);
         s.control.remotePort = std::clamp (get (cj, "remotePort", 8080), 1, 65535);
         s.control.remotePin = get<std::string> (cj, "remotePin", "");
+        s.control.backupEnabled = get (cj, "backup", false);
+        s.control.backupHost = get<std::string> (cj, "backupHost", "192.168.1.2");
+        s.control.backupPort = std::clamp (get (cj, "backupPort", 53000), 1, 65535);
         s.control.midiInput = get<std::string> (cj, "midiInput", "");
         s.control.midiOutput = get<std::string> (cj, "midiOutput", "");
         s.control.mscReceive = get (cj, "mscReceive", true);

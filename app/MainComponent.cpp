@@ -29,7 +29,7 @@ namespace cmd
         qEditNumber = 0x7000, qEditName, qEditNotes, qEditTarget, qEditPreWait, qEditAction, qEditPostWait, qCycleContinue, qFlag,
         qDeleteNumbers, qMoveUp, qMoveDown, qLoadSelected, qSelectNext, qSelectPrev, qPlayheadNextSeq, qPlayheadPrevSeq,
         qExpandAll, qCollapseAll, qEditMode, qShowModeOn, qSelectCue, qPlayheadToCue, qLevelsFromTarget, qGeometryFromTarget,
-        qToggleInspector, qToggleSidebar, qPanicSelected, qSliceNext, qSlicePrev
+        qToggleInspector, qToggleSidebar, qPanicSelected, qSliceNext, qSlicePrev, qSimpleMode
     };
 
     CueType typeFor (juce::CommandID id)
@@ -125,6 +125,40 @@ MainComponent::MainComponent (app::ShowController& c, juce::ApplicationCommandMa
     setWantsKeyboardFocus (true);
     startTimerHz (10);
     setSize (1400, 900);
+    applyStartSimple();
+}
+
+void MainComponent::applyStartSimple ()
+{
+    bool simple;
+    {
+        app::ShowController::Guard g (controller.modelLock());
+        simple = controller.workspace().settings.startSimple;
+    }
+    if (simple) setSimpleMode (true);
+}
+
+void MainComponent::setSimpleMode (bool on)
+{
+    if (on == (simpleView != nullptr)) return;
+    if (on)
+    {
+        controller.showMode = true; // nichts bearbeiten
+        simpleView = std::make_unique<SimpleView> (controller);
+        simpleView->onLeave = [this]
+        {
+            askPasscode (controller, tr ("Vollansicht öffnen"), [this]
+            {
+                juce::MessageManager::callAsync ([safe = juce::Component::SafePointer<MainComponent> (this)] { if (safe) safe->setSimpleMode (false); });
+            });
+        };
+        addAndMakeVisible (*simpleView);
+        simpleView->setBounds (getLocalBounds());
+    }
+    else
+        simpleView.reset();
+    commands.commandStatusChanged();
+    grabKeyboardFocus();
 }
 
 MainComponent::~MainComponent()
@@ -190,6 +224,7 @@ void MainComponent::resized ()
     }
     if (cartView.isVisible()) cueList.setBounds (cartView.getBounds());
     else cartView.setBounds (cueList.getBounds());
+    if (simpleView != nullptr) simpleView->setBounds (getLocalBounds());
 }
 
 // Prüfhilfe für Bildschirmfotos (siehe Main.cpp)
@@ -368,7 +403,7 @@ void MainComponent::getAllCommands (juce::Array<juce::CommandID>& c)
                   qEditNumber, qEditName, qEditNotes, qEditTarget, qEditPreWait, qEditAction, qEditPostWait, qCycleContinue, qFlag,
                   qDeleteNumbers, qMoveUp, qMoveDown, qLoadSelected, qSelectNext, qSelectPrev, qPlayheadNextSeq, qPlayheadPrevSeq,
                   qExpandAll, qCollapseAll, qEditMode, qShowModeOn, qSelectCue, qPlayheadToCue, qLevelsFromTarget, qGeometryFromTarget,
-                  qToggleInspector, qToggleSidebar, qPanicSelected, qSliceNext, qSlicePrev });
+                  qToggleInspector, qToggleSidebar, qPanicSelected, qSliceNext, qSlicePrev, qSimpleMode });
 }
 
 void MainComponent::getCommandInfo (juce::CommandID id, juce::ApplicationCommandInfo& info)
@@ -510,6 +545,7 @@ void MainComponent::getCommandInfo (juce::CommandID id, juce::ApplicationCommand
         case qGeometryFromTarget: set ("Geometrie vom Ziel übernehmen (Fade-Cue)", "Werkzeuge", edit && sel); info.addDefaultKeypress ('v', ctrl | alt | shift); break;
         case qToggleInspector: set ("Inspector", "Fenster"); info.setTicked (! inspectorHidden); info.addDefaultKeypress ('i', ctrl); break;
         case qToggleSidebar: set ("Listen und laufende Cues", "Fenster"); info.setTicked (! sidebarHidden); info.addDefaultKeypress ('l', ctrl); break;
+        case qSimpleMode: set ("Einfache Bedienung (Play/Pause/Stop)", "Fenster"); info.setTicked (simpleView != nullptr); info.addDefaultKeypress ('e', ctrl | shift); break;
         case qSliceNext: set ("Laufende Auswahl: zum nächsten Slice springen", "Wiedergabe", sel); info.addDefaultKeypress (KP::rightKey, alt); break;
         case qSlicePrev: set ("Laufende Auswahl: zum vorherigen Slice springen", "Wiedergabe", sel); info.addDefaultKeypress (KP::leftKey, alt); break;
         default: break;
@@ -703,6 +739,10 @@ bool MainComponent::perform (const InvocationInfo& info)
         case qLevelsFromTarget: inspector.fadeFromTarget (true); break;
         case qGeometryFromTarget: inspector.fadeFromTarget (false); break;
         case qToggleInspector: inspectorHidden = ! inspectorHidden; inspector.setVisible (! inspectorHidden); resized(); repaint(); break;
+        case qSimpleMode:
+            if (simpleView == nullptr) setSimpleMode (true);
+            else simpleView->onLeave();
+            break;
         case qSliceNext: for (auto& id : topLevelSelection()) controller.jumpToSlice (id, 1, true); break;
         case qSlicePrev: for (auto& id : topLevelSelection()) controller.jumpToSlice (id, -1, true); break;
         case qToggleSidebar: sidebarHidden = ! sidebarHidden; activePanel.setVisible (! sidebarHidden); resized(); repaint(); break;
@@ -825,7 +865,7 @@ juce::PopupMenu MainComponent::getMenuForIndex (int index, const juce::String&)
             break;
         case 5:
             add (viewSettings); add (viewStatus); add (viewDashboard); add (viewOverrides); add (viewTimecode); m.addSeparator();
-            add (qToggleInspector); add (qToggleSidebar); add (qSelectCue); add (qExpandAll); add (qCollapseAll); m.addSeparator();
+            add (qSimpleMode); add (qToggleInspector); add (qToggleSidebar); add (qSelectCue); add (qExpandAll); add (qCollapseAll); m.addSeparator();
             add (viewOutputs); add (qEditMode); add (qShowModeOn); add (viewShowMode); add (viewFollowPlayhead);
             break;
         default: break;
@@ -1375,6 +1415,7 @@ void MainComponent::openFile (const juce::File& f)
     selection.list = controller.workspace().lists.front()->id;
     rebuildListTabs();
     showList (selection.list);
+    applyStartSimple();
 }
 
 void MainComponent::save (std::function<void (bool)> done)

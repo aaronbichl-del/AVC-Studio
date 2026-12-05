@@ -87,6 +87,8 @@ public:
     std::optional<double> midiFileFinishedAt (InstanceId id);
     // Netzwerk- und MIDI-Cues mit Fade (Wert über Zeit)
     void startValueFade (InstanceId id, const Cue& c, double atTime, double offset);
+    // Backup-Rechner: Bedienbefehl als OSC spiegeln (nur wenn eingeschaltet)
+    void mirror (const std::string& oscText);
     void stopValueFade (InstanceId id, double atTime);
     void pauseValueFade (InstanceId id, double atTime);
     void resumeValueFade (InstanceId id, double atTime);
@@ -146,6 +148,8 @@ private:
     juce::String timecodeSource;
     juce::uint32 lastTimecodeMs = 0;
     std::unique_ptr<NetworkSender> net;
+    static constexpr const char* kBackupPatch = "__backup";
+    std::atomic<bool> backupOn { false };
     std::vector<NetworkPatch> networkPatches;
     std::vector<std::unique_ptr<juce::MidiInput>> midiInputs;
     std::unique_ptr<juce::MidiOutput> midiOut;

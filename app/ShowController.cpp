@@ -286,6 +286,7 @@ void ShowController::panicCue (const CueId& id)
 {
     Guard g (lock);
     cueEngine->panicCue (id, now());
+    mirrorCue (id, "panic");
 }
 
 // ----------------------------------------------------------------- Bearbeiten
@@ -616,6 +617,12 @@ void ShowController::go (const CueId& listId)
     if (recording && ! ph.empty()) recorded.push_back ({ ph, now() });
     if (const Cue* c = ws.find (ph); c != nullptr && showControl != nullptr)
         showControl->broadcastGo (c->number);
+    if (! ph.empty())
+    {
+        // Backup: erst denselben Playhead setzen, dann GO in derselben Liste
+        mirror ("/playhead \"" + juce::String (ph) + "\"");
+        mirror (listId == mainListId() ? juce::String ("/go") : "/cue_id/" + juce::String (listId) + "/start");
+    }
     cueEngine->go (listId, now());
 }
 
@@ -666,6 +673,7 @@ void ShowController::panic ()
     cueEngine->panic (now());
     stopAudition();
     if (showControl != nullptr) showControl->broadcastAllOff();
+    mirror ("/panic");
 }
 
 void ShowController::stopAll ()
@@ -674,18 +682,21 @@ void ShowController::stopAll ()
     cueEngine->stopAll (now());
     stopAudition();
     if (showControl != nullptr) showControl->broadcastAllOff();
+    mirror ("/hardStop");
 }
 
 void ShowController::pauseAll ()
 {
     Guard g (lock);
     cueEngine->pauseAll (now());
+    mirror ("/pause");
 }
 
 void ShowController::resumeAll ()
 {
     Guard g (lock);
     cueEngine->resumeAll (now());
+    mirror ("/resume");
 }
 
 void ShowController::startCue (const CueId& id)
@@ -693,18 +704,31 @@ void ShowController::startCue (const CueId& id)
     Guard g (lock);
     if (recording) recorded.push_back ({ id, now() });
     cueEngine->startCue (id, now());
+    mirrorCue (id, "start");
 }
 
 void ShowController::stopCue (const CueId& id)
 {
     Guard g (lock);
     cueEngine->stopCue (id, now());
+    mirrorCue (id, "stop");
 }
 
 void ShowController::jumpToSlice (const CueId& id, int slice, bool relative)
 {
     Guard g (lock);
     cueEngine->jumpToSlice (id, slice, relative, now());
+    if (relative && (slice == 1 || slice == -1)) mirrorCue (id, slice > 0 ? "nextSlice" : "previousSlice");
+}
+
+void ShowController::mirror (const juce::String& text)
+{
+    if (showControl != nullptr) showControl->mirror (text.toStdString());
+}
+
+void ShowController::mirrorCue (const CueId& id, const char* action)
+{
+    mirror ("/cue_id/" + juce::String (id) + "/" + action);
 }
 
 void ShowController::pauseOrResumeCue (const CueId& id)
@@ -716,12 +740,14 @@ void ShowController::pauseOrResumeCue (const CueId& id)
         cueEngine->resumeCue (id, now());
     else
         cueEngine->pauseCue (id, now());
+    mirrorCue (id, "togglePause");
 }
 
 void ShowController::loadCue (const CueId& id, double time)
 {
     Guard g (lock);
     cueEngine->loadCue (id, time);
+    mirror ("/cue_id/" + juce::String (id) + "/loadAt " + juce::String (time, 3));
 }
 
 void ShowController::audition (const CueId& id)

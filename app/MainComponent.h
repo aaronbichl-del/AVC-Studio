@@ -2,6 +2,8 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 #pragma once
 
+#include "SimpleView.h"
+
 #include "CueListView.h"
 #include "Inspector.h"
 #include "SettingsWindow.h"
@@ -75,6 +77,7 @@ private:
     void movePlayheadToSequence (int delta);
     bool doubleTap (double& last);           // zweiter Tastendruck innerhalb von 0,5 s (QLab: Esc Esc = sofort stoppen)
     double lastPanicTap = 0.0, lastPanicSelTap = 0.0;
+    void applyStartSimple ();
     bool inspectorHidden = false, sidebarHidden = false;
 
     app::ShowController& controller;
@@ -96,6 +99,8 @@ private:
     juce::StretchableLayoutManager layout;
     std::unique_ptr<juce::StretchableLayoutResizerBar> resizer;
     std::unique_ptr<SettingsWindow> settingsWindow;
+    std::unique_ptr<SimpleView> simpleView;   // einfache Bedienung (Play/Pause/Stop) über dem ganzen Fenster
+    void setSimpleMode (bool on);
     std::unique_ptr<StatusWindow> statusWindow;
     std::unique_ptr<juce::DocumentWindow> dashboardWindow;
     std::unique_ptr<FindWindow> findWindow;

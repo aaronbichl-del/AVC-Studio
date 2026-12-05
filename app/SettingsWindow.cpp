@@ -667,6 +667,9 @@ namespace
                 lb->setButtonText (controller.workspace().settings.lock.isLocked() ? tr ("Aktiv – Kennwort ändern oder entfernen …")
                                                                                      : tr ("Aus – Kennwort festlegen …"));
             }));
+            props.add (std::make_unique<BoolProp> (tr ("Einfache Bedienung"), tr ("beim Öffnen nur Play/Pause/Stop zeigen (für Laien)"),
+                [this] { app::ShowController::Guard g (controller.modelLock()); return controller.workspace().settings.startSimple; },
+                [this] (bool v) { controller.edit (tr ("Einfache Bedienung"), [v] (Workspace& w) { w.settings.startSimple = v; }); }));
             props.add (std::make_unique<BoolProp> (tr ("Einstellungen"), tr ("nur mit Kennwort öffnen"),
                 [this] { app::ShowController::Guard g (controller.modelLock()); return controller.workspace().settings.lock.protectSettings; },
                 [this] (bool v) { controller.edit (tr ("Einstellungen schützen"), [v] (Workspace& w) { w.settings.lock.protectSettings = v; }); }));
@@ -780,6 +783,22 @@ namespace
                 addrRaw->setText (a.isEmpty() ? tr ("aus") : a, juce::dontSendNotification);
                 addrRaw->setColour (juce::Label::textColourId, a.isEmpty() ? colours::textDim : colours::accent);
             }));
+            // Backup-Rechner: alle Bedienbefehle per OSC spiegeln (gleicher Workspace auf beiden Rechnern)
+            props.add (std::make_unique<BoolProp> (tr ("Backup-Rechner"), tr ("GO, Stop, Pause … per OSC spiegeln"),
+                [get] { return get().backupEnabled; }, [change] (bool b) { change ("Backup-Rechner", [b] (ControlSettings& s) { s.backupEnabled = b; }); }));
+            props.add (std::make_unique<TextProp> (tr ("Backup-Adresse"),
+                [get] { return juce::String::fromUTF8 (get().backupHost.c_str()) + ":" + juce::String (get().backupPort); },
+                [change] (const juce::String& t)
+                {
+                    // „Host:Port“ oder nur „Host“ (Port 53000)
+                    const auto host = t.upToLastOccurrenceOf (":", false, false).trim();
+                    const auto portText = t.containsChar (':') ? t.fromLastOccurrenceOf (":", false, false).trim() : juce::String ("53000");
+                    const auto h = (t.containsChar (':') ? host : t.trim()).toStdString();
+                    if (h.empty() || ! portText.containsOnly ("0123456789") || portText.isEmpty()) return false;
+                    const int port = juce::jlimit (1, 65535, portText.getIntValue());
+                    change ("Backup-Adresse", [h, port] (ControlSettings& s) { s.backupHost = h; s.backupPort = port; });
+                    return true;
+                }));
             props.add (std::make_unique<BoolProp> (tr ("Timecode"), tr ("MTC/LTC empfangen und Timecode-Auslöser auswerten"),
                 [get] { return get().timecodeEnabled; }, [change] (bool b) { change ("Timecode", [b] (ControlSettings& s) { s.timecodeEnabled = b; }); }));
             props.add (std::make_unique<TextProp> (tr ("LTC-Eingang"),

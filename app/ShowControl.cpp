@@ -371,7 +371,18 @@ void ShowControl::configure (const WorkspaceSettings& ws)
     {
         std::lock_guard<std::mutex> g (lock);
         networkPatches = ws.networkPatches;
-        net->configure (networkPatches);
+        auto all = networkPatches;
+        backupOn = s.backupEnabled && ! s.backupHost.empty();
+        if (backupOn)
+        {
+            NetworkPatch b;
+            b.id = kBackupPatch;
+            b.name = "Backup";
+            b.host = s.backupHost;
+            b.port = s.backupPort;
+            all.push_back (b);
+        }
+        net->configure (all);
         settings = s;
     }
     ltcFormat.store ((int) s.ltcFormat);
@@ -495,6 +506,12 @@ void ShowControl::fire (const Cue& c, double)
         default:
             break;
     }
+}
+
+void ShowControl::mirror (const std::string& oscText)
+{
+    if (! backupOn.load() || networkSuspended (juce::String())) return;
+    net->send (kBackupPatch, oscText);
 }
 
 void ShowControl::sendNetwork (const std::string& patchId, const std::string& text)

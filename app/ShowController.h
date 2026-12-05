@@ -158,7 +158,9 @@ private:
     std::unique_ptr<PluginLibrary> pluginLibrary;
     std::shared_ptr<PluginChain> masterChain;
     std::map<std::string, std::shared_ptr<PluginChain>> patchChains; // Effekte je Patch
-    std::unique_ptr<ExtraAudioDevices> extraDevices;                  // Zusatzgeräte je Patch
+    std::unique_ptr<ExtraAudioDevices> extraDevices;
+    void mirror (const juce::String& oscText);           // Backup-Rechner spiegeln
+    void mirrorCue (const CueId& id, const char* action);                  // Zusatzgeräte je Patch
     juce::AudioDeviceManager deviceManager;
     UndoStack undoStack;
 
