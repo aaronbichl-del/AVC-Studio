@@ -30,48 +30,48 @@ Kern-Grundsatz: Der Audio-Takt ist die Master-Uhr. Cue-Starts werden sampelgenau
 ## Meilensteine
 
 ### M0 – Grundgerüst
-- [ ] Repo, CMake-Projekt, JUCE per FetchContent, FFmpeg-Prebuilt in CI
-- [ ] GitHub-Actions: Windows-Build + Installer-Artefakt + Tests
+- [x] Repo, CMake-Projekt, JUCE per FetchContent, FFmpeg-Prebuilt in CI
+- [x] GitHub-Actions: Windows-Build + Installer-Artefakt + Tests
 
 ### M1 – Cue-Engine (core)
-- [ ] Gemeinsame Cue-Eigenschaften: Nummer, Name, Pre-Wait, Dauer, Post-Wait, Continue-Modus (keiner / Auto-Continue / Auto-Follow), Armed, Flagged, Farbe, Notizen, Ziel
-- [ ] Zustände: geladen, läuft, pausiert, kaputt (mit Begründung)
-- [ ] GO, Playhead/Standby, Stop, Pause/Resume, Panic (alles ausblenden), Load-to-Time
-- [ ] Cue-Listen und Cue-Carts
-- [ ] Gruppen: Start First And Enter, Start First, Start Random (Round Robin), Playlist (Shuffle, Loop, Crossfade), Timeline
-- [ ] Steuer-Cues: Start, Stop, Pause, Load, Reset, GoTo, Target, Arm/Disarm, Devamp, Wait, Memo
-- [ ] Fade-Cue (Pegel, Deckkraft, Geometrie; Kurven linear/S-Kurve; „Stop target when done“)
-- [ ] Workspace speichern/laden (JSON, relative Medienpfade), Autosave, Undo/Redo
+- [x] Gemeinsame Cue-Eigenschaften: Nummer, Name, Pre-Wait, Dauer, Post-Wait, Continue-Modus (keiner / Auto-Continue / Auto-Follow), Armed, Flagged, Farbe, Notizen, Ziel
+- [x] Zustände: geladen, läuft, pausiert, kaputt (mit Begründung)
+- [x] GO, Playhead/Standby, Stop, Pause/Resume, Panic (alles ausblenden), Load-to-Time
+- [x] Cue-Listen und Cue-Carts
+- [x] Gruppen: Start First And Enter, Start First, Start Random (Round Robin), Playlist (Shuffle, Loop, Crossfade), Timeline
+- [x] Steuer-Cues: Start, Stop, Pause, Load, Reset, GoTo, Target, Arm/Disarm, Devamp, Wait, Memo
+- [x] Fade-Cue (Pegel, Deckkraft, Geometrie; Kurven linear/S-Kurve; „Stop target when done“)
+- [x] Workspace speichern/laden (JSON, relative Medienpfade), Autosave, Undo/Redo
 
 ### M2 – Audio
-- [ ] Gerätewahl ASIO/WASAPI, bis 64 Ausgänge, Output-Patches mit Kanalnamen
-- [ ] Audio-Cue: WAV/AIFF/FLAC/MP3/AAC, Start-/Endzeit, Play-Count, Endlosschleife, Slices, Devamp
-- [ ] Matrix-Mixer (Dateikanäle × Cue-Ausgänge), Main-Level, Gangs, Trim
+- [x] Gerätewahl ASIO/WASAPI, bis 64 Ausgänge, Output-Patches mit Kanalnamen
+- [x] Audio-Cue: WAV/AIFF/FLAC/MP3/AAC, Start-/Endzeit, Play-Count, Endlosschleife, Slices, Devamp
+- [x] Matrix-Mixer (Dateikanäle × Cue-Ausgänge), Main-Level, Gangs, Trim
 - [ ] Rate mit/ohne Tonhöhenerhalt, integrierte Fade-Hüllkurve
-- [ ] Vorladen (Pre-Roll) für verzögerungsfreien Start, Vorhören (Audition) auf eigenem Patch
+- [x] Vorladen (Pre-Roll) für verzögerungsfreien Start, Vorhören (Audition) auf eigenem Patch
 
 ### M3 – Oberfläche
-- [ ] Cue-Liste mit Spalten wie QLab, Drag-and-Drop von Dateien, Nummerierung
-- [ ] Inspector-Tabs: Basics, Triggers, I/O, Time & Loops (Wellenform), Levels, Trim, Geometrie, Video FX
-- [ ] GO-Bereich mit Standby-Anzeige, Notizen, Liste aktiver Cues mit Restzeiten
-- [ ] Tastenkürzel wie QLab (Leertaste = GO, Esc = Panic, P = Pause …), Show-Modus (Bearbeiten gesperrt)
+- [x] Cue-Liste mit Spalten wie QLab, Drag-and-Drop von Dateien, Nummerierung
+- [x] Inspector-Tabs: Basics, Triggers, I/O, Time & Loops (Wellenform), Levels, Trim, Geometrie, Video FX
+- [x] GO-Bereich mit Standby-Anzeige, Notizen, Liste aktiver Cues mit Restzeiten
+- [x] Tastenkürzel wie QLab (Leertaste = GO, Esc = Panic, P = Pause …), Show-Modus (Bearbeiten gesperrt)
 
 ### M4 – Video
-- [ ] Stages: Ausgabe auf beliebige Bildschirme, Vollbild, Monitorfenster
-- [ ] Video-Cue: Datei, Fit/Fill/Stretch oder Custom (Position, Skalierung, 3D-Rotation, Anker, Crop), Deckkraft, 1001 Layer, Hold at end
-- [ ] Bild-Cues (PNG/JPG), Text-Cues (Schrift, Farbe, Ausrichtung)
-- [ ] Blend-Modes, Basis-Video-Effekte, Ton aus Videodateien über Audio-Patch
-- [ ] Synchronisation Video ↔ Audio-Takt
+- [x] Stages: Ausgabe auf beliebige Bildschirme, Vollbild, Monitorfenster
+- [x] Video-Cue: Datei, Fit/Fill/Stretch oder Custom (Position, Skalierung, 3D-Rotation, Anker, Crop), Deckkraft, 1001 Layer, Hold at end
+- [x] Bild-Cues (PNG/JPG), Text-Cues (Schrift, Farbe, Ausrichtung)
+- [x] Blend-Modes, Basis-Video-Effekte, Ton aus Videodateien über Audio-Patch
+- [x] Synchronisation Video ↔ Audio-Takt
 
 ### M5 – Profi-Härtung
-- [ ] Workspace-Statusfenster (Warnungen: fehlende Dateien, kaputte Cues)
-- [ ] Dateisuche für fehlende Medien, „Workspace sammeln“ (alle Medien in einen Ordner)
-- [ ] Absturzsicherheit: Autosave, Wiederherstellung, Log-Datei
+- [x] Workspace-Statusfenster (Warnungen: fehlende Dateien, kaputte Cues)
+- [x] Dateisuche für fehlende Medien, „Workspace sammeln“ (alle Medien in einen Ordner)
+- [x] Absturzsicherheit: Autosave, Wiederherstellung, Log-Datei
 - [ ] Lasttest: 50 gleichzeitige Audio-Cues, 4 Videos parallel in 1080p
 
 ### M6 – Prüfung
-- [ ] Alle Unit-Tests grün (lokal und CI)
-- [ ] CI-Build erzeugt installierbares Setup
+- [x] Alle Unit-Tests grün (lokal und CI)
+- [x] CI-Build erzeugt installierbares Setup
 - [ ] Abnahme-Checkliste am Windows-Rechner (Starts, Fades, Panic, Video auf 2. Bildschirm)
 
 ## Spätere Stufen
@@ -80,6 +80,16 @@ Kern-Grundsatz: Der Audio-Takt ist die Master-Uhr. Cue-Starts werden sampelgenau
 - Stufe 3: Licht – Art-Net/sACN, Patch, Light-Cues, Dashboard
 - Stufe 4: Mic-/Camera-Cues, NDI, Object Audio, Scripting
 
-## Review
+## Review (Stand 0.1.0, 05.12.2026)
 
-(wird nach Abschluss ergänzt)
+- Windows-Build in GitHub Actions grün: Kern-Tests (25 Fälle) und Medien-Tests (Audio 9, Video 8) laufen dort und unter Linux mit ASan.
+- Oberfläche unter Linux/Xvfb gestartet: Cue-Liste, Inspector, laufende Cues, GO und die OpenGL-Stage-Ausgabe
+  (Software-GL) per Bildschirmfoto geprüft.
+- Offen:
+  - Rate mit Tonhöhenerhalt (Time-Stretch) fehlt; Rate ändert die Tonhöhe wie ein Bandgerät.
+  - Integrierte Fade-Hüllkurve im Audio-Cue fehlt (Fades über Fade-Cues gehen).
+  - Video-Effekte (außer Blend-Modi) fehlen; Ton aus Videodateien ist eingebaut, aber nur offline getestet.
+  - Audiodateien liegen vollständig im Arbeitsspeicher (sehr lange Dateien brauchen viel RAM, Streaming fehlt).
+  - Nur ein Audiogerät gleichzeitig.
+  - Lasttest und Abnahme am echten Windows-Rechner (ASIO-Gerät, zweiter Bildschirm, GPU) stehen aus.
+
