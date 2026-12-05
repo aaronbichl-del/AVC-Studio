@@ -1,0 +1,121 @@
+// AVC Studio – Programmstart
+// SPDX-License-Identifier: AGPL-3.0-or-later
+#include "MainComponent.h"
+
+namespace avc::ui
+{
+class MainWindow : public juce::DocumentWindow
+{
+public:
+    MainWindow (app::ShowController& controller, juce::ApplicationCommandManager& commands)
+        : juce::DocumentWindow ("AVC Studio", colours::background, juce::DocumentWindow::allButtons)
+    {
+        setUsingNativeTitleBar (true);
+        auto* main = new MainComponent (controller, commands);
+        component = main;
+        setContentOwned (main, true);
+        commands.registerAllCommandsForTarget (main);
+        commands.setFirstCommandTarget (main);
+        addKeyListener (commands.getKeyMappings());
+        setMenuBar (main, 26);
+        setResizable (true, true);
+        setResizeLimits (1000, 650, 10000, 10000);
+        centreWithSize (1440, 900);
+        setVisible (true);
+        if (juce::Desktop::getInstance().getDisplays().displays.size() == 1)
+            setFullScreen (false);
+        main->grabKeyboardFocus();
+    }
+
+    ~MainWindow() override { setMenuBar (nullptr); }
+
+    void closeButtonPressed () override { juce::JUCEApplication::getInstance()->systemRequestedQuit(); }
+    MainComponent& main () { return *component; }
+
+private:
+    MainComponent* component = nullptr;
+};
+
+class Application : public juce::JUCEApplication
+{
+public:
+    const juce::String getApplicationName () override { return JUCE_APPLICATION_NAME_STRING; }
+    const juce::String getApplicationVersion () override { return JUCE_APPLICATION_VERSION_STRING; }
+    bool moreThanOneInstanceAllowed () override { return false; }
+
+    void initialise (const juce::String& commandLine) override
+    {
+        juce::LookAndFeel::setDefaultLookAndFeel (&lookAndFeel);
+        controller = std::make_unique<app::ShowController>();
+        window = std::make_unique<MainWindow> (*controller, commands);
+
+        // Video-Ausgabe automatisch zeigen, wenn ein zweiter Bildschirm angeschlossen ist
+        if (juce::Desktop::getInstance().getDisplays().displays.size() > 1)
+            controller->stages().setOutputsVisible (true);
+
+        const auto arg = commandLine.unquoted().trim();
+        if (arg.isNotEmpty() && juce::File (arg).existsAsFile())
+            window->main().openFile (juce::File (arg));
+        else if (juce::SystemStats::getEnvironmentVariable ("AVC_SHOT", {}).isEmpty())
+            window->main().checkAutosave();
+
+        // Prüfhilfe: AVC_SHOT=<datei.png> speichert nach kurzer Zeit ein Bildschirmfoto des Hauptfensters
+        // (AVC_SHOT_GO=n drückt vorher n-mal GO) und beendet das Programm.
+        const auto shot = juce::SystemStats::getEnvironmentVariable ("AVC_SHOT", {});
+        if (shot.isNotEmpty())
+        {
+            const int gos = juce::SystemStats::getEnvironmentVariable ("AVC_SHOT_GO", "0").getIntValue();
+            juce::Timer::callAfterDelay (1500, [this, gos]
+            {
+                for (int i = 0; i < gos; ++i)
+                    commands.invokeDirectly (0x4000, false);
+            });
+            juce::Timer::callAfterDelay (3500, [this, shot]
+            {
+                auto img = window->getContentComponent()->createComponentSnapshot (window->getContentComponent()->getLocalBounds());
+                juce::File f (shot);
+                f.deleteFile();
+                juce::FileOutputStream out (f);
+                juce::PNGImageFormat().writeImageToStream (img, out);
+                out.flush();
+                quit();
+            });
+        }
+    }
+
+    void shutdown () override
+    {
+        window.reset();
+        controller.reset();
+        juce::LookAndFeel::setDefaultLookAndFeel (nullptr);
+    }
+
+    void systemRequestedQuit () override
+    {
+        if (window == nullptr) { quit(); return; }
+        if (controller->engine().anyActive())
+        {
+            juce::AlertWindow::showOkCancelBox (juce::MessageBoxIconType::WarningIcon, tr ("Cues laufen noch"),
+                tr ("Es laufen noch Cues. Trotzdem beenden?"), tr ("Beenden"), tr ("Abbrechen"), nullptr,
+                juce::ModalCallbackFunction::create ([this] (int r) { if (r == 1) window->main().askToSaveThen ([] { juce::JUCEApplication::quit(); }); }));
+            return;
+        }
+        window->main().askToSaveThen ([] { juce::JUCEApplication::quit(); });
+    }
+
+    void anotherInstanceStarted (const juce::String& commandLine) override
+    {
+        const auto arg = commandLine.unquoted().trim();
+        if (window != nullptr && arg.isNotEmpty() && juce::File (arg).existsAsFile())
+            window->main().askToSaveThen ([this, arg] { window->main().openFile (juce::File (arg)); });
+    }
+
+private:
+    LookAndFeel lookAndFeel;
+    juce::ApplicationCommandManager commands;
+    std::unique_ptr<app::ShowController> controller;
+    std::unique_ptr<MainWindow> window;
+};
+} // namespace avc::ui
+
+START_JUCE_APPLICATION (avc::ui::Application)

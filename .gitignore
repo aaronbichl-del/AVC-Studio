@@ -1,0 +1,8 @@
+build/
+build-*/
+ffmpeg/
+installer/Output/
+portable/
+*.user
+.vs/
+.vscode/

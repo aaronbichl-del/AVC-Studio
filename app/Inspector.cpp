@@ -1,0 +1,939 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+#include "Inspector.h"
+
+#include "MediaWidgets.h"
+
+namespace avc::ui
+{
+namespace
+{
+    struct NamedColour
+    {
+        const char* name;
+        Color c;
+    };
+    const NamedColour palette[] = {
+        { "Keine", { 0, 0, 0, 0 } },        { "Rot", { 231, 76, 60, 255 } },   { "Orange", { 230, 126, 34, 255 } },
+        { "Gelb", { 241, 196, 15, 255 } },  { "Grün", { 46, 204, 113, 255 } }, { "Blau", { 52, 152, 219, 255 } },
+        { "Lila", { 155, 89, 182, 255 } },  { "Grau", { 149, 165, 166, 255 } }
+    };
+
+    juce::StringArray items (std::initializer_list<const char*> l)
+    {
+        juce::StringArray a;
+        for (auto* s : l) a.add (tr (s));
+        return a;
+    }
+
+    bool parseNumber (const juce::String& t, double& v)
+    {
+        auto s = t.trim().replaceCharacter (',', '.');
+        if (s.isEmpty() || ! s.containsOnly ("+-0123456789.e")) return false;
+        v = s.getDoubleValue();
+        return std::isfinite (v);
+    }
+
+    juce::String num (double v, int decimals = 2)
+    {
+        auto s = juce::String (v, decimals);
+        if (s.containsChar ('.'))
+        {
+            s = s.trimCharactersAtEnd ("0");
+            if (s.endsWithChar ('.')) s = s.dropLastCharacters (1);
+        }
+        return s;
+    }
+
+    juce::String countText (int c) { return c < 0 ? juce::String::fromUTF8 ("∞") : juce::String (c); }
+    bool parseCount (const juce::String& t, int& out)
+    {
+        auto s = t.trim();
+        if (s == juce::String::fromUTF8 ("∞") || s.equalsIgnoreCase ("inf") || s.equalsIgnoreCase ("endlos")) { out = -1; return true; }
+        if (! s.containsOnly ("0123456789") || s.isEmpty()) return false;
+        out = s.getIntValue();
+        return true;
+    }
+
+    juce::String colourHex (const Color& c) { return juce::String::formatted ("#%02X%02X%02X%02X", c.r, c.g, c.b, c.a); }
+    bool parseHex (const juce::String& t, Color& c)
+    {
+        auto s = t.trim().trimCharactersAtStart ("#");
+        if (! s.containsOnly ("0123456789abcdefABCDEF") || (s.length() != 6 && s.length() != 8)) return false;
+        const auto v = (juce::uint32) s.getHexValue64();
+        if (s.length() == 6) c = { (std::uint8_t) (v >> 16), (std::uint8_t) (v >> 8), (std::uint8_t) v, 255 };
+        else c = { (std::uint8_t) (v >> 24), (std::uint8_t) (v >> 16), (std::uint8_t) (v >> 8), (std::uint8_t) v };
+        return true;
+    }
+
+    // Fade-Parameter: Schalter + Wert
+    class FadeParamEditor : public juce::Component
+    {
+    public:
+        FadeParamEditor (Inspector& i, ParamId p, bool level, double def) : insp (i), param (p), isLevel (level), defaultValue (def)
+        {
+            toggle.onClick = [this] { apply (toggle.getToggleState(), currentValue()); };
+            value.onReturnKey = [this] { commitText(); };
+            value.onFocusLost = [this] { commitText(); };
+            addAndMakeVisible (toggle);
+            addAndMakeVisible (value);
+        }
+        void reload ()
+        {
+            bool on = false;
+            double v = defaultValue;
+            {
+                app::ShowController::Guard g (insp.controller.modelLock());
+                if (const Cue* c = insp.controller.workspace().find (insp.cueId))
+                    for (auto& t : c->fade.targets)
+                        if (t.param == param) { on = true; v = t.value; }
+            }
+            toggle.setToggleState (on, juce::dontSendNotification);
+            if (! value.hasKeyboardFocus (true))
+                value.setText (show (v), false);
+            value.setEnabled (on);
+        }
+        void resized () override
+        {
+            auto r = getLocalBounds();
+            toggle.setBounds (r.removeFromLeft (28));
+            value.setBounds (r.removeFromLeft (110));
+        }
+
+    private:
+        juce::String show (double v) const
+        {
+            if (isLevel) return formatDb (v);
+            if (param.kind == ParamId::Kind::Opacity) return num (v * 100.0, 1) + " %";
+            return num (v, 3);
+        }
+        double currentValue ()
+        {
+            double v;
+            return parse (value.getText(), v) ? v : defaultValue;
+        }
+        bool parse (const juce::String& t, double& v) const
+        {
+            if (isLevel) return parseDb (t, v);
+            if (param.kind == ParamId::Kind::Opacity)
+            {
+                if (! parseNumber (t.upToFirstOccurrenceOf ("%", false, false), v)) return false;
+                v = juce::jlimit (0.0, 1.0, v / 100.0);
+                return true;
+            }
+            return parseNumber (t, v);
+        }
+        void commitText ()
+        {
+            double v;
+            if (parse (value.getText(), v)) apply (true, v);
+            reload();
+        }
+        void apply (bool on, double v)
+        {
+            const ParamId p = param;
+            insp.write (tr ("Fade ändern"), [p, on, v] (Cue& c)
+            {
+                auto& t = c.fade.targets;
+                t.erase (std::remove_if (t.begin(), t.end(), [&] (const FadeTarget& f) { return f.param == p; }), t.end());
+                if (on) t.push_back ({ p, v });
+            }, this);
+            reload();
+        }
+        Inspector& insp;
+        ParamId param;
+        bool isLevel;
+        double defaultValue;
+        juce::ToggleButton toggle;
+        juce::TextEditor value;
+    };
+
+    // Datei-Auswahl
+    class FileChooserRow : public juce::Component
+    {
+    public:
+        FileChooserRow (Inspector& i, bool video) : insp (i), isVideo (video)
+        {
+            name.setColour (juce::Label::textColourId, colours::text);
+            choose.setButtonText (tr ("Wählen …"));
+            choose.onClick = [this] { pick(); };
+            reveal.setButtonText (tr ("Im Explorer zeigen"));
+            reveal.onClick = [this] { juce::File (path).revealToUser(); };
+            addAndMakeVisible (name);
+            addAndMakeVisible (choose);
+            addAndMakeVisible (reveal);
+        }
+        void reload ()
+        {
+            path = insp.read<juce::String> ([this] (const Cue& c) { return juce::String::fromUTF8 ((isVideo ? c.video.file : c.audio.file).c_str()); });
+            name.setText (path.isEmpty() ? tr ("– keine Datei –") : path, juce::dontSendNotification);
+            reveal.setEnabled (path.isNotEmpty());
+        }
+        void resized () override
+        {
+            auto r = getLocalBounds();
+            reveal.setBounds (r.removeFromRight (130));
+            r.removeFromRight (4);
+            choose.setBounds (r.removeFromRight (90));
+            name.setBounds (r);
+        }
+
+    private:
+        void pick ()
+        {
+            const juce::String pattern = isVideo ? "*.mov;*.mp4;*.m4v;*.avi;*.mkv;*.mxf;*.png;*.jpg;*.jpeg;*.bmp;*.tif;*.tiff"
+                                                 : "*.wav;*.aif;*.aiff;*.flac;*.mp3;*.ogg;*.m4a;*.aac;*.caf;*.w64";
+            chooser = std::make_unique<juce::FileChooser> (tr ("Datei wählen"), juce::File (path).getParentDirectory(), pattern);
+            chooser->launchAsync (juce::FileBrowserComponent::openMode | juce::FileBrowserComponent::canSelectFiles, [this] (const juce::FileChooser& fc)
+            {
+                const auto f = fc.getResult();
+                if (f == juce::File()) return;
+                const std::string p = f.getFullPathName().toStdString();
+                const bool vid = isVideo;
+                auto& host = insp.controller.host();
+                insp.write (tr ("Datei wählen"), [p, vid, &host] (Cue& c)
+                {
+                    (vid ? c.video.file : c.audio.file) = p;
+                    host.refreshMediaInfo (c);
+                }, nullptr, false);
+            });
+        }
+        Inspector& insp;
+        bool isVideo;
+        juce::String path;
+        juce::Label name;
+        juce::TextButton choose, reveal;
+        std::unique_ptr<juce::FileChooser> chooser;
+    };
+} // namespace
+
+// ===================================================================== Aufbau
+
+Inspector::Inspector (app::ShowController& c, Selection& s) : controller (c), selection (s)
+{
+    tabs.setTabBarDepth (28);
+    tabs.setOutline (0);
+    addAndMakeVisible (tabs);
+    controller.addChangeListener (this);
+    selection.addChangeListener (this);
+    rebuild();
+    startTimerHz (4);
+}
+
+Inspector::~Inspector()
+{
+    controller.removeChangeListener (this);
+    selection.removeChangeListener (this);
+}
+
+void Inspector::changeListenerCallback (juce::ChangeBroadcaster* src)
+{
+    if (src == &selection)
+        rebuild();
+    else
+    {
+        // Typ geändert oder Cue gelöscht → neu aufbauen, sonst nur Werte neu laden
+        bool exists = false;
+        CueType t = CueType::Memo;
+        {
+            app::ShowController::Guard g (controller.modelLock());
+            if (const Cue* cue = controller.workspace().find (cueId)) { exists = true; t = cue->type; }
+        }
+        if (! exists || t != builtType || cueId != builtFor)
+            rebuild();
+        else
+            reloadPages();
+    }
+}
+
+void Inspector::timerCallback ()
+{
+    if (builtShowMode != controller.showMode)
+        rebuild();
+    else
+        reloadPages();
+}
+
+void Inspector::write (const juce::String& label, const std::function<void (Cue&)>& fn, const void* mergeKey, bool allSelected)
+{
+    if (controller.showMode) return;
+    std::vector<CueId> ids { cueId };
+    if (allSelected && selection.cues().size() > 1)
+        ids = selection.cues();
+    const CueType type = builtType;
+    controller.edit (label, [ids, fn, type, allSelected] (Workspace& w)
+    {
+        for (auto& id : ids)
+            if (Cue* c = w.find (id))
+                if (! allSelected || ids.size() == 1 || c->type == type)
+                    fn (*c);
+    }, mergeKey);
+}
+
+juce::StringArray Inspector::cueChoices (std::vector<CueId>& ids, bool includeNone) const
+{
+    juce::StringArray names;
+    ids.clear();
+    if (includeNone) { names.add (tr ("– keines –")); ids.push_back ({}); }
+    app::ShowController::Guard g (controller.modelLock());
+    controller.workspace().forEach ([&] (Cue& c)
+    {
+        if (c.id == cueId) return;
+        juce::String n = juce::String::fromUTF8 (c.number.c_str());
+        if (c.type == CueType::CueList || c.type == CueType::CueCart) n = tr ("[Liste] ");
+        names.add ((n.isEmpty() ? juce::String() : n + "  ") + juce::String::fromUTF8 (c.displayName().c_str()));
+        ids.push_back (c.id);
+    });
+    return names;
+}
+
+PropPage* Inspector::addPage (const juce::String& name, int columns)
+{
+    auto* page = new PropPage (columns);
+    auto* vp = new juce::Viewport();
+    vp->setViewedComponent (page, true);
+    vp->setScrollBarsShown (true, false);
+    tabs.addTab (name, colours::panel, vp, true);
+    pages.push_back (page);
+    return page;
+}
+
+void Inspector::rebuild ()
+{
+    const int lastTab = tabs.getCurrentTabIndex();
+    const auto lastTabName = lastTab >= 0 ? tabs.getTabNames()[lastTab] : juce::String();
+    tabs.clearTabs();
+    pages.clear();
+    extras.clear();
+    builtShowMode = controller.showMode;
+
+    cueId = selection.primary();
+    builtFor = cueId;
+    {
+        app::ShowController::Guard g (controller.modelLock());
+        const Cue* c = controller.workspace().find (cueId);
+        if (c == nullptr)
+        {
+            cueId.clear();
+            headerText = selection.empty() ? tr ("Kein Cue ausgewählt") : juce::String();
+            repaint();
+            resized();
+            return;
+        }
+        builtType = c->type;
+        headerText = juce::String::fromUTF8 (displayName (c->type)) + (c->number.empty() ? juce::String() : "  " + juce::String::fromUTF8 (c->number.c_str()));
+        if (selection.cues().size() > 1)
+            headerText << "  (" << (int) selection.cues().size() << tr (" ausgewählt – Änderungen gelten für alle") << ")";
+    }
+
+    buildBasics (*addPage (tr ("Grundlagen")));
+    switch (builtType)
+    {
+        case CueType::Audio: buildAudio(); break;
+        case CueType::Video: buildVideo(); break;
+        case CueType::Text:
+            buildText (*addPage (tr ("Text")));
+            buildGeometry (*addPage (tr ("Geometrie")), true);
+            break;
+        case CueType::Fade: buildFade (*addPage (tr ("Fade"))); break;
+        case CueType::Group: buildGroup (*addPage (tr ("Gruppe"))); break;
+        case CueType::Load: case CueType::Devamp: case CueType::Target: case CueType::Wait: case CueType::Stop:
+            buildControl (*addPage (tr ("Aktion")));
+            break;
+        default: break;
+    }
+
+    for (auto* p : pages)
+        p->setEditable (! controller.showMode);
+    reloadPages();
+    for (int i = 0; i < tabs.getNumTabs(); ++i)
+        if (tabs.getTabNames()[i] == lastTabName)
+            tabs.setCurrentTabIndex (i, false);
+    resized();
+    repaint();
+}
+
+void Inspector::reloadPages ()
+{
+    for (auto* p : pages) p->reloadAll();
+}
+
+void Inspector::paint (juce::Graphics& g)
+{
+    g.fillAll (colours::panel);
+    g.setColour (colours::text);
+    g.setFont (uiFont (15.0f, true));
+    g.drawText (headerText, getLocalBounds().removeFromTop (28).reduced (10, 0), juce::Justification::centredLeft);
+}
+
+void Inspector::resized ()
+{
+    auto r = getLocalBounds();
+    r.removeFromTop (28);
+    tabs.setBounds (r);
+    for (int i = 0; i < tabs.getNumTabs(); ++i)
+        if (auto* vp = dynamic_cast<juce::Viewport*> (tabs.getTabContentComponent (i)))
+            if (auto* page = dynamic_cast<PropPage*> (vp->getViewedComponent()))
+                page->setSize (std::max (400, tabs.getWidth() - 12), page->requiredHeight());
+}
+
+// ===================================================================== Seiten
+
+void Inspector::buildBasics (PropPage& p)
+{
+    p.add (std::make_unique<TextProp> (tr ("Nummer"),
+        [this] { return read<juce::String> ([] (const Cue& c) { return juce::String::fromUTF8 (c.number.c_str()); }); },
+        [this] (const juce::String& t)
+        {
+            const std::string s = t.trim().toStdString();
+            {
+                app::ShowController::Guard g (controller.modelLock());
+                if (controller.workspace().isNumberUsed (s, controller.workspace().find (cueId))) return false;
+            }
+            write (tr ("Nummer ändern"), [s] (Cue& c) { c.number = s; }, nullptr, false);
+            return true;
+        }));
+    p.add (std::make_unique<TextProp> (tr ("Name"),
+        [this] { return read<juce::String> ([] (const Cue& c) { return juce::String::fromUTF8 (c.name.c_str()); }); },
+        [this] (const juce::String& t) { const auto s = t.toStdString(); write (tr ("Name ändern"), [s] (Cue& c) { c.name = s; }, nullptr); return true; }));
+
+    if (needsCueTarget (builtType))
+    {
+        auto ids = std::make_shared<std::vector<CueId>>();
+        auto names = cueChoices (*ids, true);
+        p.add (std::make_unique<ChoiceProp> (tr ("Ziel"), names,
+            [this, ids] { const auto t = read<CueId> ([] (const Cue& c) { return c.target; }); for (size_t i = 0; i < ids->size(); ++i) if ((*ids)[i] == t) return (int) i; return 0; },
+            [this, ids] (int i) { const CueId t = (*ids)[(size_t) i]; write (tr ("Ziel ändern"), [t] (Cue& c) { c.target = t; }, nullptr); }));
+    }
+
+    auto timeProp = [this] (const char* label, double Cue::*field)
+    {
+        return std::make_unique<TextProp> (tr (label),
+            [this, field] { return formatTime (read<double> ([field] (const Cue& c) { return c.*field; })); },
+            [this, field, label] (const juce::String& t)
+            {
+                double v;
+                if (! parseTime (t, v) || ! std::isfinite (v) || v < 0) return false;
+                write (tr (label) + tr (" ändern"), [field, v] (Cue& c) { c.*field = v; }, nullptr);
+                return true;
+            });
+    };
+    p.add (timeProp ("Pre-Wait", &Cue::preWait));
+    p.add (timeProp ("Post-Wait", &Cue::postWait));
+    p.add (std::make_unique<ChoiceProp> (tr ("Fortsetzen"), items ({ "Nicht fortsetzen", "Auto-Continue (nach Post-Wait)", "Auto-Follow (nach Ende)" }),
+        [this] { return (int) read<ContinueMode> ([] (const Cue& c) { return c.continueMode; }); },
+        [this] (int i) { write (tr ("Fortsetzen ändern"), [i] (Cue& c) { c.continueMode = (ContinueMode) i; }, nullptr); }));
+    p.add (std::make_unique<ChoiceProp> (tr ("Erneuter Start"), items ({ "Nichts tun", "Stoppen", "Sofort stoppen", "Panik (ausblenden)", "Neu starten", "Zusätzlich starten" }),
+        [this] { return (int) read<SecondTrigger> ([] (const Cue& c) { return c.secondTrigger; }); },
+        [this] (int i) { write (tr ("Erneuter Start ändern"), [i] (Cue& c) { c.secondTrigger = (SecondTrigger) i; }, nullptr); }));
+
+    p.columnBreak();
+    p.add (std::make_unique<TextProp> (tr ("Notizen"),
+        [this] { return read<juce::String> ([] (const Cue& c) { return juce::String::fromUTF8 (c.notes.c_str()); }); },
+        [this] (const juce::String& t) { const auto s = t.toStdString(); write (tr ("Notizen ändern"), [s] (Cue& c) { c.notes = s; }, nullptr); return true; }, true));
+    juce::StringArray colourNames;
+    for (auto& pc : palette) colourNames.add (tr (pc.name));
+    p.add (std::make_unique<ChoiceProp> (tr ("Farbe"), colourNames,
+        [this] { const Color col = read<Color> ([] (const Cue& c) { return c.color; }); for (int i = 0; i < (int) std::size (palette); ++i) if (palette[i].c == col) return i; return 0; },
+        [this] (int i) { const Color col = palette[i].c; write (tr ("Farbe ändern"), [col] (Cue& c) { c.color = col; }, nullptr); }));
+    p.add (std::make_unique<BoolProp> (tr ("Aktiviert"), tr ("Cue ist scharf (wird ausgeführt)"),
+        [this] { return read<bool> ([] (const Cue& c) { return c.armed; }); },
+        [this] (bool b) { write (b ? tr ("Aktivieren") : tr ("Deaktivieren"), [b] (Cue& c) { c.armed = b; }, nullptr); }));
+    p.add (std::make_unique<BoolProp> (tr ("Markiert"), tr ("Zum Nacharbeiten markieren"),
+        [this] { return read<bool> ([] (const Cue& c) { return c.flagged; }); },
+        [this] (bool b) { write (tr ("Markierung ändern"), [b] (Cue& c) { c.flagged = b; }, nullptr); }));
+    p.add (std::make_unique<TextProp> (tr ("Tastenkürzel"),
+        [this] { return read<juce::String> ([] (const Cue& c) { return juce::String::fromUTF8 (c.hotkey.c_str()); }); },
+        [this] (const juce::String& t)
+        {
+            const auto key = juce::KeyPress::createFromDescription (t.trim());
+            if (t.trim().isNotEmpty() && ! key.isValid()) return false;
+            const auto s = t.trim().isEmpty() ? std::string() : key.getTextDescription().toStdString();
+            write (tr ("Tastenkürzel ändern"), [s] (Cue& c) { c.hotkey = s; }, nullptr, false);
+            return true;
+        }));
+}
+
+void Inspector::buildAudio ()
+{
+    auto& io = *addPage (tr ("Datei & Pegel"), 1);
+    auto file = std::make_unique<FileChooserRow> (*this, false);
+    auto* fileRaw = file.get();
+    io.add (std::make_unique<CustomProp> (tr ("Datei"), std::move (file), 28, [fileRaw] { fileRaw->reload(); }));
+    auto info = std::make_unique<juce::Label>();
+    auto* infoRaw = info.get();
+    io.add (std::make_unique<CustomProp> (tr ("Format"), std::move (info), 24, [this, infoRaw]
+    {
+        infoRaw->setText (read<juce::String> ([] (const Cue& c)
+        {
+            if (c.audio.fileChannels == 0) return juce::String::fromUTF8 ("–");
+            return juce::String (c.audio.fileChannels) + tr (" Kanäle, ") + juce::String (c.audio.fileSampleRate, 0) + " Hz, "
+                   + formatTime (c.audio.timing.fileDuration);
+        }), juce::dontSendNotification);
+    }));
+    auto patchNames = [this]
+    {
+        juce::StringArray n;
+        app::ShowController::Guard g (controller.modelLock());
+        for (auto& pa : controller.workspace().settings.patches) n.add (juce::String::fromUTF8 (pa.name.c_str()));
+        return n;
+    };
+    io.add (std::make_unique<ChoiceProp> (tr ("Audio-Patch"), patchNames(),
+        [this]
+        {
+            app::ShowController::Guard g (controller.modelLock());
+            const Cue* c = controller.workspace().find (cueId);
+            auto& ps = controller.workspace().settings.patches;
+            for (int i = 0; i < (int) ps.size(); ++i) if (c != nullptr && ps[(size_t) i].id == c->audio.patch) return i;
+            return -1;
+        },
+        [this] (int i)
+        {
+            std::string id;
+            { app::ShowController::Guard g (controller.modelLock()); id = controller.workspace().settings.patches[(size_t) i].id; }
+            write (tr ("Patch ändern"), [id] (Cue& c) { c.audio.patch = id; }, nullptr);
+        }));
+    auto matrix = std::make_unique<LevelsMatrix> (*this, false);
+    auto* m = matrix.get();
+    io.add (std::make_unique<CustomProp> (tr ("Pegel"), std::move (matrix), m->preferredHeight(), [m] { m->reload(); }));
+    io.add (std::make_unique<TextProp> (tr ("Trim (dB)"),
+        [this] { return formatDb (read<double> ([] (const Cue& c) { return c.audio.trimDb; })); },
+        [this] (const juce::String& t) { double v; if (! parseDb (t, v) || ! std::isfinite (v)) return false; write (tr ("Trim ändern"), [v] (Cue& c) { c.audio.trimDb = v; }, nullptr); return true; }));
+
+    buildTiming (*addPage (tr ("Zeit & Loops"), 2), false);
+}
+
+void Inspector::buildVideo ()
+{
+    auto& io = *addPage (tr ("Datei & Ausgabe"), 1);
+    auto file = std::make_unique<FileChooserRow> (*this, true);
+    auto* fileRaw = file.get();
+    io.add (std::make_unique<CustomProp> (tr ("Datei"), std::move (file), 28, [fileRaw] { fileRaw->reload(); }));
+    auto info = std::make_unique<juce::Label>();
+    auto* infoRaw = info.get();
+    io.add (std::make_unique<CustomProp> (tr ("Format"), std::move (info), 24, [this, infoRaw]
+    {
+        infoRaw->setText (read<juce::String> ([] (const Cue& c)
+        {
+            if (c.video.videoWidth == 0) return juce::String::fromUTF8 ("–");
+            return juce::String (c.video.videoWidth) + " x " + juce::String (c.video.videoHeight)
+                   + (c.video.isStill ? tr (", Standbild") : ", " + formatTime (c.video.timing.fileDuration));
+        }), juce::dontSendNotification);
+    }));
+    juce::StringArray stageNames, patchNames;
+    {
+        app::ShowController::Guard g (controller.modelLock());
+        for (auto& s : controller.workspace().settings.stages) stageNames.add (juce::String::fromUTF8 (s.name.c_str()));
+        patchNames.add (tr ("– kein Ton –"));
+        for (auto& pa : controller.workspace().settings.patches) patchNames.add (juce::String::fromUTF8 (pa.name.c_str()));
+    }
+    io.add (std::make_unique<ChoiceProp> (tr ("Stage"), stageNames,
+        [this]
+        {
+            app::ShowController::Guard g (controller.modelLock());
+            const Cue* c = controller.workspace().find (cueId);
+            auto& ss = controller.workspace().settings.stages;
+            for (int i = 0; i < (int) ss.size(); ++i) if (c != nullptr && ss[(size_t) i].id == c->video.stage) return i;
+            return 0;
+        },
+        [this] (int i)
+        {
+            std::string id;
+            { app::ShowController::Guard g (controller.modelLock()); id = controller.workspace().settings.stages[(size_t) i].id; }
+            write (tr ("Stage ändern"), [id] (Cue& c) { c.video.stage = id; }, nullptr);
+        }));
+    io.add (std::make_unique<ChoiceProp> (tr ("Ton über Patch"), patchNames,
+        [this]
+        {
+            app::ShowController::Guard g (controller.modelLock());
+            const Cue* c = controller.workspace().find (cueId);
+            auto& ps = controller.workspace().settings.patches;
+            for (int i = 0; i < (int) ps.size(); ++i) if (c != nullptr && ps[(size_t) i].id == c->video.patch) return i + 1;
+            return 0;
+        },
+        [this] (int i)
+        {
+            std::string id;
+            if (i > 0) { app::ShowController::Guard g (controller.modelLock()); id = controller.workspace().settings.patches[(size_t) i - 1].id; }
+            write (tr ("Patch ändern"), [id] (Cue& c) { c.video.patch = id; }, nullptr);
+        }));
+    auto matrix = std::make_unique<LevelsMatrix> (*this, true);
+    auto* m = matrix.get();
+    io.add (std::make_unique<CustomProp> (tr ("Tonpegel"), std::move (matrix), m->preferredHeight(), [m] { m->reload(); }));
+
+    buildGeometry (*addPage (tr ("Geometrie")), false);
+    buildTiming (*addPage (tr ("Zeit & Loops")), true);
+}
+
+void Inspector::buildTiming (PropPage& p, bool video)
+{
+    auto timingOf = [video] (Cue& c) -> MediaTiming& { return video ? c.video.timing : c.audio.timing; };
+    auto ctimingOf = [video] (const Cue& c) -> const MediaTiming& { return video ? c.video.timing : c.audio.timing; };
+
+    if (! video)
+    {
+        auto wave = std::make_unique<WaveformView> (*this);
+        auto* w = wave.get();
+        p.add (std::make_unique<CustomProp> (tr ("Wellenform"), std::move (wave), 110, [w] { w->reload(); }))->labelWidth = 90;
+        p.columnBreak();
+    }
+    p.add (std::make_unique<TextProp> (tr ("Startzeit"),
+        [this, ctimingOf] { return formatTime (read<double> ([ctimingOf] (const Cue& c) { return ctimingOf (c).startTime; })); },
+        [this, timingOf] (const juce::String& t)
+        {
+            double v;
+            if (! parseTime (t, v) || ! std::isfinite (v) || v < 0) return false;
+            write (tr ("Startzeit ändern"), [timingOf, v] (Cue& c) { timingOf (c).startTime = v; }, nullptr);
+            return true;
+        }));
+    p.add (std::make_unique<TextProp> (tr ("Endzeit"),
+        [this, ctimingOf] { return formatTime (read<double> ([ctimingOf] (const Cue& c) { return ctimingOf (c).effectiveEnd(); })); },
+        [this, timingOf] (const juce::String& t)
+        {
+            double v;
+            if (t.trim().isEmpty()) v = -1.0;
+            else if (! parseTime (t, v) || ! std::isfinite (v)) return false;
+            write (tr ("Endzeit ändern"), [timingOf, v] (Cue& c) { timingOf (c).endTime = v; }, nullptr);
+            return true;
+        }));
+    p.add (std::make_unique<TextProp> (tr ("Wiederholungen"),
+        [this, ctimingOf] { return countText (read<int> ([ctimingOf] (const Cue& c) { return ctimingOf (c).playCount; })); },
+        [this, timingOf] (const juce::String& t)
+        {
+            int v;
+            if (! parseCount (t, v) || v == 0) return false;
+            write (tr ("Wiederholungen ändern"), [timingOf, v] (Cue& c) { timingOf (c).playCount = v; }, nullptr);
+            return true;
+        }));
+    p.add (std::make_unique<TextProp> (tr ("Rate"),
+        [this, ctimingOf] { return num (read<double> ([ctimingOf] (const Cue& c) { return ctimingOf (c).rate; }), 3); },
+        [this, timingOf] (const juce::String& t)
+        {
+            double v;
+            if (! parseNumber (t, v) || v < 0.03 || v > 33.0) return false;
+            write (tr ("Rate ändern"), [timingOf, v] (Cue& c) { timingOf (c).rate = v; }, nullptr);
+            return true;
+        }));
+    p.add (std::make_unique<TextProp> (tr ("Slice-Wiederh."),
+        [this, ctimingOf]
+        {
+            return read<juce::String> ([ctimingOf] (const Cue& c)
+            {
+                const auto& t = ctimingOf (c);
+                if (t.sliceMarkers.empty()) return juce::String (tr ("keine Slices (Doppelklick in die Wellenform)"));
+                juce::StringArray a;
+                for (size_t i = 0; i <= t.sliceMarkers.size(); ++i) a.add (countText (i < t.sliceCounts.size() ? t.sliceCounts[i] : 1));
+                return a.joinIntoString (", ");
+            });
+        },
+        [this, timingOf] (const juce::String& text)
+        {
+            juce::StringArray parts;
+            parts.addTokens (text, ",;", "");
+            std::vector<int> counts;
+            for (auto& s : parts) { int v; if (! parseCount (s, v)) return false; counts.push_back (v); }
+            write (tr ("Slices ändern"), [timingOf, counts] (Cue& c)
+            {
+                auto& t = timingOf (c);
+                t.sliceCounts = counts;
+                t.sliceCounts.resize (t.sliceMarkers.size() + 1, 1);
+            }, nullptr);
+            return true;
+        }));
+    p.add (std::make_unique<TextProp> (tr ("Slice-Marker"),
+        [this, ctimingOf]
+        {
+            return read<juce::String> ([ctimingOf] (const Cue& c)
+            {
+                juce::StringArray a;
+                for (double m : ctimingOf (c).sliceMarkers) a.add (formatTime (m));
+                return a.joinIntoString ("; ");
+            });
+        },
+        [this, timingOf] (const juce::String& text)
+        {
+            juce::StringArray parts;
+            parts.addTokens (text, ";", "");
+            std::vector<double> marks;
+            for (auto& s : parts) { if (s.trim().isEmpty()) continue; double v; if (! parseTime (s, v) || ! std::isfinite (v)) return false; marks.push_back (v); }
+            std::sort (marks.begin(), marks.end());
+            write (tr ("Slices ändern"), [timingOf, marks] (Cue& c)
+            {
+                auto& t = timingOf (c);
+                t.sliceMarkers = marks;
+                t.sliceCounts.resize (marks.size() + 1, 1);
+            }, nullptr);
+            return true;
+        }));
+    if (video)
+    {
+        p.add (std::make_unique<BoolProp> (tr ("Am Ende"), tr ("Letztes Bild halten"),
+            [this] { return read<bool> ([] (const Cue& c) { return c.video.holdAtEnd; }); },
+            [this] (bool b) { write (tr ("Am Ende halten"), [b] (Cue& c) { c.video.holdAtEnd = b; }, nullptr); }));
+        p.add (std::make_unique<TextProp> (tr ("Standbild-Dauer"),
+            [this] { return formatTime (read<double> ([] (const Cue& c) { return c.video.imageDuration; })); },
+            [this] (const juce::String& t)
+            {
+                double v;
+                if (! parseTime (t, v) || v <= 0) return false;
+                write (tr ("Standbild-Dauer ändern"), [v] (Cue& c) { c.video.imageDuration = v; }, nullptr);
+                return true;
+            }));
+    }
+    auto validation = std::make_unique<juce::Label>();
+    auto* vl = validation.get();
+    vl->setColour (juce::Label::textColourId, colours::broken);
+    p.add (std::make_unique<CustomProp> (juce::String(), std::move (validation), 24, [this, vl, ctimingOf]
+    {
+        vl->setText (juce::String::fromUTF8 (read<std::string> ([ctimingOf] (const Cue& c) { return ctimingOf (c).validate(); }).c_str()), juce::dontSendNotification);
+    }));
+}
+
+void Inspector::buildGeometry (PropPage& p, bool text)
+{
+    auto geo = [text] (Cue& c) -> Geometry& { return text ? c.text.geometry : c.video.geometry; };
+    auto cgeo = [text] (const Cue& c) -> const Geometry& { return text ? c.text.geometry : c.video.geometry; };
+    if (! text)
+        p.add (std::make_unique<ChoiceProp> (tr ("Füllmodus"), items ({ "Einpassen", "Ausfüllen", "Strecken", "Frei (eigene Geometrie)" }),
+            [this] { return (int) read<FillMode> ([] (const Cue& c) { return c.video.geometry.fill; }); },
+            [this] (int i) { write (tr ("Füllmodus ändern"), [i] (Cue& c) { c.video.geometry.fill = (FillMode) i; }, nullptr); }));
+
+    auto numProp = [&] (const char* label, double Geometry::*field, int decimals)
+    {
+        p.add (std::make_unique<TextProp> (tr (label),
+            [this, cgeo, field, decimals] { return num (read<double> ([cgeo, field] (const Cue& c) { return cgeo (c).*field; }), decimals); },
+            [this, geo, field, label] (const juce::String& t)
+            {
+                double v;
+                if (! parseNumber (t, v)) return false;
+                write (tr (label) + tr (" ändern"), [geo, field, v] (Cue& c)
+                {
+                    auto& g = geo (c);
+                    g.*field = v;
+                    if (g.lockAspect && field == &Geometry::scaleX) g.scaleY = v;
+                    if (g.lockAspect && field == &Geometry::scaleY) g.scaleX = v;
+                }, nullptr);
+                return true;
+            }));
+    };
+    numProp ("Position X", &Geometry::translateX, 1);
+    numProp ("Position Y", &Geometry::translateY, 1);
+    numProp ("Skalierung X", &Geometry::scaleX, 3);
+    numProp ("Skalierung Y", &Geometry::scaleY, 3);
+    p.add (std::make_unique<BoolProp> (tr ("Seitenverhältnis"), tr ("gekoppelt"),
+        [this, cgeo] { return read<bool> ([cgeo] (const Cue& c) { return cgeo (c).lockAspect; }); },
+        [this, geo] (bool b) { write (tr ("Seitenverhältnis"), [geo, b] (Cue& c) { geo (c).lockAspect = b; }, nullptr); }));
+    numProp ("Rotation Z", &Geometry::rotateZ, 1);
+    numProp ("Rotation X", &Geometry::rotateX, 1);
+    numProp ("Rotation Y", &Geometry::rotateY, 1);
+    p.columnBreak();
+    numProp ("Anker X", &Geometry::anchorX, 1);
+    numProp ("Anker Y", &Geometry::anchorY, 1);
+    numProp ("Beschnitt links", &Geometry::cropLeft, 0);
+    numProp ("Beschnitt rechts", &Geometry::cropRight, 0);
+    numProp ("Beschnitt oben", &Geometry::cropTop, 0);
+    numProp ("Beschnitt unten", &Geometry::cropBottom, 0);
+
+    p.add (std::make_unique<TextProp> (tr ("Deckkraft (%)"),
+        [this, text] { return num (read<double> ([text] (const Cue& c) { return text ? c.text.opacity : c.video.opacity; }) * 100.0, 1); },
+        [this, text] (const juce::String& t)
+        {
+            double v;
+            if (! parseNumber (t.upToFirstOccurrenceOf ("%", false, false), v)) return false;
+            v = juce::jlimit (0.0, 1.0, v / 100.0);
+            write (tr ("Deckkraft ändern"), [text, v] (Cue& c) { (text ? c.text.opacity : c.video.opacity) = v; }, nullptr);
+            return true;
+        }));
+    p.add (std::make_unique<TextProp> (tr ("Ebene (0–1000)"),
+        [this, text] { return juce::String (read<int> ([text] (const Cue& c) { return text ? c.text.layer : c.video.layer; })); },
+        [this, text] (const juce::String& t)
+        {
+            if (! t.trim().containsOnly ("0123456789") || t.trim().isEmpty()) return false;
+            const int v = juce::jlimit (0, 1000, t.getIntValue());
+            write (tr ("Ebene ändern"), [text, v] (Cue& c) { (text ? c.text.layer : c.video.layer) = v; }, nullptr);
+            return true;
+        }));
+    p.add (std::make_unique<ChoiceProp> (tr ("Blend-Modus"), items ({ "Normal", "Addieren", "Multiplizieren", "Negativ multiplizieren", "Ineinanderkopieren", "Abdunkeln", "Aufhellen", "Differenz" }),
+        [this, text] { return (int) read<BlendMode> ([text] (const Cue& c) { return text ? c.text.blend : c.video.blend; }); },
+        [this, text] (int i) { write (tr ("Blend-Modus ändern"), [text, i] (Cue& c) { (text ? c.text.blend : c.video.blend) = (BlendMode) i; }, nullptr); }));
+    if (! text)
+        p.add (std::make_unique<BoolProp> (tr ("Skalierung"), tr ("geglättet"),
+            [this] { return read<bool> ([] (const Cue& c) { return c.video.smooth; }); },
+            [this] (bool b) { write (tr ("Glätten"), [b] (Cue& c) { c.video.smooth = b; }, nullptr); }));
+}
+
+void Inspector::buildText (PropPage& p)
+{
+    p.add (std::make_unique<TextProp> (tr ("Text"),
+        [this] { return read<juce::String> ([] (const Cue& c) { return juce::String::fromUTF8 (c.text.text.c_str()); }); },
+        [this] (const juce::String& t) { const auto s = t.toStdString(); write (tr ("Text ändern"), [s] (Cue& c) { c.text.text = s; }, nullptr); return true; }, true));
+    p.add (std::make_unique<TextProp> (tr ("Schrift"),
+        [this] { return read<juce::String> ([] (const Cue& c) { return juce::String::fromUTF8 (c.text.fontName.c_str()); }); },
+        [this] (const juce::String& t) { const auto s = t.trim().toStdString(); if (s.empty()) return false; write (tr ("Schrift ändern"), [s] (Cue& c) { c.text.fontName = s; }, nullptr); return true; }));
+    p.add (std::make_unique<TextProp> (tr ("Größe (px)"),
+        [this] { return num (read<double> ([] (const Cue& c) { return c.text.fontSize; }), 1); },
+        [this] (const juce::String& t) { double v; if (! parseNumber (t, v) || v < 4 || v > 2000) return false; write (tr ("Schriftgröße ändern"), [v] (Cue& c) { c.text.fontSize = v; }, nullptr); return true; }));
+    p.add (std::make_unique<BoolProp> (tr ("Fett"), juce::String(), [this] { return read<bool> ([] (const Cue& c) { return c.text.bold; }); },
+        [this] (bool b) { write (tr ("Fett"), [b] (Cue& c) { c.text.bold = b; }, nullptr); }));
+    p.add (std::make_unique<BoolProp> (tr ("Kursiv"), juce::String(), [this] { return read<bool> ([] (const Cue& c) { return c.text.italic; }); },
+        [this] (bool b) { write (tr ("Kursiv"), [b] (Cue& c) { c.text.italic = b; }, nullptr); }));
+    p.columnBreak();
+    p.add (std::make_unique<TextProp> (tr ("Farbe (#RRGGBB)"),
+        [this] { return colourHex (read<Color> ([] (const Cue& c) { return c.text.color; })); },
+        [this] (const juce::String& t) { Color c2; if (! parseHex (t, c2)) return false; write (tr ("Textfarbe ändern"), [c2] (Cue& c) { c.text.color = c2; }, nullptr); return true; }));
+    p.add (std::make_unique<TextProp> (tr ("Hintergrund"),
+        [this] { return colourHex (read<Color> ([] (const Cue& c) { return c.text.background; })); },
+        [this] (const juce::String& t) { Color c2; if (! parseHex (t, c2)) return false; write (tr ("Hintergrund ändern"), [c2] (Cue& c) { c.text.background = c2; }, nullptr); return true; }));
+    p.add (std::make_unique<ChoiceProp> (tr ("Ausrichtung"), items ({ "Links", "Mitte", "Rechts" }),
+        [this] { return (int) read<TextAlign> ([] (const Cue& c) { return c.text.align; }); },
+        [this] (int i) { write (tr ("Ausrichtung ändern"), [i] (Cue& c) { c.text.align = (TextAlign) i; }, nullptr); }));
+    p.add (std::make_unique<TextProp> (tr ("Zeilenabstand"),
+        [this] { return num (read<double> ([] (const Cue& c) { return c.text.lineSpacing; }), 2); },
+        [this] (const juce::String& t) { double v; if (! parseNumber (t, v) || v < 0.5 || v > 5) return false; write (tr ("Zeilenabstand ändern"), [v] (Cue& c) { c.text.lineSpacing = v; }, nullptr); return true; }));
+    juce::StringArray stageNames;
+    {
+        app::ShowController::Guard g (controller.modelLock());
+        for (auto& s : controller.workspace().settings.stages) stageNames.add (juce::String::fromUTF8 (s.name.c_str()));
+    }
+    p.add (std::make_unique<ChoiceProp> (tr ("Stage"), stageNames,
+        [this]
+        {
+            app::ShowController::Guard g (controller.modelLock());
+            const Cue* c = controller.workspace().find (cueId);
+            auto& ss = controller.workspace().settings.stages;
+            for (int i = 0; i < (int) ss.size(); ++i) if (c != nullptr && ss[(size_t) i].id == c->text.stage) return i;
+            return 0;
+        },
+        [this] (int i)
+        {
+            std::string id;
+            { app::ShowController::Guard g (controller.modelLock()); id = controller.workspace().settings.stages[(size_t) i].id; }
+            write (tr ("Stage ändern"), [id] (Cue& c) { c.text.stage = id; }, nullptr);
+        }));
+    p.add (std::make_unique<TextProp> (tr ("Dauer"),
+        [this] { return formatTime (read<double> ([] (const Cue& c) { return c.text.duration; })); },
+        [this] (const juce::String& t) { double v; if (! parseTime (t, v) || v <= 0) return false; write (tr ("Dauer ändern"), [v] (Cue& c) { c.text.duration = v; }, nullptr); return true; }));
+}
+
+void Inspector::buildFade (PropPage& p)
+{
+    p.add (std::make_unique<TextProp> (tr ("Dauer"),
+        [this] { return formatTime (read<double> ([] (const Cue& c) { return c.fade.duration; })); },
+        [this] (const juce::String& t) { double v; if (! parseTime (t, v) || ! std::isfinite (v) || v < 0) return false; write (tr ("Fade-Dauer ändern"), [v] (Cue& c) { c.fade.duration = v; }, nullptr); return true; }));
+    p.add (std::make_unique<ChoiceProp> (tr ("Kurve"), items ({ "Linear", "S-Kurve", "Schnell", "Langsam" }),
+        [this]
+        {
+            switch (read<FadeCurve> ([] (const Cue& c) { return c.fade.curve; }))
+            {
+                case FadeCurve::Linear: return 0; case FadeCurve::SCurve: return 1; case FadeCurve::Sharp: return 2; case FadeCurve::Slow: return 3;
+            }
+            return 1;
+        },
+        [this] (int i)
+        {
+            const FadeCurve fc = i == 0 ? FadeCurve::Linear : i == 1 ? FadeCurve::SCurve : i == 2 ? FadeCurve::Sharp : FadeCurve::Slow;
+            write (tr ("Kurve ändern"), [fc] (Cue& c) { c.fade.curve = fc; }, nullptr);
+        }));
+    p.add (std::make_unique<BoolProp> (tr ("Modus"), tr ("relativ (Werte addieren)"),
+        [this] { return read<bool> ([] (const Cue& c) { return c.fade.relative; }); },
+        [this] (bool b) { write (tr ("Fade-Modus"), [b] (Cue& c) { c.fade.relative = b; }, nullptr); }));
+    p.add (std::make_unique<BoolProp> (tr ("Danach"), tr ("Ziel stoppen"),
+        [this] { return read<bool> ([] (const Cue& c) { return c.fade.stopTargetWhenDone; }); },
+        [this] (bool b) { write (tr ("Ziel stoppen"), [b] (Cue& c) { c.fade.stopTargetWhenDone = b; }, nullptr); }));
+    auto fadeOut = std::make_unique<juce::TextButton> (tr ("Ausblenden und stoppen"));
+    fadeOut->onClick = [this]
+    {
+        write (tr ("Ausblenden einstellen"), [] (Cue& c)
+        {
+            c.fade.targets.clear();
+            c.fade.targets.push_back ({ { ParamId::Kind::MainLevel }, kSilentDb });
+            c.fade.targets.push_back ({ { ParamId::Kind::Opacity }, 0.0 });
+            c.fade.stopTargetWhenDone = true;
+        }, nullptr);
+    };
+    p.add (std::make_unique<CustomProp> (tr ("Vorlage"), std::move (fadeOut)));
+
+    // Anzahl der Ausgänge aus dem Patch des Ziels
+    int outputs = 2;
+    {
+        app::ShowController::Guard g (controller.modelLock());
+        auto& w = controller.workspace();
+        if (const Cue* c = w.find (cueId))
+            if (const Cue* t = w.find (controller.engine().effectiveTarget (*c)))
+                if (const AudioPatch* pa = w.findPatch (t->type == CueType::Video ? t->video.patch : t->audio.patch))
+                    outputs = pa->cueOutputs;
+    }
+    p.columnBreak();
+    auto addParam = [&] (const juce::String& label, ParamId id, bool level, double def)
+    {
+        auto ed = std::make_unique<FadeParamEditor> (*this, id, level, def);
+        auto* raw = ed.get();
+        p.add (std::make_unique<CustomProp> (label, std::move (ed), 28, [raw] { raw->reload(); }));
+    };
+    addParam (tr ("Hauptpegel"), { ParamId::Kind::MainLevel }, true, kSilentDb);
+    for (int o = 0; o < std::min (outputs, 16); ++o)
+        addParam (tr ("Ausgang ") + juce::String (o + 1), { ParamId::Kind::OutputLevel, o }, true, 0.0);
+    addParam (tr ("Deckkraft"), { ParamId::Kind::Opacity }, false, 0.0);
+    addParam (tr ("Position X"), { ParamId::Kind::TranslateX }, false, 0.0);
+    addParam (tr ("Position Y"), { ParamId::Kind::TranslateY }, false, 0.0);
+    addParam (tr ("Skalierung X"), { ParamId::Kind::ScaleX }, false, 1.0);
+    addParam (tr ("Skalierung Y"), { ParamId::Kind::ScaleY }, false, 1.0);
+    addParam (tr ("Rotation Z"), { ParamId::Kind::RotateZ }, false, 0.0);
+    addParam (tr ("Rotation X"), { ParamId::Kind::RotateX }, false, 0.0);
+    addParam (tr ("Rotation Y"), { ParamId::Kind::RotateY }, false, 0.0);
+}
+
+void Inspector::buildGroup (PropPage& p)
+{
+    p.add (std::make_unique<ChoiceProp> (tr ("Modus"),
+        items ({ "Erstes Kind starten und betreten", "Erstes Kind starten", "Zufälliges Kind starten", "Playlist", "Timeline (alle gleichzeitig)" }),
+        [this] { return (int) read<GroupMode> ([] (const Cue& c) { return c.group.mode; }); },
+        [this] (int i) { write (tr ("Gruppenmodus ändern"), [i] (Cue& c) { c.group.mode = (GroupMode) i; }, nullptr); }));
+    p.add (std::make_unique<BoolProp> (tr ("Playlist"), tr ("zufällige Reihenfolge"),
+        [this] { return read<bool> ([] (const Cue& c) { return c.group.shuffle; }); },
+        [this] (bool b) { write (tr ("Zufällige Reihenfolge"), [b] (Cue& c) { c.group.shuffle = b; }, nullptr); }));
+    p.add (std::make_unique<BoolProp> (juce::String(), tr ("wiederholen, bis gestoppt"),
+        [this] { return read<bool> ([] (const Cue& c) { return c.group.loop; }); },
+        [this] (bool b) { write (tr ("Playlist wiederholen"), [b] (Cue& c) { c.group.loop = b; }, nullptr); }));
+    p.add (std::make_unique<TextProp> (tr ("Crossfade"),
+        [this] { return formatTime (read<double> ([] (const Cue& c) { return c.group.crossfade; })); },
+        [this] (const juce::String& t) { double v; if (! parseTime (t, v) || ! std::isfinite (v) || v < 0) return false; write (tr ("Crossfade ändern"), [v] (Cue& c) { c.group.crossfade = v; }, nullptr); return true; }));
+}
+
+void Inspector::buildControl (PropPage& p)
+{
+    switch (builtType)
+    {
+        case CueType::Load:
+            p.add (std::make_unique<TextProp> (tr ("Laden bei"),
+                [this] { return formatTime (read<double> ([] (const Cue& c) { return c.control.loadTime; })); },
+                [this] (const juce::String& t) { double v; if (! parseTime (t, v) || ! std::isfinite (v) || v < 0) return false; write (tr ("Ladezeit ändern"), [v] (Cue& c) { c.control.loadTime = v; }, nullptr); return true; }));
+            break;
+        case CueType::Devamp:
+            p.add (std::make_unique<ChoiceProp> (tr ("Devamp"), items ({ "Zum nächsten Slice", "Nach diesem Slice stoppen", "Cue-Schleife beenden" }),
+                [this] { return (int) read<DevampMode> ([] (const Cue& c) { return c.control.devamp; }); },
+                [this] (int i) { write (tr ("Devamp ändern"), [i] (Cue& c) { c.control.devamp = (DevampMode) i; }, nullptr); }));
+            break;
+        case CueType::Target:
+        {
+            auto ids = std::make_shared<std::vector<CueId>>();
+            auto names = cueChoices (*ids, true);
+            p.add (std::make_unique<ChoiceProp> (tr ("Neues Ziel"), names,
+                [this, ids] { const auto t = read<CueId> ([] (const Cue& c) { return c.control.newTarget; }); for (size_t i = 0; i < ids->size(); ++i) if ((*ids)[i] == t) return (int) i; return 0; },
+                [this, ids] (int i) { const CueId t = (*ids)[(size_t) i]; write (tr ("Neues Ziel"), [t] (Cue& c) { c.control.newTarget = t; }, nullptr); }));
+            break;
+        }
+        case CueType::Wait:
+            p.add (std::make_unique<TextProp> (tr ("Dauer"),
+                [this] { return formatTime (read<double> ([] (const Cue& c) { return c.control.waitDuration; })); },
+                [this] (const juce::String& t) { double v; if (! parseTime (t, v) || ! std::isfinite (v) || v < 0) return false; write (tr ("Dauer ändern"), [v] (Cue& c) { c.control.waitDuration = v; }, nullptr); return true; }));
+            break;
+        case CueType::Stop:
+            p.add (std::make_unique<TextProp> (tr ("Ausblenden über"),
+                [this] { return formatTime (read<double> ([] (const Cue& c) { return c.control.stopFade; })); },
+                [this] (const juce::String& t) { double v; if (! parseTime (t, v) || ! std::isfinite (v) || v < 0) return false; write (tr ("Ausblendzeit ändern"), [v] (Cue& c) { c.control.stopFade = v; }, nullptr); return true; }));
+            break;
+        default:
+            break;
+    }
+}
+} // namespace avc::ui

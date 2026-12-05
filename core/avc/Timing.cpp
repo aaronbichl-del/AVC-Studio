@@ -1,0 +1,232 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+#include "Timing.h"
+
+#include <algorithm>
+
+namespace avc
+{
+double shapeCurve (FadeCurve curve, double t)
+{
+    t = std::clamp (t, 0.0, 1.0);
+    switch (curve)
+    {
+        case FadeCurve::Linear: return t;
+        case FadeCurve::SCurve: return t * t * (3.0 - 2.0 * t);
+        case FadeCurve::Sharp:  { const double u = 1.0 - t; return 1.0 - u * u * u; }
+        case FadeCurve::Slow:   return t * t * t;
+    }
+    return t;
+}
+
+double evaluateRamp (const ParamRamp& r, double startValue, double time)
+{
+    double endValue = r.relative ? startValue + r.to : r.to;
+    if (r.hasFrom)
+        startValue = r.from;
+    if (r.relative && r.hasFrom)
+        endValue = r.from + r.to;
+
+    const double t = r.duration <= 0.0 ? (time >= r.startTime ? 1.0 : 0.0)
+                                       : (time - r.startTime) / r.duration;
+    if (t <= 0.0) return startValue;
+    if (t >= 1.0) return endValue;
+
+    const double k = shapeCurve (r.curve, t);
+    if (r.param.isLevel())
+    {
+        const double a = std::max (startValue, kMinFadeDb);
+        const double b = std::max (endValue, kMinFadeDb);
+        return a + (b - a) * k;
+    }
+    return startValue + (endValue - startValue) * k;
+}
+
+void AutomatedValue::applyRamp (const ParamRamp& r)
+{
+    const double v0 = r.hasFrom ? r.from : valueAt (r.startTime);
+    // vorherigen Verlauf bis zum Start der neuen Rampe einfrieren
+    base = valueAt (r.startTime);
+    ramp = r;
+    ramp.hasFrom = true;
+    ramp.from = v0;
+    if (r.relative)
+    {
+        ramp.relative = false;
+        ramp.to = v0 + r.to;
+    }
+    startValue = v0;
+    endValue = ramp.to;
+    active = true;
+}
+
+double AutomatedValue::valueAt (double time) const
+{
+    if (! active)
+        return base;
+    if (time < ramp.startTime)
+        return base;
+    return evaluateRamp (ramp, startValue, time);
+}
+
+// ---------------------------------------------------------------- MediaTiming
+
+double MediaTiming::effectiveEnd () const
+{
+    if (endTime < 0.0 || (fileDuration > 0.0 && endTime > fileDuration))
+        return fileDuration;
+    return endTime;
+}
+
+namespace
+{
+    int countFor (const MediaTiming& t, size_t i) { return i < t.sliceCounts.size() ? t.sliceCounts[i] : 1; }
+}
+
+double MediaTiming::actionDuration () const
+{
+    const double end = effectiveEnd();
+    if (end <= startTime)
+        return 0.0;
+
+    double one = 0.0;
+    bool infinite = false;
+    double a = startTime;
+    const size_t n = sliceMarkers.size();
+    for (size_t i = 0; i <= n; ++i)
+    {
+        double b = i < n ? std::clamp (sliceMarkers[i], startTime, end) : end;
+        const double len = std::max (0.0, b - a);
+        const int c = countFor (*this, i);
+        if (c < 0 && len > 0.0) infinite = true;
+        else if (c > 0) one += len * c;
+        a = b;
+    }
+    if (infinite || (playCount < 0 && one > 0.0))
+        return kInfinite;
+    const double total = one * std::max (playCount, 0);
+    return total / std::max (rate, 1e-6);
+}
+
+std::string MediaTiming::validate () const
+{
+    const double end = effectiveEnd();
+    if (fileDuration > 0.0 && end <= startTime)
+        return "Startzeit liegt nicht vor der Endzeit";
+    if (playCount == 0)
+        return "Wiederholungen ist 0";
+    if (rate < 0.03 || rate > 33.0)
+        return "Rate muss zwischen 0,03 und 33 liegen";
+    bool anyPlays = false;
+    for (size_t i = 0; i <= sliceMarkers.size(); ++i)
+        if (countFor (*this, i) != 0) anyPlays = true;
+    if (! anyPlays)
+        return "Alle Slices haben die Wiederholung 0";
+    for (size_t i = 1; i < sliceMarkers.size(); ++i)
+        if (sliceMarkers[i] - sliceMarkers[i - 1] < 0.05)
+            return "Slice-Marker liegen näher als 0,05 s beieinander";
+    if (sliceMarkers.size() + 1 > (size_t) PlaybackProgram::kMaxSegments)
+        return "Zu viele Slices";
+    return {};
+}
+
+// ------------------------------------------------------------ PlaybackProgram
+
+void PlaybackProgram::setup (const MediaTiming& t)
+{
+    const double start = t.startTime;
+    const double end = t.effectiveEnd();
+    numSegs = 0;
+    double a = start;
+    const size_t n = std::min (t.sliceMarkers.size(), (size_t) kMaxSegments - 1);
+    for (size_t i = 0; i <= n; ++i)
+    {
+        const double b = i < n ? std::clamp (t.sliceMarkers[i], start, end) : end;
+        segStart[(size_t) numSegs] = a;
+        segEnd[(size_t) numSegs] = b;
+        segCount[(size_t) numSegs] = countFor (t, i);
+        ++numSegs;
+        a = b;
+    }
+    cueCount = t.playCount;
+    cuePass = 0;
+    stopAfterSegment = false;
+    done = false;
+    if (! findPlayableFrom (0))
+        done = true;
+}
+
+bool PlaybackProgram::findPlayableFrom (int s)
+{
+    for (int i = s; i < numSegs; ++i)
+        if (segCount[(size_t) i] != 0 && segEnd[(size_t) i] > segStart[(size_t) i])
+        {
+            enterSegment (i);
+            return true;
+        }
+    return false;
+}
+
+void PlaybackProgram::enterSegment (int s)
+{
+    seg = s;
+    segPass = 0;
+    pos = segStart[(size_t) s];
+}
+
+void PlaybackProgram::nextPass ()
+{
+    ++segPass;
+    if (stopAfterSegment)
+    {
+        done = true;
+        return;
+    }
+    const int c = segCount[(size_t) seg];
+    if (c < 0 || segPass < c)
+    {
+        pos = segStart[(size_t) seg];
+        return;
+    }
+    if (findPlayableFrom (seg + 1))
+        return;
+    ++cuePass;
+    if ((cueCount < 0 || cuePass < cueCount) && findPlayableFrom (0))
+        return;
+    done = true;
+}
+
+bool PlaybackProgram::seek (double elapsed)
+{
+    cuePass = 0;
+    stopAfterSegment = false;
+    done = false;
+    if (! findPlayableFrom (0))
+    {
+        done = true;
+        return false;
+    }
+    advance (elapsed, [] (double, double) {});
+    return ! done;
+}
+
+void PlaybackProgram::devamp (DevampMode mode)
+{
+    if (done)
+        return;
+    switch (mode)
+    {
+        case DevampMode::NextSlice:
+            segCount[(size_t) seg] = segPass + 1;
+            break;
+        case DevampMode::StopAfterSlice:
+            stopAfterSegment = true;
+            break;
+        case DevampMode::EndCueLoop:
+            for (int i = 0; i < numSegs; ++i)
+                if (segCount[(size_t) i] < 0)
+                    segCount[(size_t) i] = (i == seg ? segPass + 1 : 1);
+            cueCount = cuePass + 1;
+            break;
+    }
+}
+} // namespace avc

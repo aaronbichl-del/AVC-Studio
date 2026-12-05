@@ -1,0 +1,102 @@
+# AVC Studio
+
+Show-Steuerung für Theater, Events und Installationen – Audio, Video und Text in Cue-Listen,
+ausgelöst per GO. Vorbild ist [QLab 5](https://qlab.app/docs/v5/); AVC Studio läuft unter Windows 10/11
+und unterstützt ASIO-Audiogeräte.
+
+## Funktionen (Ausbaustufe 1)
+
+**Cues und Abläufe**
+- Cue-Listen mit Playhead/Standby, GO (Leertaste), Panik (Esc – zweimal = sofort stoppen)
+- Pre-Wait, Post-Wait, Auto-Continue, Auto-Follow; der Playhead überspringt mitlaufende Cues
+- Gruppen: *Erstes Kind starten und betreten*, *Erstes Kind starten*, *Zufällig* (jedes Kind einmal, dann neu),
+  *Playlist* (mit Crossfade, Zufallsreihenfolge, Wiederholen) und *Timeline* (alle gleichzeitig)
+- Steuer-Cues: Start, Stop (optional mit Ausblenden), Pause, Load (Laden bei Zeit), Reset, GoTo, Target,
+  Arm, Disarm, Devamp, Wait, Memo
+- Fade-Cues für Haupt- und Ausgangspegel, Deckkraft, Position, Skalierung und Rotation
+  (Kurven: linear, S-Kurve, schnell, langsam; absolut oder relativ; Ziel danach stoppen)
+- Cue-Carts (Raster mit Einspielern, Tastenkürzel je Cue)
+- Erneuter Start eines laufenden Cues: nichts tun, stoppen, Panik, neu starten oder zusätzlich starten
+- Rückgängig/Wiederholen für jede Bearbeitung, Kopieren/Einfügen, Gruppieren, Neu nummerieren
+- Show-Modus (F12) sperrt alle Bearbeitungen
+
+**Audio**
+- ASIO, WASAPI und DirectSound; Audio-Patches verteilen Cue-Ausgänge auf beliebige Gerätekanäle
+- Sampelgenaue Starts (die Engine plant mit Vorlauf), lückenloses Auto-Follow
+- Matrix-Mixer je Cue (Dateikanäle × Cue-Ausgänge) mit Haupt- und Ausgangspegeln, Trim
+- Start-/Endzeit, Wiederholungen, Endlosschleifen, Slices mit eigenen Wiederholungen, Devamp
+- Rate 0,03–33 mit hochwertiger Samplerate-Wandlung
+- Knackfreies Stoppen und Pausieren, Vorhören über einen eigenen Patch
+- WAV, AIFF, FLAC, MP3, Ogg sowie über FFmpeg M4A/AAC und die Tonspur von Videodateien
+
+**Video**
+- Stages mit fester Auflösung, Ausgabe als Vollbild auf beliebigen Bildschirmen
+- Video- und Bild-Cues (H.264, HEVC, ProRes, Hap, Photo-JPEG, PNG/JPG …) über FFmpeg
+- Einpassen/Ausfüllen/Strecken oder freie Geometrie (Position, Skalierung, 3D-Rotation, Anker, Beschnitt)
+- 1001 Ebenen, Deckkraft, Blend-Modi, „letztes Bild halten“
+- Text-Cues (Schrift, Größe, Farbe, Hintergrund, Ausrichtung)
+- Audio ist die Master-Uhr: Bild und Ton laufen synchron
+
+**Betriebssicherheit**
+- Automatische Sicherung alle 30 Sekunden, Wiederherstellung nach einem Absturz
+- Speichern über eine temporäre Datei plus `.bak`-Sicherung
+- Statusfenster mit allen Problemen (fehlende Dateien, fehlende Ziele) und Protokoll
+- Fehlende Dateien in einem Ordner suchen; Workspace samt Medien in einen Ordner sammeln
+- Doppel-GO-Schutz (einstellbare Mindestzeit zwischen zwei GOs)
+
+## Tastenkürzel
+
+| Taste | Funktion |
+|---|---|
+| Leertaste | GO |
+| Esc | Panik (alles ausblenden); zweimal = sofort stoppen |
+| Umschalt+Esc | Alles sofort stoppen |
+| ↑ / ↓ | Playhead bewegen |
+| P / R | Alle pausieren / fortsetzen |
+| S | Ausgewählte Cues stoppen |
+| V | Vorhören |
+| L | Laden bei Zeit |
+| F2 | Umbenennen |
+| F12 | Show-Modus |
+| Strg+1 … Strg+9 | Neuer Audio-, Video-, Text-, Fade-, Gruppen-, Memo-, Wait-, Start-, Stop-Cue |
+| Strg+G | In Gruppe zusammenfassen |
+| Strg+R | Neu nummerieren |
+| Strg+D | Duplizieren |
+| Strg+Z / Strg+Y | Rückgängig / Wiederholen |
+| Strg+, | Einstellungen |
+| Strg+I | Status und Protokoll |
+
+Dateien lassen sich direkt aus dem Explorer in die Cue-Liste oder ein Cart ziehen.
+
+## Installation
+
+Unter [Releases](../../releases) liegt immer der neueste Build (`AVC-Studio-Setup.exe` oder die portable ZIP-Datei).
+
+## Selbst bauen
+
+Voraussetzungen: Visual Studio 2022, CMake ≥ 3.22, FFmpeg 7.1 als „shared“-Build (z. B. BtbN LGPL).
+
+```
+cmake -S . -B build -A x64 -DAVC_FFMPEG_DIR=C:\pfad\zu\ffmpeg
+cmake --build build --config Release
+ctest --test-dir build -C Release
+```
+
+JUCE wird beim Konfigurieren automatisch geladen. Nur den Kern (ohne JUCE/FFmpeg) bauen und testen:
+`cmake -S . -B build -DAVC_BUILD_APP=OFF -DAVC_BUILD_MEDIA_TESTS=OFF`.
+
+## Aufbau
+
+| Ordner | Inhalt |
+|---|---|
+| `core/avc` | Cue-Modell, Engine (GO, Waits, Gruppen, Steuer-Cues), Workspace-Datei – ohne JUCE |
+| `media/audio` | Audio-Engine (Stimmen, Matrix, Patches), Dateicache, gemeinsame Uhr |
+| `media/video` | FFmpeg-Dekodierung, Video-Engine (Ebenen, Geometrie, Fades) |
+| `app` | Oberfläche (JUCE), OpenGL-Ausgabe der Stages |
+| `tests` | Kern-Tests und Audio-/Video-Tests |
+
+## Lizenz
+
+AVC Studio steht unter der GNU Affero General Public License v3 (siehe `LICENSE.md`).
+Verwendete Fremdsoftware: siehe `THIRD-PARTY.md`.
+AVC Studio ist ein eigenständiges Projekt und steht in keiner Verbindung zu Figure 53 (QLab).

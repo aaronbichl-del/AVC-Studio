@@ -1,0 +1,663 @@
+// AVC Studio – Tests des Cue-Kerns (ohne JUCE)
+// SPDX-License-Identifier: AGPL-3.0-or-later
+#define DOCTEST_CONFIG_IMPLEMENT_WITH_MAIN
+#include <doctest/doctest.h>
+
+#include "avc/Engine.h"
+
+#include <cstdio>
+#include <filesystem>
+#include <map>
+
+using namespace avc;
+
+namespace
+{
+struct FakeHost : MediaHost
+{
+    struct Run
+    {
+        std::string number;
+        double startAt = -1, offset = 0, stopAt = -1, pauseAt = -1, resumeAt = -1;
+        std::vector<ParamRamp> ramps;
+        std::vector<DevampMode> devamps;
+    };
+    std::map<InstanceId, Run> runs;
+    std::map<InstanceId, double> finished;
+    std::set<std::string> broken; // Cue-Nummern
+
+    std::string brokenReason (const Cue& c) override { return broken.count (c.number) ? "Datei fehlt" : ""; }
+    void start (InstanceId id, const Cue& c, double at, double offset) override { Run r; r.number = c.number; r.startAt = at; r.offset = offset; runs[id] = r; }
+    void stop (InstanceId id, double at) override { runs[id].stopAt = at; }
+    void pause (InstanceId id, double at) override { runs[id].pauseAt = at; }
+    void resume (InstanceId id, double at) override { runs[id].resumeAt = at; }
+    void automate (InstanceId id, const ParamRamp& r) override { runs[id].ramps.push_back (r); }
+    void devamp (InstanceId id, DevampMode m, double) override { runs[id].devamps.push_back (m); }
+    std::optional<double> finishedAt (InstanceId id) override
+    {
+        auto it = finished.find (id);
+        if (it != finished.end()) return it->second;
+        return std::nullopt;
+    }
+
+    std::vector<const Run*> started (const std::string& number) const
+    {
+        std::vector<const Run*> v;
+        for (auto& [id, r] : runs)
+            if (r.number == number) v.push_back (&r);
+        return v;
+    }
+    const Run* first (const std::string& number) const
+    {
+        auto v = started (number);
+        return v.empty() ? nullptr : v.front();
+    }
+    InstanceId idOf (const std::string& number) const
+    {
+        for (auto& [id, r] : runs)
+            if (r.number == number) return id;
+        return 0;
+    }
+};
+
+Cue* addAudio (Cue& parent, const std::string& number, double duration)
+{
+    auto c = makeCue (CueType::Audio);
+    c->number = number;
+    c->audio.file = "/media/" + number + ".wav";
+    c->audio.timing.fileDuration = duration;
+    return parent.addChild (std::move (c));
+}
+
+Cue* add (Cue& parent, CueType t, const std::string& number)
+{
+    auto c = makeCue (t);
+    c->number = number;
+    return parent.addChild (std::move (c));
+}
+
+struct Fixture
+{
+    Workspace ws;
+    FakeHost host;
+    std::unique_ptr<Engine> engine;
+    Cue& list;
+    double now = 0.0;
+    std::vector<std::string> logs;
+
+    Fixture() : list (*ws.lists.front()) {}
+
+    Engine& e ()
+    {
+        if (! engine)
+        {
+            engine = std::make_unique<Engine> (ws, host);
+            engine->setLookahead (0.0);
+            engine->setLogger ([this] (const std::string& m) { logs.push_back (m); });
+        }
+        return *engine;
+    }
+    void run (double until, double step = 0.001)
+    {
+        while (now < until - 1e-9)
+        {
+            now += step;
+            e().tick (now);
+        }
+    }
+    void go () { e().go (list.id, now); }
+    std::string playheadNumber () { auto* c = ws.find (e().playhead (list.id)); return c ? c->number : ""; }
+};
+} // namespace
+
+// ============================================================== Zeitrechnung
+
+TEST_CASE ("Kurven beginnen bei 0 und enden bei 1")
+{
+    for (auto c : { FadeCurve::Linear, FadeCurve::SCurve, FadeCurve::Sharp, FadeCurve::Slow })
+    {
+        CHECK (shapeCurve (c, 0.0) == doctest::Approx (0.0));
+        CHECK (shapeCurve (c, 1.0) == doctest::Approx (1.0));
+        CHECK (shapeCurve (c, 0.5) > 0.0);
+        CHECK (shapeCurve (c, 0.5) < 1.0);
+    }
+    CHECK (shapeCurve (FadeCurve::SCurve, 0.5) == doctest::Approx (0.5));
+}
+
+TEST_CASE ("Pegelrampe nach −∞ endet exakt stumm")
+{
+    ParamRamp r;
+    r.param = { ParamId::Kind::MainLevel };
+    r.to = kSilentDb;
+    r.startTime = 1.0;
+    r.duration = 2.0;
+    r.curve = FadeCurve::Linear;
+    CHECK (evaluateRamp (r, 0.0, 0.5) == doctest::Approx (0.0));
+    CHECK (evaluateRamp (r, 0.0, 2.0) == doctest::Approx (kMinFadeDb / 2));
+    CHECK (std::isinf (evaluateRamp (r, 0.0, 3.0)));
+}
+
+TEST_CASE ("Automation: neue Rampe startet beim aktuellen Wert der alten")
+{
+    AutomatedValue v;
+    v.reset (0.0);
+    ParamRamp a;
+    a.param = { ParamId::Kind::Opacity };
+    a.to = 1.0; a.startTime = 0.0; a.duration = 2.0; a.curve = FadeCurve::Linear;
+    v.applyRamp (a);
+    CHECK (v.valueAt (1.0) == doctest::Approx (0.5));
+    ParamRamp b = a;
+    b.to = 0.0; b.startTime = 1.0; b.duration = 1.0;
+    v.applyRamp (b);
+    CHECK (v.valueAt (1.0) == doctest::Approx (0.5));
+    CHECK (v.valueAt (1.5) == doctest::Approx (0.25));
+    CHECK (v.valueAt (5.0) == doctest::Approx (0.0));
+    // relative Rampe
+    ParamRamp c = a;
+    c.relative = true; c.to = 0.3; c.startTime = 6.0; c.duration = 0.0;
+    v.applyRamp (c);
+    CHECK (v.valueAt (6.0) == doctest::Approx (0.3));
+}
+
+TEST_CASE ("Mediendauer: Start, Ende, Wiederholungen, Rate, Slices")
+{
+    MediaTiming t;
+    t.fileDuration = 10.0;
+    CHECK (t.actionDuration() == doctest::Approx (10.0));
+    t.startTime = 2.0; t.endTime = 8.0;
+    CHECK (t.actionDuration() == doctest::Approx (6.0));
+    t.playCount = 3;
+    CHECK (t.actionDuration() == doctest::Approx (18.0));
+    t.rate = 2.0;
+    CHECK (t.actionDuration() == doctest::Approx (9.0));
+    t.playCount = -1;
+    CHECK (std::isinf (t.actionDuration()));
+    t.playCount = 1; t.rate = 1.0;
+    t.sliceMarkers = { 4.0, 6.0 };
+    t.sliceCounts = { 1, 3, 1 }; // 2 s + 3×2 s + 2 s
+    CHECK (t.actionDuration() == doctest::Approx (10.0));
+    t.sliceCounts = { 1, 0, 1 };
+    CHECK (t.actionDuration() == doctest::Approx (4.0));
+    t.sliceCounts = { 1, -1, 1 };
+    CHECK (std::isinf (t.actionDuration()));
+    CHECK (t.validate().empty());
+    t.sliceCounts = { 0, 0, 0 };
+    CHECK_FALSE (t.validate().empty());
+}
+
+TEST_CASE ("Wiedergabeprogramm folgt Slices und Devamp")
+{
+    MediaTiming t;
+    t.fileDuration = 10.0;
+    t.sliceMarkers = { 4.0, 6.0 };
+    t.sliceCounts = { 1, -1, 1 };
+    PlaybackProgram p;
+    p.setup (t);
+    std::vector<std::pair<double, double>> reads;
+    auto rec = [&] (double a, double len) { reads.push_back ({ a, len }); };
+    p.advance (5.0, rec); // 0–4, dann 4–5
+    CHECK (p.position() == doctest::Approx (5.0));
+    CHECK (p.segmentIndex() == 1);
+    p.advance (3.0, rec); // 5–6, 4–6 → zurück an den Slice-Anfang
+    CHECK (p.position() == doctest::Approx (4.0));
+    CHECK (p.segmentIndex() == 1); // Endlosschleife
+    p.devamp (DevampMode::NextSlice);
+    p.advance (1.0, rec); // aktuelle Runde 4–5 … läuft noch bis 6
+    CHECK (p.segmentIndex() == 1);
+    p.advance (1.5, rec); // 5–6, dann 6–6.5 im letzten Abschnitt
+    CHECK (p.segmentIndex() == 2);
+    CHECK (p.position() == doctest::Approx (6.5));
+    p.advance (10.0, rec);
+    CHECK (p.finished());
+
+    PlaybackProgram q;
+    t.sliceCounts = { 1, 2, 1 };
+    q.setup (t);
+    CHECK (q.seek (7.0)); // 4 s Slice 0, 2 s Slice 1, 1 s in Runde 2
+    CHECK (q.segmentIndex() == 1);
+    CHECK (q.position() == doctest::Approx (5.0));
+    CHECK_FALSE (q.seek (20.0));
+}
+
+// ============================================================== Engine
+
+TEST_CASE ("GO startet den Standby-Cue und rückt den Playhead weiter")
+{
+    Fixture f;
+    addAudio (f.list, "1", 5.0);
+    addAudio (f.list, "2", 5.0);
+    f.e();
+    CHECK (f.playheadNumber() == "1");
+    f.go();
+    REQUIRE (f.host.first ("1") != nullptr);
+    CHECK (f.host.first ("1")->startAt == doctest::Approx (0.0));
+    CHECK (f.playheadNumber() == "2");
+    f.run (1.0);
+    f.go();
+    CHECK (f.host.first ("2")->startAt == doctest::Approx (1.0));
+    CHECK (f.playheadNumber() == "");
+}
+
+TEST_CASE ("Pre-Wait verzögert die Aktion, Vorlauf liefert den genauen Zeitpunkt")
+{
+    Fixture f;
+    addAudio (f.list, "1", 5.0)->preWait = 0.5;
+    f.e().setLookahead (0.05);
+    f.go();
+    CHECK (f.host.first ("1") == nullptr);
+    f.run (0.46, 0.003);
+    REQUIRE (f.host.first ("1") != nullptr);
+    CHECK (f.host.first ("1")->startAt == doctest::Approx (0.5)); // genauer Zeitpunkt, obwohl früher gemeldet
+    CHECK (f.now < 0.5);
+}
+
+TEST_CASE ("Auto-Continue und Auto-Follow: Zeiten und Playhead")
+{
+    Fixture f;
+    auto* a = addAudio (f.list, "1", 4.0);
+    a->continueMode = ContinueMode::AutoContinue;
+    a->postWait = 1.5;
+    auto* b = addAudio (f.list, "2", 3.0);
+    b->continueMode = ContinueMode::AutoFollow;
+    b->preWait = 0.25;
+    addAudio (f.list, "3", 2.0);
+    addAudio (f.list, "4", 2.0);
+    f.go();
+    CHECK (f.playheadNumber() == "4"); // 2 und 3 laufen automatisch mit
+    f.run (6.0);
+    REQUIRE (f.host.first ("2") != nullptr);
+    CHECK (f.host.first ("2")->startAt == doctest::Approx (1.75)); // 1.5 Post-Wait + 0.25 Pre-Wait
+    REQUIRE (f.host.first ("3") != nullptr);
+    CHECK (f.host.first ("3")->startAt == doctest::Approx (4.75));  // Ende von 2
+    CHECK (f.host.first ("4") == nullptr);
+}
+
+TEST_CASE ("Deaktivierte und kaputte Cues spielen nicht, die Kette läuft weiter")
+{
+    Fixture f;
+    auto* a = addAudio (f.list, "1", 4.0);
+    a->armed = false;
+    a->continueMode = ContinueMode::AutoFollow;
+    auto* b = addAudio (f.list, "2", 4.0);
+    b->continueMode = ContinueMode::AutoContinue;
+    addAudio (f.list, "3", 1.0);
+    f.host.broken.insert ("2");
+    f.go();
+    f.run (0.1);
+    CHECK (f.host.first ("1") == nullptr);
+    CHECK (f.host.first ("2") == nullptr);
+    REQUIRE (f.host.first ("3") != nullptr);
+    CHECK (f.logs.size() == 1);
+}
+
+TEST_CASE ("Erneuter Start: Standard ignoriert, Parallel startet zweite Instanz, Pause wird fortgesetzt")
+{
+    Fixture f;
+    auto* a = addAudio (f.list, "1", 10.0);
+    f.e().startCue (a->id, 0.0);
+    f.e().startCue (a->id, 0.5);
+    CHECK (f.host.started ("1").size() == 1);
+    a->secondTrigger = SecondTrigger::Parallel;
+    f.e().startCue (a->id, 0.6);
+    CHECK (f.host.started ("1").size() == 2);
+    f.e().pauseCue (a->id, 1.0);
+    CHECK (f.e().status (*a, 1.0) == CueStatus::Paused);
+    a->secondTrigger = SecondTrigger::DoNothing;
+    f.e().startCue (a->id, 2.0);
+    CHECK (f.e().status (*a, 2.0) == CueStatus::Running);
+    CHECK (f.host.started ("1").size() == 2);
+}
+
+TEST_CASE ("Pause verschiebt alle Wartezeiten")
+{
+    Fixture f;
+    auto* a = addAudio (f.list, "1", 10.0);
+    a->continueMode = ContinueMode::AutoContinue;
+    a->postWait = 2.0;
+    addAudio (f.list, "2", 1.0);
+    f.go();
+    f.run (1.0);
+    f.e().pauseCue (a->id, f.now);
+    f.run (4.0);
+    CHECK (f.host.first ("2") == nullptr);
+    f.e().resumeCue (a->id, f.now);
+    f.run (5.5);
+    REQUIRE (f.host.first ("2") != nullptr);
+    CHECK (f.host.first ("2")->startAt == doctest::Approx (5.0)); // 2 s Post-Wait + 3 s Pause
+    CHECK (f.host.first ("1")->pauseAt == doctest::Approx (1.0));
+    CHECK (f.host.first ("1")->resumeAt == doctest::Approx (4.0));
+}
+
+TEST_CASE ("Fade-Cue übergibt Rampen und stoppt das Ziel auf Wunsch")
+{
+    Fixture f;
+    auto* a = addAudio (f.list, "1", 60.0);
+    a->continueMode = ContinueMode::AutoContinue;
+    auto* fade = add (f.list, CueType::Fade, "2");
+    fade->target = a->id;
+    fade->preWait = 1.0;
+    fade->fade.duration = 3.0;
+    fade->fade.stopTargetWhenDone = true;
+    fade->fade.targets.push_back ({ { ParamId::Kind::MainLevel }, kSilentDb });
+    f.go();
+    f.run (2.0);
+    auto* run = f.host.first ("1");
+    REQUIRE (run != nullptr);
+    REQUIRE (run->ramps.size() == 1);
+    CHECK (run->ramps[0].startTime == doctest::Approx (1.0));
+    CHECK (run->ramps[0].duration == doctest::Approx (3.0));
+    CHECK (run->stopAt < 0.0);
+    f.run (4.1);
+    CHECK (run->stopAt == doctest::Approx (4.0));
+    CHECK_FALSE (f.e().anyActive());
+}
+
+TEST_CASE ("Panik blendet aus und stoppt, doppelte Panik stoppt sofort")
+{
+    Fixture f;
+    f.ws.settings.panicDuration = 2.0;
+    auto* a = addAudio (f.list, "1", 60.0);
+    auto* b = addAudio (f.list, "2", 60.0);
+    b->preWait = 10.0;
+    f.e().startCue (a->id, 0.0);
+    f.e().startCue (b->id, 0.0);
+    f.run (1.0);
+    f.e().panic (f.now);
+    CHECK_FALSE (f.e().isActive (*b)); // wartender Cue fällt sofort weg
+    auto* run = f.host.first ("1");
+    REQUIRE (run->ramps.size() == 2);
+    CHECK (std::isinf (run->ramps[0].to));
+    f.run (2.0);
+    CHECK (run->stopAt < 0.0);
+    f.e().panic (f.now);
+    CHECK (run->stopAt == doctest::Approx (2.0));
+    CHECK_FALSE (f.e().anyActive());
+}
+
+TEST_CASE ("Gruppe Start First And Enter: Playhead betritt die Gruppe")
+{
+    Fixture f;
+    auto* g = add (f.list, CueType::Group, "G");
+    addAudio (*g, "1", 2.0);
+    addAudio (*g, "2", 2.0);
+    addAudio (f.list, "3", 2.0);
+    f.e();
+    f.go();
+    CHECK (f.host.first ("1") != nullptr);
+    CHECK (f.playheadNumber() == "2");
+    f.run (0.5);
+    f.go();
+    CHECK (f.host.first ("2") != nullptr);
+    CHECK (f.playheadNumber() == "3");
+    CHECK (f.e().status (*g, f.now) == CueStatus::Running);
+}
+
+TEST_CASE ("Gruppe Start First: Kinder per Continue, Playhead springt hinter die Gruppe")
+{
+    Fixture f;
+    auto* g = add (f.list, CueType::Group, "G");
+    g->group.mode = GroupMode::StartFirst;
+    g->continueMode = ContinueMode::AutoFollow;
+    auto* c1 = addAudio (*g, "1", 2.0);
+    c1->continueMode = ContinueMode::AutoFollow;
+    addAudio (*g, "2", 3.0);
+    addAudio (f.list, "3", 1.0);
+    addAudio (f.list, "4", 1.0);
+    f.go();
+    CHECK (f.playheadNumber() == "4");
+    f.run (2.5);
+    CHECK (f.host.first ("2")->startAt == doctest::Approx (2.0));
+    f.host.finished[f.host.idOf ("1")] = 2.0;
+    f.run (5.5);
+    f.host.finished[f.host.idOf ("2")] = 5.0;
+    f.run (6.0);
+    REQUIRE (f.host.first ("3") != nullptr);
+    CHECK (f.host.first ("3")->startAt == doctest::Approx (5.0)); // Gruppe folgt nach dem letzten Kind
+}
+
+TEST_CASE ("Gruppe Timeline startet alle Kinder mit ihrem Pre-Wait")
+{
+    Fixture f;
+    auto* g = add (f.list, CueType::Group, "G");
+    g->group.mode = GroupMode::Timeline;
+    addAudio (*g, "1", 2.0)->preWait = 1.0;
+    auto* c2 = addAudio (*g, "2", 2.0);
+    c2->continueMode = ContinueMode::AutoContinue; // wird ignoriert
+    addAudio (*g, "3", 2.0)->preWait = 0.5;
+    f.go();
+    f.run (1.5);
+    CHECK (f.host.first ("1")->startAt == doctest::Approx (1.0));
+    CHECK (f.host.first ("2")->startAt == doctest::Approx (0.0));
+    CHECK (f.host.first ("3")->startAt == doctest::Approx (0.5));
+    CHECK (f.host.started ("3").size() == 1);
+    CHECK (g->actionDuration() == doctest::Approx (3.0));
+}
+
+TEST_CASE ("Gruppe Start Random spielt jedes Kind einmal, bevor sich eines wiederholt")
+{
+    Fixture f;
+    auto* g = add (f.list, CueType::Group, "G");
+    g->group.mode = GroupMode::StartRandom;
+    for (int i = 1; i <= 4; ++i) addAudio (*g, std::to_string (i), 0.01);
+    f.e().setRandomSeed (42);
+    for (int round = 0; round < 4; ++round)
+    {
+        f.e().startCue (g->id, f.now);
+        f.run (f.now + 0.05);
+        for (auto& [id, r] : f.host.runs) f.host.finished[id] = r.startAt + 0.01;
+        f.run (f.now + 0.05);
+    }
+    for (int i = 1; i <= 4; ++i)
+        CHECK (f.host.started (std::to_string (i)).size() == 1);
+}
+
+TEST_CASE ("Playlist spielt nacheinander, mit Crossfade überlappend")
+{
+    Fixture f;
+    auto* g = add (f.list, CueType::Group, "P");
+    g->group.mode = GroupMode::Playlist;
+    g->group.crossfade = 1.0;
+    addAudio (*g, "1", 5.0);
+    addAudio (*g, "2", 5.0);
+    addAudio (*g, "3", 5.0);
+    f.go();
+    f.run (4.5);
+    REQUIRE (f.host.first ("2") != nullptr);
+    CHECK (f.host.first ("2")->startAt == doctest::Approx (4.0));
+    auto* r1 = f.host.first ("1");
+    REQUIRE (! r1->ramps.empty());
+    CHECK (r1->ramps[0].startTime == doctest::Approx (4.0));
+    auto* r2 = f.host.first ("2");
+    REQUIRE (r2->ramps.size() == 2);
+    CHECK (r2->ramps[0].hasFrom);
+    CHECK (std::isinf (r2->ramps[0].from));
+    f.host.finished[f.host.idOf ("1")] = 5.0;
+    f.run (8.5);
+    CHECK (f.host.first ("3")->startAt == doctest::Approx (8.0));
+    f.host.finished[f.host.idOf ("2")] = 9.0;
+    f.run (13.5);
+    f.host.finished[f.host.idOf ("3")] = 13.0;
+    f.run (14.0);
+    CHECK_FALSE (f.e().isActive (*g));
+    CHECK (g->actionDuration() == doctest::Approx (13.0));
+}
+
+TEST_CASE ("Steuer-Cues: GoTo, Arm/Disarm, Target, Load, Devamp, Stop, Start")
+{
+    Fixture f;
+    auto* a = addAudio (f.list, "1", 10.0);
+    auto* b = addAudio (f.list, "2", 10.0);
+    auto* c = addAudio (f.list, "3", 10.0);
+    auto* goTo = add (f.list, CueType::GoTo, "10");
+    goTo->target = c->id;
+    auto* disarm = add (f.list, CueType::Disarm, "11");
+    disarm->target = b->id;
+    auto* tgt = add (f.list, CueType::Target, "12");
+    auto* start = add (f.list, CueType::Start, "13");
+    start->target = a->id;
+    tgt->target = start->id;
+    tgt->control.newTarget = c->id;
+    auto* load = add (f.list, CueType::Load, "14");
+    load->target = c->id;
+    load->control.loadTime = 3.0;
+    auto* dev = add (f.list, CueType::Devamp, "15");
+    dev->target = c->id;
+    auto* stop = add (f.list, CueType::Stop, "16");
+    stop->target = c->id;
+
+    f.e().startCue (goTo->id, 0.0);
+    CHECK (f.playheadNumber() == "3");
+    f.e().startCue (disarm->id, 0.0);
+    CHECK_FALSE (b->armed);
+    f.e().startCue (tgt->id, 0.0);
+    f.e().startCue (load->id, 0.0);
+    CHECK (f.e().status (*c, 0.0) == CueStatus::Loaded);
+    f.e().startCue (start->id, 1.0); // Ziel umgelenkt auf Cue 3
+    CHECK (f.host.first ("1") == nullptr);
+    REQUIRE (f.host.first ("3") != nullptr);
+    CHECK (f.host.first ("3")->offset == doctest::Approx (3.0));
+    f.e().startCue (dev->id, 2.0);
+    CHECK (f.host.first ("3")->devamps.size() == 1);
+    f.e().startCue (stop->id, 2.5);
+    CHECK (f.host.first ("3")->stopAt == doctest::Approx (2.5));
+}
+
+TEST_CASE ("Endlosschleife ohne Wartezeit wird erkannt und abgebrochen")
+{
+    Fixture f;
+    auto* a = add (f.list, CueType::Memo, "1");
+    a->continueMode = ContinueMode::AutoContinue;
+    auto* s = add (f.list, CueType::Start, "2");
+    s->target = a->id;
+    f.go();
+    f.run (0.01);
+    CHECK_FALSE (f.logs.empty());
+    CHECK_FALSE (f.e().anyActive());
+}
+
+TEST_CASE ("Gelöschte Cues werden beim Rebind gestoppt")
+{
+    Fixture f;
+    auto* a = addAudio (f.list, "1", 10.0);
+    f.go();
+    const InstanceId id = f.host.idOf ("1");
+    f.list.removeChild (a);
+    f.e().rebind (1.0);
+    CHECK (f.host.runs[id].stopAt == doctest::Approx (1.0));
+    CHECK_FALSE (f.e().anyActive());
+}
+
+// ============================================================== Workspace
+
+TEST_CASE ("Nummerierung: nächste freie Nummer")
+{
+    Workspace ws;
+    auto& l = *ws.lists.front();
+    CHECK (ws.nextNumber (nullptr) == "1");
+    addAudio (l, "1", 1)->number = "1";
+    auto* c2 = addAudio (l, "2", 1);
+    CHECK (ws.nextNumber (c2) == "3");
+    auto* c1 = ws.findByNumber ("1");
+    CHECK (ws.nextNumber (c1) == "1.1");
+    addAudio (l, "1.1", 1);
+    CHECK (ws.nextNumber (c1) == "1.2");
+    CHECK (Workspace::formatNumber (2.50) == "2.5");
+}
+
+TEST_CASE ("Workspace speichern und laden: alles bleibt erhalten, Pfade relativ")
+{
+    namespace fs = std::filesystem;
+    const auto dir = fs::temp_directory_path() / "avc-test-ws";
+    fs::create_directories (dir / "Audio");
+    const std::string file = (dir / "Show.avcs").string();
+
+    Workspace ws;
+    auto& l = *ws.lists.front();
+    auto* a = addAudio (l, "1", 12.5);
+    a->audio.file = (dir / "Audio" / "Donner äöü.wav").string();
+    a->audio.mainDb = -6.0;
+    a->audio.outputDb = { 0.0, kSilentDb };
+    a->audio.crosspoints = { { 0, 1, -3.0 } };
+    a->audio.timing.sliceMarkers = { 2.0, 4.0 };
+    a->audio.timing.sliceCounts = { 1, -1, 1 };
+    a->name = "Gewitter";
+    a->notes = "Zeile 1\nZeile 2";
+    a->color = { 200, 30, 30, 255 };
+    a->continueMode = ContinueMode::AutoFollow;
+    auto* g = add (l, CueType::Group, "2");
+    g->group.mode = GroupMode::Playlist;
+    g->group.crossfade = 2.0;
+    auto* v = add (*g, CueType::Video, "2.1");
+    v->video.file = "/elsewhere/clip.mov";
+    v->video.geometry.rotateZ = 45.0;
+    v->video.blend = BlendMode::Screen;
+    auto* fd = add (l, CueType::Fade, "3");
+    fd->target = a->id;
+    fd->fade.targets.push_back ({ { ParamId::Kind::Crosspoint, 0, 1 }, -12.0 });
+    fd->fade.targets.push_back ({ { ParamId::Kind::Opacity }, 0.0 });
+    auto* t = add (l, CueType::Text, "4");
+    t->text.text = "Willkommen";
+    t->text.duration = 8.0;
+    ws.addList (CueType::CueCart);
+
+    std::string err;
+    REQUIRE (ws.save (file, err));
+    std::string json = ws.toJson();
+    CHECK (json.find ("\"Audio/Donner") != std::string::npos);
+    CHECK (json.find ("/elsewhere/clip.mov") != std::string::npos);
+
+    Workspace w2 (false);
+    REQUIRE (w2.load (file, err));
+    REQUIRE (w2.lists.size() == 2);
+    auto* a2 = w2.find (a->id);
+    REQUIRE (a2 != nullptr);
+    CHECK (a2->audio.file == a->audio.file);
+    CHECK (a2->audio.mainDb == doctest::Approx (-6.0));
+    CHECK (std::isinf (a2->audio.outputDb[1]));
+    CHECK (a2->audio.crosspoints.size() == 1);
+    CHECK (a2->audio.timing.sliceCounts[1] == -1);
+    CHECK (a2->notes == a->notes);
+    CHECK (a2->color == a->color);
+    CHECK (a2->continueMode == ContinueMode::AutoFollow);
+    auto* g2 = w2.find (g->id);
+    REQUIRE (g2 != nullptr);
+    CHECK (g2->group.mode == GroupMode::Playlist);
+    REQUIRE (g2->children.size() == 1);
+    CHECK (g2->children[0]->video.blend == BlendMode::Screen);
+    CHECK (g2->children[0]->parent == g2);
+    auto* fd2 = w2.find (fd->id);
+    CHECK (fd2->fade.targets.size() == 2);
+    CHECK (fd2->fade.targets[0].param == ParamId { ParamId::Kind::Crosspoint, 0, 1 });
+    CHECK (w2.find (t->id)->text.duration == doctest::Approx (8.0));
+    CHECK (w2.toJson() == json);
+
+    // zweites Speichern legt eine Sicherung an
+    REQUIRE (w2.save (file, err));
+    CHECK (fs::exists (file + ".bak"));
+    fs::remove_all (dir);
+}
+
+TEST_CASE ("Fehlerhafte Dateien werden abgelehnt, der Workspace bleibt unverändert")
+{
+    Workspace ws;
+    addAudio (*ws.lists.front(), "1", 1);
+    std::string err;
+    CHECK_FALSE (ws.fromJson ("{kaputt", err));
+    CHECK_FALSE (err.empty());
+    CHECK_FALSE (ws.fromJson ("{\"format\":\"anders\"}", err));
+    CHECK (ws.lists.front()->children.size() == 1);
+}
+
+TEST_CASE ("Cues kopieren und einfügen mit neuen Kennungen")
+{
+    Workspace ws;
+    auto& l = *ws.lists.front();
+    auto* g = add (l, CueType::Group, "1");
+    addAudio (*g, "1.1", 3);
+    const std::string clip = ws.cuesToJson ({ g });
+    auto pasted = ws.cuesFromJson (clip, true);
+    REQUIRE (pasted.size() == 1);
+    CHECK (pasted[0]->id != g->id);
+    REQUIRE (pasted[0]->children.size() == 1);
+    CHECK (pasted[0]->children[0]->audio.file == "/media/1.1.wav");
+}

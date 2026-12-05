@@ -1,0 +1,63 @@
+// AVC Studio – Inspector: Eigenschaften des ausgewählten Cues (Tabs je nach Cue-Typ)
+// SPDX-License-Identifier: AGPL-3.0-or-later
+#pragma once
+
+#include "Props.h"
+#include "Selection.h"
+#include "ShowController.h"
+
+namespace avc::ui
+{
+class Inspector : public juce::Component, private juce::ChangeListener, private juce::Timer
+{
+public:
+    Inspector (app::ShowController& controller, Selection& selection);
+    ~Inspector() override;
+
+    void paint (juce::Graphics&) override;
+    void resized () override;
+
+    // Für die Unterkomponenten
+    app::ShowController& controller;
+    Selection& selection;
+    CueId cueId;
+
+    // Liest aus dem aktuellen Cue (unter Sperre); Standardwert, wenn keiner gewählt
+    template <typename T>
+    T read (const std::function<T (const Cue&)>& fn) const
+    {
+        app::ShowController::Guard g (controller.modelLock());
+        const Cue* c = controller.workspace().find (cueId);
+        return c != nullptr ? fn (*c) : T {};
+    }
+    // Ändert den aktuellen Cue – bei allSelected alle ausgewählten Cues gleichen Typs
+    void write (const juce::String& label, const std::function<void (Cue&)>& fn, const void* mergeKey, bool allSelected = true);
+
+private:
+    void changeListenerCallback (juce::ChangeBroadcaster*) override;
+    void timerCallback () override;
+    void rebuild ();
+    void reloadPages ();
+    PropPage* addPage (const juce::String& name, int columns = 2);
+
+    void buildBasics (PropPage&);
+    void buildAudio ();
+    void buildVideo ();
+    void buildText (PropPage&);
+    void buildTiming (PropPage&, bool video);
+    void buildGeometry (PropPage&, bool text);
+    void buildFade (PropPage&);
+    void buildGroup (PropPage&);
+    void buildControl (PropPage&);
+
+    juce::StringArray cueChoices (std::vector<CueId>& ids, bool includeNone) const;
+
+    juce::TabbedComponent tabs { juce::TabbedButtonBar::TabsAtTop };
+    std::vector<PropPage*> pages;
+    std::vector<juce::Component*> extras; // weitere Unterkomponenten mit reload()
+    CueType builtType = CueType::Memo;
+    CueId builtFor;
+    juce::String headerText;
+    bool builtShowMode = false;
+};
+} // namespace avc::ui

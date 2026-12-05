@@ -1,0 +1,81 @@
+# Baut AVC Studio auf einem Windows-Server von GitHub und erzeugt AVC-Studio-Setup.exe
+name: Windows-Build
+
+on:
+  push:
+    branches: [ main ]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  windows:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: FFmpeg (LGPL, gemeinsam genutzte DLLs) holen
+        shell: pwsh
+        run: |
+          $url = "https://github.com/BtbN/FFmpeg-Builds/releases/download/latest/ffmpeg-n7.1-latest-win64-lgpl-shared-7.1.zip"
+          Invoke-WebRequest -Uri $url -OutFile "$env:RUNNER_TEMP\ffmpeg.zip"
+          Expand-Archive "$env:RUNNER_TEMP\ffmpeg.zip" -DestinationPath "$env:RUNNER_TEMP\ffmpeg-x"
+          $dir = Get-ChildItem "$env:RUNNER_TEMP\ffmpeg-x" -Directory | Select-Object -First 1
+          Move-Item $dir.FullName "$env:GITHUB_WORKSPACE\ffmpeg"
+          Get-ChildItem ffmpeg\bin, ffmpeg\lib | Select-Object Name
+
+      - name: Konfigurieren
+        shell: pwsh
+        run: cmake -S . -B build -A x64 -DAVC_BUILD_APP=ON -DAVC_BUILD_TESTS=ON "-DAVC_FFMPEG_DIR=$env:GITHUB_WORKSPACE\ffmpeg"
+
+      - name: Bauen
+        run: cmake --build build --config Release --parallel
+
+      - name: Tests
+        run: ctest --test-dir build -C Release --output-on-failure
+
+      - name: Installer und portable Version erstellen
+        shell: pwsh
+        run: |
+          $ver = (Select-String -Path CMakeLists.txt -Pattern 'project\(AVCStudio VERSION ([0-9.]+)').Matches[0].Groups[1].Value
+          "AVC_VERSION=$ver" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
+          $iscc = "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe"
+          if (-not (Test-Path $iscc)) { choco install innosetup -y --no-progress | Out-Null }
+          $exeDir = Resolve-Path "build\AVCStudio_artefacts\Release"
+          $ffBin = Resolve-Path "ffmpeg\bin"
+          & $iscc "/DBuildDir=$exeDir" "/DFfmpegBin=$ffBin" "/DAppVersion=$ver" installer\AVCStudio.iss
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          $p = "portable\AVC Studio"
+          New-Item -ItemType Directory -Force -Path $p | Out-Null
+          Copy-Item "$exeDir\AVC Studio.exe", LICENSE.md, THIRD-PARTY.md $p
+          Copy-Item "$ffBin\*.dll" $p
+          Copy-Item README.md "$p\LIESMICH.md"
+          Compress-Archive -Path $p -DestinationPath "installer\Output\AVC-Studio-$ver-portable.zip" -Force
+
+      - name: Setup hochladen
+        uses: actions/upload-artifact@v4
+        with:
+          name: AVC-Studio-Setup
+          path: |
+            installer/Output/AVC-Studio-Setup.exe
+            installer/Output/AVC-Studio-*-portable.zip
+
+      - name: Neuesten Build als Download bereitstellen
+        if: github.ref == 'refs/heads/main'
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release view neuester-build *> $null
+          if ($LASTEXITCODE -ne 0) {
+            gh release create neuester-build --title "AVC Studio – neuester Build" --notes "Wird bei jeder Änderung automatisch aktualisiert." --prerelease --target $env:GITHUB_SHA
+          }
+          gh release upload neuester-build installer/Output/AVC-Studio-Setup.exe --clobber
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          Get-ChildItem installer/Output/*-portable.zip | ForEach-Object { Copy-Item $_ installer/Output/AVC-Studio-portable.zip -Force }
+          gh release upload neuester-build installer/Output/AVC-Studio-portable.zip --clobber
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          $stamp = (Get-Date).ToUniversalTime().ToString('dd.MM.yyyy HH:mm')
+          gh release edit neuester-build --notes "Version $env:AVC_VERSION, Commit $($env:GITHUB_SHA.Substring(0,7)) vom $stamp UTC. Wird bei jeder Änderung automatisch aktualisiert."
+          exit 0

@@ -1,0 +1,61 @@
+// AVC Studio – verbindet die Cue-Engine mit Audio- und Video-Wiedergabe
+// SPDX-License-Identifier: AGPL-3.0-or-later
+#pragma once
+
+#include "audio/AudioEngine.h"
+#include "video/MediaProbe.h"
+#include "video/VideoEngine.h"
+
+#include <avc/Engine.h>
+
+#include <map>
+#include <mutex>
+
+namespace avc::app
+{
+class AppHost : public MediaHost
+{
+public:
+    AppHost (Workspace& ws, media::AudioEngine& audio, media::AudioFileCache& files, media::VideoEngine& video);
+
+    std::string brokenReason (const Cue&) override;
+    void prepare (const Cue&, double offset) override;
+    void start (InstanceId, const Cue&, double atTime, double offset) override;
+    void stop (InstanceId, double atTime) override;
+    void pause (InstanceId, double atTime) override;
+    void resume (InstanceId, double atTime) override;
+    void automate (InstanceId, const ParamRamp&) override;
+    void devamp (InstanceId, DevampMode, double atTime) override;
+    void cueEdited (InstanceId, const Cue&) override;
+    std::optional<double> finishedAt (InstanceId) override;
+
+    // Vorhören eines Audio-Cues über den Vorhör-Patch (ohne Playhead/Engine)
+    void audition (InstanceId id, const Cue& c, double atTime);
+
+    // Mediendaten (Kopfdaten) holen; Ergebnis wird je Datei und Änderungszeit zwischengespeichert
+    media::MediaInfo probe (const std::string& path);
+    // Kopfdaten in den Cue übernehmen (Dauer, Kanäle, Größe); liefert true bei Änderung
+    bool refreshMediaInfo (Cue& c);
+
+    // Bekannte Medien vorladen (nach Öffnen/Bearbeiten)
+    void preload ();
+
+private:
+    media::VoiceSetup audioSetup (const Cue& c) const;
+    bool videoHasAudio (const Cue& c);
+
+    Workspace& ws;
+    media::AudioEngine& audio;
+    media::AudioFileCache& files;
+    media::VideoEngine& video;
+
+    struct ProbeEntry
+    {
+        juce::int64 time = 0, size = -1;
+        media::MediaInfo info;
+    };
+    std::mutex probeLock;
+    std::map<std::string, ProbeEntry> probes;
+    std::map<InstanceId, CueType> kinds;
+};
+} // namespace avc::app

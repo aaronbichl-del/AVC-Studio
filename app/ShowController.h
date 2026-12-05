@@ -1,0 +1,137 @@
+// AVC Studio – zentrale Steuerung: Workspace, Engines, Audiogerät, Dateien, Rückgängig
+// SPDX-License-Identifier: AGPL-3.0-or-later
+#pragma once
+
+#include "AppHost.h"
+#include "StageRenderer.h"
+
+#include "audio/EngineClock.h"
+
+#include <avc/UndoStack.h>
+
+#include <juce_audio_devices/juce_audio_devices.h>
+#include <juce_gui_basics/juce_gui_basics.h>
+
+#include <deque>
+#include <mutex>
+
+namespace avc::app
+{
+class ShowController : public juce::ChangeBroadcaster,
+                       private juce::AudioIODeviceCallback,
+                       private juce::Timer
+{
+public:
+    ShowController();
+    ~ShowController() override;
+
+    // Gemeinsame Sperre für Workspace und Engine (Oberfläche und Engine-Thread)
+    std::recursive_mutex& modelLock () { return lock; }
+    using Guard = std::lock_guard<std::recursive_mutex>;
+
+    Workspace& workspace () { return ws; }
+    Engine& engine () { return *cueEngine; }
+    AppHost& host () { return *appHost; }
+    media::EngineClock& clock () { return engineClock; }
+    media::AudioEngine& audio () { return audioEngine; }
+    media::AudioFileCache& files () { return fileCache; }
+    media::VideoEngine& video () { return videoEngine; }
+    media::StageManager& stages () { return *stageManager; }
+    juce::AudioDeviceManager& devices () { return deviceManager; }
+    double now () const { return engineClock.now(); }
+
+    // ---- Bearbeiten (Nachrichten-Thread). label erscheint bei „Rückgängig“.
+    // Mehrere gleichartige Änderungen kurz hintereinander werden zu einem Schritt zusammengefasst.
+    void edit (const juce::String& label, const std::function<void (Workspace&)>& fn, const void* mergeKey = nullptr);
+    bool undo ();
+    bool redo ();
+    juce::String undoLabel () const;
+    juce::String redoLabel () const;
+    bool isDirty () const { return dirty; }
+
+    // ---- Dateien
+    void newWorkspace ();
+    bool open (const juce::File& f, juce::String& error);
+    bool save (juce::String& error);
+    bool saveAs (const juce::File& f, juce::String& error);
+    juce::File currentFile () const;
+    juce::File autosaveFile () const;
+    juce::String title () const;
+
+    // ---- Bedienung
+    void go (const CueId& listId);
+    void panic ();
+    void stopAll ();
+    void pauseAll ();
+    void resumeAll ();
+    void startCue (const CueId& id);
+    void stopCue (const CueId& id);
+    void pauseOrResumeCue (const CueId& id);
+    void loadCue (const CueId& id, double time);
+    void audition (const CueId& id);
+    void stopAudition ();
+
+    // ---- Einstellungen
+    void applyAudioDevice ();      // Gerät aus den Workspace-Einstellungen öffnen
+    void storeAudioDevice ();      // aktuelles Gerät in die Workspace-Einstellungen übernehmen
+    void applyPatchesAndStages (); // nach Änderung von Patches/Stages
+    void addMediaFiles (const juce::StringArray& paths, Cue* insertAfter, Cue* list);
+
+    bool showMode = false;         // Show-Modus: Bearbeiten gesperrt
+
+    // ---- Protokoll (Statusfenster)
+    struct LogLine
+    {
+        juce::Time time;
+        juce::String text;
+    };
+    std::vector<LogLine> logLines () const;
+    void log (const juce::String& text);
+
+    double cpuLoad () const { return deviceManager.getCpuUsage(); }
+
+private:
+    void audioDeviceIOCallbackWithContext (const float* const* inputs, int numInputs, float* const* outputs, int numOutputs,
+                                           int numSamples, const juce::AudioIODeviceCallbackContext&) override;
+    void audioDeviceAboutToStart (juce::AudioIODevice*) override;
+    void audioDeviceStopped () override;
+    void timerCallback () override;
+
+    void afterWorkspaceReplaced ();
+    void engineTick ();
+    void markDirty ();
+
+    mutable std::recursive_mutex lock;
+    Workspace ws;
+    media::EngineClock engineClock;
+    media::AudioFileCache fileCache;
+    media::AudioEngine audioEngine;
+    media::VideoEngine videoEngine { &engineClock };
+    std::unique_ptr<AppHost> appHost;
+    std::unique_ptr<Engine> cueEngine;
+    std::unique_ptr<media::StageManager> stageManager;
+    juce::AudioDeviceManager deviceManager;
+    UndoStack undoStack;
+
+    // Engine-Takt (eigener Thread, 2 ms)
+    class TickThread;
+    std::unique_ptr<TickThread> tickThread;
+    // Ersatz-Audiotakt, solange kein Gerät läuft
+    class NullAudioThread;
+    std::unique_ptr<NullAudioThread> nullAudio;
+    std::mutex processLock;
+    std::atomic<bool> deviceActive { false };
+    double deviceRate = 48000.0;
+
+    bool dirty = false;
+    juce::String lastEditLabel;
+    const void* lastMergeKey = nullptr;
+    juce::uint32 lastEditTime = 0;
+    juce::uint32 lastAutosave = 0;
+    InstanceId auditionId = 0;
+
+    mutable std::mutex logLock;
+    std::deque<LogLine> logs;
+    std::unique_ptr<juce::FileLogger> fileLogger;
+};
+} // namespace avc::app

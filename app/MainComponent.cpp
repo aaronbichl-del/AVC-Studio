@@ -1,0 +1,805 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+#include "MainComponent.h"
+
+namespace avc::ui
+{
+namespace cmd
+{
+    enum : juce::CommandID
+    {
+        fileNew = 0x1000, fileOpen, fileSave, fileSaveAs,
+        editUndo = 0x2000, editRedo, editCut, editCopy, editPaste, editDuplicate, editDelete, editSelectAll, editRenumber, editGroup, editRename,
+        cueAudio = 0x3000, cueVideo, cueText, cueFade, cueGroup, cueMemo, cueWait, cueStart, cueStop, cuePause, cueLoad, cueReset,
+        cueGoTo, cueTarget, cueArm, cueDisarm, cueDevamp, newList, newCart,
+        playGo = 0x4000, playPanic, playStopAll, playPauseAll, playResumeAll, playStartSelected, playStopSelected, playAudition,
+        playLoadToTime, playheadUp, playheadDown, playPauseSelected,
+        viewSettings = 0x5000, viewStatus, viewOutputs, viewShowMode, viewFollowPlayhead
+    };
+
+    CueType typeFor (juce::CommandID id)
+    {
+        switch (id)
+        {
+            case cueAudio: return CueType::Audio;   case cueVideo: return CueType::Video;   case cueText: return CueType::Text;
+            case cueFade: return CueType::Fade;     case cueGroup: return CueType::Group;   case cueMemo: return CueType::Memo;
+            case cueWait: return CueType::Wait;     case cueStart: return CueType::Start;   case cueStop: return CueType::Stop;
+            case cuePause: return CueType::Pause;   case cueLoad: return CueType::Load;     case cueReset: return CueType::Reset;
+            case cueGoTo: return CueType::GoTo;     case cueTarget: return CueType::Target; case cueArm: return CueType::Arm;
+            case cueDisarm: return CueType::Disarm; default: return CueType::Devamp;
+        }
+    }
+} // namespace cmd
+
+MainComponent::MainComponent (app::ShowController& c, juce::ApplicationCommandManager& cm)
+    : controller (c), commands (cm), goBar (c, selection), cueList (c, selection), cartView (c, selection),
+      activePanel (c, selection), inspector (c, selection)
+{
+    if (! controller.workspace().lists.empty())
+        selection.list = controller.workspace().lists.front()->id;
+
+    goBar.onGo = [this] { commands.invokeDirectly (cmd::playGo, true); };
+    goBar.onPanic = [this] { commands.invokeDirectly (cmd::playPanic, true); };
+    goBar.onPauseAll = [this] { controller.pauseAll(); };
+    goBar.onResumeAll = [this] { controller.resumeAll(); };
+    goBar.onToggleShowMode = [this] { commands.invokeDirectly (cmd::viewShowMode, true); };
+    goBar.onToggleOutputs = [this] { commands.invokeDirectly (cmd::viewOutputs, true); };
+    goBar.onShowStatus = [this] { commands.invokeDirectly (cmd::viewStatus, true); };
+    addAndMakeVisible (goBar);
+
+    listTabs.setMinimumTabScaleFactor (0.6);
+    addAndMakeVisible (listTabs);
+    addListButton.setTooltip (tr ("Neue Cue-Liste oder neues Cart"));
+    addListButton.onClick = [this]
+    {
+        juce::PopupMenu m;
+        m.addItem (1, tr ("Neue Cue-Liste"));
+        m.addItem (2, tr ("Neues Cue-Cart"));
+        m.showMenuAsync (juce::PopupMenu::Options().withTargetComponent (addListButton), [this] (int r)
+        {
+            if (r == 1) commands.invokeDirectly (cmd::newList, true);
+            if (r == 2) commands.invokeDirectly (cmd::newCart, true);
+        });
+    };
+    addAndMakeVisible (addListButton);
+
+    addAndMakeVisible (cueList);
+    addChildComponent (cartView);
+    addAndMakeVisible (activePanel);
+    addAndMakeVisible (inspector);
+    cueList.onContextMenu = [this] (const CueId& id, juce::Point<int> p) { showContextMenu (id, p); };
+    cartView.onContextMenu = [this] (const CueId& id, juce::Point<int> p) { showContextMenu (id, p); };
+
+    layout.setItemLayout (0, 120, -1.0, -0.62); // Liste
+    layout.setItemLayout (1, 6, 6, 6);          // Trenner
+    layout.setItemLayout (2, 160, -0.8, -0.38); // Inspector
+    resizer = std::make_unique<juce::StretchableLayoutResizerBar> (&layout, 1, false);
+    addAndMakeVisible (*resizer);
+
+    controller.addChangeListener (this);
+    rebuildListTabs();
+    setWantsKeyboardFocus (true);
+    startTimerHz (10);
+    setSize (1400, 900);
+}
+
+MainComponent::~MainComponent()
+{
+    controller.removeChangeListener (this);
+}
+
+void MainComponent::paint (juce::Graphics& g)
+{
+    g.fillAll (colours::background);
+}
+
+void MainComponent::resized ()
+{
+    auto r = getLocalBounds();
+    goBar.setBounds (r.removeFromTop (104));
+    auto right = r.removeFromRight (330);
+    activePanel.setBounds (right);
+    auto tabsRow = r.removeFromTop (30);
+    addListButton.setBounds (tabsRow.removeFromRight (34).reduced (2));
+    listTabs.setBounds (tabsRow);
+    juce::Component* comps[] = { cartView.isVisible() ? static_cast<juce::Component*> (&cartView) : &cueList, resizer.get(), &inspector };
+    layout.layOutComponents (comps, 3, r.getX(), r.getY(), r.getWidth(), r.getHeight(), true, true);
+    if (cartView.isVisible()) cueList.setBounds (cartView.getBounds());
+    else cartView.setBounds (cueList.getBounds());
+}
+
+// ===================================================================== Listen
+
+void MainComponent::rebuildListTabs ()
+{
+    updatingTabs = true;
+    listTabs.clearTabs();
+    listIds.clear();
+    int current = 0;
+    {
+        app::ShowController::Guard g (controller.modelLock());
+        for (auto& l : controller.workspace().lists)
+        {
+            const bool cart = l->type == CueType::CueCart;
+            listTabs.addTab ((cart ? tr ("Cart: ") : juce::String()) + juce::String::fromUTF8 (l->displayName().c_str()),
+                             cart ? colours::loaded.withAlpha (0.4f) : colours::panelLight, -1);
+            if (l->id == selection.list) current = (int) listIds.size();
+            listIds.push_back (l->id);
+        }
+    }
+    listTabs.setCurrentTabIndex (current, false);
+    updatingTabs = false;
+    for (int i = 0; i < listTabs.getNumTabs(); ++i)
+        if (auto* b = listTabs.getTabButton (i))
+            b->onClick = [this, i] { showList (listIds[(size_t) i]); };
+    if (! listIds.empty() && std::find (listIds.begin(), listIds.end(), selection.list) == listIds.end())
+        showList (listIds.front());
+}
+
+void MainComponent::showList (const CueId& listId)
+{
+    selection.list = listId;
+    bool cart = false;
+    {
+        app::ShowController::Guard g (controller.modelLock());
+        if (const Cue* l = controller.workspace().find (listId)) cart = l->type == CueType::CueCart;
+    }
+    for (int i = 0; i < (int) listIds.size(); ++i)
+        if (listIds[(size_t) i] == listId) listTabs.setCurrentTabIndex (i, false);
+    cartView.setVisible (cart);
+    cueList.setVisible (! cart);
+    selection.set ({});
+    cueList.refresh();
+    resized();
+}
+
+void MainComponent::showListMenu (int tabIndex)
+{
+    if (tabIndex < 0 || tabIndex >= (int) listIds.size()) return;
+    const CueId id = listIds[(size_t) tabIndex];
+    juce::PopupMenu m;
+    m.addItem (1, tr ("Umbenennen …"), ! controller.showMode);
+    m.addItem (2, tr ("Löschen"), ! controller.showMode && listIds.size() > 1);
+    m.showMenuAsync ({}, [this, id] (int r)
+    {
+        if (r == 1)
+        {
+            auto* w = new juce::AlertWindow (tr ("Liste umbenennen"), {}, juce::MessageBoxIconType::NoIcon);
+            juce::String current;
+            { app::ShowController::Guard g (controller.modelLock()); if (Cue* l = controller.workspace().find (id)) current = juce::String::fromUTF8 (l->name.c_str()); }
+            w->addTextEditor ("name", current);
+            w->addButton ("OK", 1, juce::KeyPress (juce::KeyPress::returnKey));
+            w->addButton (tr ("Abbrechen"), 0, juce::KeyPress (juce::KeyPress::escapeKey));
+            w->enterModalState (true, juce::ModalCallbackFunction::create ([this, w, id] (int res)
+            {
+                if (res == 1)
+                {
+                    const auto name = w->getTextEditorContents ("name").toStdString();
+                    controller.edit (tr ("Liste umbenennen"), [id, name] (Workspace& ws) { if (Cue* l = ws.find (id)) l->name = name; });
+                }
+            }), true);
+        }
+        if (r == 2)
+            controller.edit (tr ("Liste löschen"), [id] (Workspace& ws)
+            {
+                ws.lists.erase (std::remove_if (ws.lists.begin(), ws.lists.end(), [&] (auto& l) { return l->id == id; }), ws.lists.end());
+            });
+    });
+}
+
+void MainComponent::changeListenerCallback (juce::ChangeBroadcaster*)
+{
+    rebuildListTabs();
+    commands.commandStatusChanged();
+}
+
+void MainComponent::timerCallback ()
+{
+    // Fenstertitel und Vorladen des Standby-Cues
+    if (auto* w = findParentComponentOfClass<juce::DocumentWindow>())
+    {
+        const auto t = tr ("AVC Studio – ") + controller.title() + (controller.showMode ? tr ("  [SHOW-MODUS]") : juce::String());
+        if (w->getName() != t) w->setName (t);
+    }
+    CueId standby;
+    {
+        app::ShowController::Guard g (controller.modelLock());
+        standby = controller.engine().playhead (selection.list);
+        if (standby != lastStandby)
+            if (const Cue* c = controller.workspace().find (standby))
+                if (isMediaCue (c->type))
+                    controller.host().prepare (*c, controller.engine().loadedOffset (c->id).value_or (0.0));
+    }
+    if (standby != lastStandby)
+    {
+        lastStandby = standby;
+        cueList.scrollToCue (standby);
+    }
+    // Rechtsklick auf Listen-Reiter
+    for (int i = 0; i < listTabs.getNumTabs(); ++i)
+        if (auto* b = listTabs.getTabButton (i))
+            if (b->onStateChange == nullptr)
+                b->onStateChange = [this, i, b]
+                {
+                    if (b->isDown() && juce::ModifierKeys::getCurrentModifiers().isPopupMenu()) showListMenu (i);
+                };
+}
+
+// ===================================================================== Befehle
+
+void MainComponent::getAllCommands (juce::Array<juce::CommandID>& c)
+{
+    using namespace cmd;
+    c.addArray ({ fileNew, fileOpen, fileSave, fileSaveAs,
+                  editUndo, editRedo, editCut, editCopy, editPaste, editDuplicate, editDelete, editSelectAll, editRenumber, editGroup, editRename,
+                  cueAudio, cueVideo, cueText, cueFade, cueGroup, cueMemo, cueWait, cueStart, cueStop, cuePause, cueLoad, cueReset,
+                  cueGoTo, cueTarget, cueArm, cueDisarm, cueDevamp, newList, newCart,
+                  playGo, playPanic, playStopAll, playPauseAll, playResumeAll, playStartSelected, playStopSelected, playAudition,
+                  playLoadToTime, playheadUp, playheadDown, playPauseSelected,
+                  viewSettings, viewStatus, viewOutputs, viewShowMode, viewFollowPlayhead });
+}
+
+void MainComponent::getCommandInfo (juce::CommandID id, juce::ApplicationCommandInfo& info)
+{
+    using namespace cmd;
+    using KP = juce::KeyPress;
+    const auto ctrl = juce::ModifierKeys::commandModifier, shift = juce::ModifierKeys::shiftModifier;
+    const bool edit = ! controller.showMode;
+    const bool sel = ! selection.empty();
+    auto set = [&] (const char* name, const char* cat, bool active = true) { info.setInfo (tr (name), {}, tr (cat), 0); info.setActive (active); };
+    switch (id)
+    {
+        case fileNew: set ("Neuer Workspace", "Datei", edit); info.addDefaultKeypress ('n', ctrl); break;
+        case fileOpen: set ("Öffnen …", "Datei", edit); info.addDefaultKeypress ('o', ctrl); break;
+        case fileSave: set ("Speichern", "Datei"); info.addDefaultKeypress ('s', ctrl); break;
+        case fileSaveAs: set ("Speichern unter …", "Datei"); info.addDefaultKeypress ('s', ctrl | shift); break;
+
+        case editUndo: set ("Rückgängig", "Bearbeiten", edit); info.shortName = tr ("Rückgängig: ") + controller.undoLabel(); info.addDefaultKeypress ('z', ctrl); break;
+        case editRedo: set ("Wiederholen", "Bearbeiten", edit); info.addDefaultKeypress ('y', ctrl); info.addDefaultKeypress ('z', ctrl | shift); break;
+        case editCut: set ("Ausschneiden", "Bearbeiten", edit && sel); info.addDefaultKeypress ('x', ctrl); break;
+        case editCopy: set ("Kopieren", "Bearbeiten", sel); info.addDefaultKeypress ('c', ctrl); break;
+        case editPaste: set ("Einfügen", "Bearbeiten", edit); info.addDefaultKeypress ('v', ctrl); break;
+        case editDuplicate: set ("Duplizieren", "Bearbeiten", edit && sel); info.addDefaultKeypress ('d', ctrl); break;
+        case editDelete: set ("Löschen", "Bearbeiten", edit && sel); info.addDefaultKeypress (KP::deleteKey, 0); info.addDefaultKeypress (KP::backspaceKey, 0); break;
+        case editSelectAll: set ("Alles auswählen", "Bearbeiten"); info.addDefaultKeypress ('a', ctrl); break;
+        case editRenumber: set ("Neu nummerieren", "Bearbeiten", edit && sel); info.addDefaultKeypress ('r', ctrl); break;
+        case editGroup: set ("In Gruppe zusammenfassen", "Bearbeiten", edit && sel); info.addDefaultKeypress ('g', ctrl); break;
+        case editRename: set ("Umbenennen", "Bearbeiten", edit && sel); info.addDefaultKeypress (KP::F2Key, 0); break;
+
+        case cueAudio: set ("Audio-Cue", "Cue", edit); info.addDefaultKeypress ('1', ctrl); break;
+        case cueVideo: set ("Video-Cue", "Cue", edit); info.addDefaultKeypress ('2', ctrl); break;
+        case cueText: set ("Text-Cue", "Cue", edit); info.addDefaultKeypress ('3', ctrl); break;
+        case cueFade: set ("Fade-Cue", "Cue", edit); info.addDefaultKeypress ('4', ctrl); break;
+        case cueGroup: set ("Gruppen-Cue", "Cue", edit); info.addDefaultKeypress ('5', ctrl); break;
+        case cueMemo: set ("Memo-Cue", "Cue", edit); info.addDefaultKeypress ('6', ctrl); break;
+        case cueWait: set ("Wait-Cue", "Cue", edit); info.addDefaultKeypress ('7', ctrl); break;
+        case cueStart: set ("Start-Cue", "Cue", edit); info.addDefaultKeypress ('8', ctrl); break;
+        case cueStop: set ("Stop-Cue", "Cue", edit); info.addDefaultKeypress ('9', ctrl); break;
+        case cuePause: set ("Pause-Cue", "Cue", edit); break;
+        case cueLoad: set ("Load-Cue", "Cue", edit); break;
+        case cueReset: set ("Reset-Cue", "Cue", edit); break;
+        case cueGoTo: set ("GoTo-Cue", "Cue", edit); break;
+        case cueTarget: set ("Target-Cue", "Cue", edit); break;
+        case cueArm: set ("Arm-Cue", "Cue", edit); break;
+        case cueDisarm: set ("Disarm-Cue", "Cue", edit); break;
+        case cueDevamp: set ("Devamp-Cue", "Cue", edit); break;
+        case newList: set ("Neue Cue-Liste", "Cue", edit); break;
+        case newCart: set ("Neues Cue-Cart", "Cue", edit); break;
+
+        case playGo: set ("GO", "Wiedergabe"); info.addDefaultKeypress (KP::spaceKey, 0); break;
+        case playPanic: set ("Panik (alles ausblenden)", "Wiedergabe"); info.addDefaultKeypress (KP::escapeKey, 0); break;
+        case playStopAll: set ("Alles sofort stoppen", "Wiedergabe"); info.addDefaultKeypress (KP::escapeKey, shift); break;
+        case playPauseAll: set ("Alle pausieren", "Wiedergabe"); info.addDefaultKeypress ('p', 0); break;
+        case playResumeAll: set ("Alle fortsetzen", "Wiedergabe"); info.addDefaultKeypress ('r', 0); break;
+        case playStartSelected: set ("Ausgewählte Cues starten", "Wiedergabe", sel); info.addDefaultKeypress (KP::returnKey, shift); break;
+        case playStopSelected: set ("Ausgewählte Cues stoppen", "Wiedergabe", sel); info.addDefaultKeypress ('s', 0); break;
+        case playPauseSelected: set ("Ausgewählte Cues pausieren/fortsetzen", "Wiedergabe", sel); info.addDefaultKeypress ('p', shift); break;
+        case playAudition: set ("Vorhören", "Wiedergabe", sel); info.addDefaultKeypress ('v', 0); break;
+        case playLoadToTime: set ("Laden bei Zeit …", "Wiedergabe", sel); info.addDefaultKeypress ('l', 0); break;
+        case playheadUp: set ("Playhead nach oben", "Wiedergabe"); info.addDefaultKeypress (KP::upKey, 0); break;
+        case playheadDown: set ("Playhead nach unten", "Wiedergabe"); info.addDefaultKeypress (KP::downKey, 0); break;
+
+        case viewSettings: set ("Einstellungen …", "Fenster"); info.addDefaultKeypress (',', ctrl); break;
+        case viewStatus: set ("Status und Protokoll", "Fenster"); info.addDefaultKeypress ('i', ctrl); break;
+        case viewOutputs: set ("Video-Ausgabe zeigen", "Fenster"); info.setTicked (controller.stages().areOutputsVisible()); info.addDefaultKeypress ('o', ctrl | shift); break;
+        case viewShowMode: set ("Show-Modus (Bearbeiten sperren)", "Fenster"); info.setTicked (controller.showMode); info.addDefaultKeypress (KP::F12Key, 0); break;
+        case viewFollowPlayhead: set ("Auswahl setzt Playhead", "Fenster"); info.setTicked (selection.followPlayhead); break;
+        default: break;
+    }
+}
+
+bool MainComponent::perform (const InvocationInfo& info)
+{
+    using namespace cmd;
+    switch (info.commandID)
+    {
+        case fileNew: askToSaveThen ([this] { controller.newWorkspace(); selection.list = controller.workspace().lists.front()->id; rebuildListTabs(); showList (selection.list); }); break;
+        case fileOpen:
+            askToSaveThen ([this]
+            {
+                chooser = std::make_unique<juce::FileChooser> (tr ("Workspace öffnen"),
+                    juce::File::getSpecialLocation (juce::File::userDocumentsDirectory).getChildFile ("AVC Studio"), "*.avcs");
+                chooser->launchAsync (juce::FileBrowserComponent::openMode | juce::FileBrowserComponent::canSelectFiles,
+                                      [this] (const juce::FileChooser& fc) { if (fc.getResult() != juce::File()) openFile (fc.getResult()); });
+            });
+            break;
+        case fileSave: save(); break;
+        case fileSaveAs: saveAs(); break;
+
+        case editUndo: controller.undo(); break;
+        case editRedo: controller.redo(); break;
+        case editCut: copySelected (true); break;
+        case editCopy: copySelected (false); break;
+        case editPaste: paste(); break;
+        case editDuplicate: duplicateSelected(); break;
+        case editDelete: deleteSelected(); break;
+        case editSelectAll: cueList.selectAll(); break;
+        case editRenumber: renumberSelected(); break;
+        case editGroup: groupSelected(); break;
+        case editRename: cueList.startRename (selection.primary(), false); break;
+
+        case cueAudio: case cueVideo: case cueText: case cueFade: case cueGroup: case cueMemo: case cueWait: case cueStart:
+        case cueStop: case cuePause: case cueLoad: case cueReset: case cueGoTo: case cueTarget: case cueArm: case cueDisarm: case cueDevamp:
+            newCue (typeFor (info.commandID));
+            break;
+        case newList:
+        case newCart:
+        {
+            CueId created;
+            controller.edit (info.commandID == newList ? tr ("Neue Cue-Liste") : tr ("Neues Cart"), [&] (Workspace& w)
+            {
+                created = w.addList (info.commandID == newList ? CueType::CueList : CueType::CueCart)->id;
+            });
+            rebuildListTabs();
+            showList (created);
+            break;
+        }
+
+        case playGo:
+        {
+            controller.go (selection.list);
+            app::ShowController::Guard g (controller.modelLock());
+            const CueId ph = controller.engine().playhead (selection.list);
+            if (selection.followPlayhead)
+            {
+                const bool keep = selection.followPlayhead;
+                selection.followPlayhead = false; // Auswahl folgt dem Playhead, nicht umgekehrt
+                selection.setSingle (ph);
+                selection.followPlayhead = keep;
+            }
+            break;
+        }
+        case playPanic: controller.panic(); break;
+        case playStopAll: controller.stopAll(); break;
+        case playPauseAll: controller.pauseAll(); break;
+        case playResumeAll: controller.resumeAll(); break;
+        case playStartSelected: for (auto& id : topLevelSelection()) controller.startCue (id); break;
+        case playStopSelected: for (auto& id : topLevelSelection()) controller.stopCue (id); break;
+        case playPauseSelected: for (auto& id : topLevelSelection()) controller.pauseOrResumeCue (id); break;
+        case playAudition: controller.audition (selection.primary()); break;
+        case playLoadToTime: loadSelectedToTime(); break;
+        case playheadUp: movePlayhead (-1); break;
+        case playheadDown: movePlayhead (1); break;
+
+        case viewSettings:
+            if (settingsWindow == nullptr) settingsWindow = std::make_unique<SettingsWindow> (controller);
+            settingsWindow->setVisible (true);
+            settingsWindow->toFront (true);
+            break;
+        case viewStatus:
+            if (statusWindow == nullptr) statusWindow = std::make_unique<StatusWindow> (controller);
+            statusWindow->setVisible (true);
+            statusWindow->toFront (true);
+            break;
+        case viewOutputs: controller.stages().setOutputsVisible (! controller.stages().areOutputsVisible()); break;
+        case viewShowMode: controller.showMode = ! controller.showMode; break;
+        case viewFollowPlayhead: selection.followPlayhead = ! selection.followPlayhead; break;
+        default: return false;
+    }
+    commands.commandStatusChanged();
+    return true;
+}
+
+bool MainComponent::keyPressed (const juce::KeyPress& key)
+{
+    // Tastenkürzel einzelner Cues (z. B. im Cart)
+    CueId hit;
+    {
+        app::ShowController::Guard g (controller.modelLock());
+        const auto desc = key.getTextDescription().toStdString();
+        controller.workspace().forEach ([&] (Cue& c) { if (hit.empty() && ! c.hotkey.empty() && c.hotkey == desc) hit = c.id; });
+    }
+    if (! hit.empty())
+    {
+        controller.startCue (hit);
+        return true;
+    }
+    return false;
+}
+
+// ===================================================================== Menüs
+
+juce::StringArray MainComponent::getMenuBarNames ()
+{
+    return { tr ("Datei"), tr ("Bearbeiten"), tr ("Cue"), tr ("Wiedergabe"), tr ("Fenster") };
+}
+
+juce::PopupMenu MainComponent::getMenuForIndex (int index, const juce::String&)
+{
+    using namespace cmd;
+    juce::PopupMenu m;
+    auto add = [&] (juce::CommandID id) { m.addCommandItem (&commands, id); };
+    switch (index)
+    {
+        case 0: add (fileNew); add (fileOpen); m.addSeparator(); add (fileSave); add (fileSaveAs); break;
+        case 1:
+            add (editUndo); add (editRedo); m.addSeparator(); add (editCut); add (editCopy); add (editPaste); add (editDuplicate);
+            add (editDelete); m.addSeparator(); add (editSelectAll); add (editRename); add (editRenumber); add (editGroup);
+            break;
+        case 2:
+            add (cueAudio); add (cueVideo); add (cueText); m.addSeparator(); add (cueFade); add (cueGroup); add (cueMemo); add (cueWait);
+            m.addSeparator(); add (cueStart); add (cueStop); add (cuePause); add (cueLoad); add (cueReset); add (cueGoTo); add (cueTarget);
+            add (cueArm); add (cueDisarm); add (cueDevamp); m.addSeparator(); add (newList); add (newCart);
+            break;
+        case 3:
+            add (playGo); add (playPanic); add (playStopAll); m.addSeparator(); add (playPauseAll); add (playResumeAll);
+            m.addSeparator(); add (playStartSelected); add (playStopSelected); add (playPauseSelected); add (playAudition); add (playLoadToTime);
+            m.addSeparator(); add (playheadUp); add (playheadDown);
+            break;
+        case 4: add (viewSettings); add (viewStatus); m.addSeparator(); add (viewOutputs); add (viewShowMode); add (viewFollowPlayhead); break;
+        default: break;
+    }
+    return m;
+}
+
+void MainComponent::showContextMenu (const CueId& clicked, juce::Point<int>)
+{
+    using namespace cmd;
+    if (! clicked.empty() && ! selection.contains (clicked))
+        selection.setSingle (clicked);
+    juce::PopupMenu m, newMenu;
+    for (auto id : { cueAudio, cueVideo, cueText, cueFade, cueGroup, cueMemo, cueWait, cueStart, cueStop, cuePause, cueLoad, cueReset, cueGoTo, cueTarget, cueArm, cueDisarm, cueDevamp })
+        newMenu.addCommandItem (&commands, id);
+    m.addSubMenu (tr ("Neuer Cue"), newMenu, ! controller.showMode);
+    m.addSeparator();
+    for (auto id : { playStartSelected, playStopSelected, playPauseSelected, playAudition, playLoadToTime })
+        m.addCommandItem (&commands, id);
+    m.addSeparator();
+    for (auto id : { editCut, editCopy, editPaste, editDuplicate, editDelete, editGroup, editRenumber })
+        m.addCommandItem (&commands, id);
+    m.showMenuAsync (juce::PopupMenu::Options());
+}
+
+// ===================================================================== Bearbeiten
+
+std::vector<CueId> MainComponent::topLevelSelection () const
+{
+    std::vector<CueId> out;
+    app::ShowController::Guard g (controller.modelLock());
+    auto& w = controller.workspace();
+    for (auto& id : selection.cues())
+    {
+        const Cue* c = w.find (id);
+        if (c == nullptr) continue;
+        bool nested = false;
+        for (auto& other : selection.cues())
+            if (const Cue* o = w.find (other))
+                if (o != c && o->isAncestorOf (c)) nested = true;
+        if (! nested) out.push_back (id);
+    }
+    return out;
+}
+
+void MainComponent::newCue (CueType type)
+{
+    const CueId after = selection.primary();
+    const CueId listId = selection.list;
+    CueId created;
+    controller.edit (tr ("Neuer ") + juce::String::fromUTF8 (displayName (type)) + "-Cue", [&] (Workspace& w)
+    {
+        Cue* sel = w.find (after);
+        Cue* list = w.find (listId);
+        if (list == nullptr) return;
+        auto c = makeCue (type);
+        c->number = list->type == CueType::CueCart ? std::string() : w.nextNumber (sel);
+        if (c->number.empty() && list->type == CueType::CueCart) c->number = w.nextNumber (nullptr);
+        if (! w.settings.patches.empty()) { c->audio.patch = w.settings.patches.front().id; c->video.patch = w.settings.patches.front().id; }
+        if (! w.settings.stages.empty()) { c->video.stage = w.settings.stages.front().id; c->text.stage = w.settings.stages.front().id; }
+        if (needsCueTarget (type) && sel != nullptr)
+            c->target = sel->id;
+        if (type == CueType::Fade)
+        {
+            c->fade.duration = w.settings.defaultFadeDuration;
+            c->fade.targets.push_back ({ { ParamId::Kind::MainLevel }, kSilentDb });
+            c->fade.targets.push_back ({ { ParamId::Kind::Opacity }, 0.0 });
+            c->fade.stopTargetWhenDone = true;
+        }
+        if (type == CueType::Memo) c->name = "Memo";
+        if (list->type == CueType::CueCart)
+        {
+            // erster freier Platz im Cart
+            bool found = false;
+            for (int r = 0; r < list->cart.rows && ! found; ++r)
+                for (int col = 0; col < list->cart.columns && ! found; ++col)
+                {
+                    bool used = false;
+                    for (auto& ch : list->children) if (ch->cartRow == r && ch->cartColumn == col) used = true;
+                    if (! used) { c->cartRow = r; c->cartColumn = col; found = true; }
+                }
+            if (! found) { c->cartRow = -1; c->cartColumn = -1; }
+            created = list->addChild (std::move (c))->id;
+            return;
+        }
+        Cue* parent = sel != nullptr && sel->parent != nullptr ? sel->parent : list;
+        const int index = sel != nullptr && sel->parent == parent ? sel->indexInParent() + 1 : -1;
+        created = parent->addChild (std::move (c), index)->id;
+    });
+    if (! created.empty())
+    {
+        selection.setSingle (created);
+        cueList.scrollToCue (created);
+        if (type == CueType::Audio || type == CueType::Video)
+            juce::MessageManager::callAsync ([this, type, created]
+            {
+                // gleich eine Datei wählen lassen
+                chooser = std::make_unique<juce::FileChooser> (tr ("Datei wählen"), juce::File(),
+                    type == CueType::Audio ? "*.wav;*.aif;*.aiff;*.flac;*.mp3;*.ogg;*.m4a;*.aac" : "*.mov;*.mp4;*.m4v;*.avi;*.mkv;*.png;*.jpg;*.jpeg");
+                chooser->launchAsync (juce::FileBrowserComponent::openMode | juce::FileBrowserComponent::canSelectFiles, [this, type, created] (const juce::FileChooser& fc)
+                {
+                    const auto f = fc.getResult();
+                    if (f == juce::File()) return;
+                    const std::string p = f.getFullPathName().toStdString();
+                    auto& host = controller.host();
+                    controller.edit (tr ("Datei wählen"), [created, type, p, &host] (Workspace& w)
+                    {
+                        if (Cue* c = w.find (created))
+                        {
+                            (type == CueType::Audio ? c->audio.file : c->video.file) = p;
+                            host.refreshMediaInfo (*c);
+                        }
+                    });
+                });
+            });
+    }
+}
+
+void MainComponent::deleteSelected ()
+{
+    const auto ids = topLevelSelection();
+    if (ids.empty()) return;
+    controller.edit (tr ("Löschen"), [&] (Workspace& w)
+    {
+        for (auto& id : ids)
+            if (Cue* c = w.find (id))
+                if (c->parent != nullptr)
+                    c->parent->removeChild (c);
+    });
+    selection.set ({});
+}
+
+void MainComponent::copySelected (bool cut)
+{
+    const auto ids = topLevelSelection();
+    if (ids.empty()) return;
+    std::string json;
+    {
+        app::ShowController::Guard g (controller.modelLock());
+        std::vector<const Cue*> cues;
+        for (auto& id : ids)
+            if (const Cue* c = controller.workspace().find (id)) cues.push_back (c);
+        json = controller.workspace().cuesToJson (cues);
+    }
+    juce::SystemClipboard::copyTextToClipboard (juce::String::fromUTF8 (json.c_str()));
+    if (cut) deleteSelected();
+}
+
+void MainComponent::paste ()
+{
+    const auto text = juce::SystemClipboard::getTextFromClipboard().toStdString();
+    const CueId after = selection.primary();
+    const CueId listId = selection.list;
+    std::vector<CueId> created;
+    controller.edit (tr ("Einfügen"), [&] (Workspace& w)
+    {
+        auto cues = w.cuesFromJson (text, true);
+        if (cues.empty()) return;
+        Cue* sel = w.find (after);
+        Cue* list = w.find (listId);
+        Cue* parent = sel != nullptr && sel->parent != nullptr ? sel->parent : list;
+        if (parent == nullptr) return;
+        int index = sel != nullptr && sel->parent == parent ? sel->indexInParent() + 1 : -1;
+        Cue* prev = sel;
+        for (auto& c : cues)
+        {
+            // doppelte Nummern vermeiden
+            std::function<void (Cue&)> renumber = [&] (Cue& x)
+            {
+                if (! x.number.empty() && w.isNumberUsed (x.number)) x.number = w.nextNumber (prev);
+                for (auto& ch : x.children) renumber (*ch);
+            };
+            renumber (*c);
+            prev = parent->addChild (std::move (c), index);
+            created.push_back (prev->id);
+            if (index >= 0) ++index;
+        }
+    });
+    if (! created.empty()) selection.set (created);
+}
+
+void MainComponent::duplicateSelected ()
+{
+    copySelected (false);
+    paste();
+}
+
+void MainComponent::groupSelected ()
+{
+    const auto ids = topLevelSelection();
+    if (ids.empty()) return;
+    CueId groupId;
+    controller.edit (tr ("Gruppieren"), [&] (Workspace& w)
+    {
+        std::vector<Cue*> cues;
+        w.forEach ([&] (Cue& c) { if (std::find (ids.begin(), ids.end(), c.id) != ids.end()) cues.push_back (&c); });
+        if (cues.empty()) return;
+        Cue* parent = cues.front()->parent;
+        if (parent == nullptr) return;
+        const int index = cues.front()->indexInParent();
+        auto g = makeCue (CueType::Group);
+        g->number = w.nextNumber (nullptr);
+        Cue* grp = parent->addChild (std::move (g), index);
+        for (Cue* c : cues)
+            if (c->parent != nullptr)
+                grp->addChild (c->parent->removeChild (c));
+        groupId = grp->id;
+    });
+    if (! groupId.empty()) selection.setSingle (groupId);
+}
+
+void MainComponent::renumberSelected ()
+{
+    const auto ids = selection.cues();
+    if (ids.empty()) return;
+    auto* w = new juce::AlertWindow (tr ("Neu nummerieren"), tr ("Startnummer und Schrittweite"), juce::MessageBoxIconType::NoIcon);
+    w->addTextEditor ("start", "1", tr ("Start"));
+    w->addTextEditor ("step", "1", tr ("Schritt"));
+    w->addButton ("OK", 1, juce::KeyPress (juce::KeyPress::returnKey));
+    w->addButton (tr ("Abbrechen"), 0, juce::KeyPress (juce::KeyPress::escapeKey));
+    w->enterModalState (true, juce::ModalCallbackFunction::create ([this, w, ids] (int r)
+    {
+        if (r != 1) return;
+        const double start = w->getTextEditorContents ("start").replaceCharacter (',', '.').getDoubleValue();
+        const double step = std::max (0.001, w->getTextEditorContents ("step").replaceCharacter (',', '.').getDoubleValue());
+        controller.edit (tr ("Neu nummerieren"), [&] (Workspace& ws)
+        {
+            std::vector<Cue*> order;
+            ws.forEach ([&] (Cue& c) { if (std::find (ids.begin(), ids.end(), c.id) != ids.end()) order.push_back (&c); });
+            for (Cue* c : order) c->number.clear(); // erst freimachen, damit sich die neuen Nummern nicht beißen
+            double n = start;
+            for (Cue* c : order)
+            {
+                std::string num = Workspace::formatNumber (n);
+                while (ws.isNumberUsed (num)) { n += step; num = Workspace::formatNumber (n); }
+                c->number = num;
+                n += step;
+            }
+        });
+    }), true);
+}
+
+void MainComponent::loadSelectedToTime ()
+{
+    const CueId id = selection.primary();
+    if (id.empty()) return;
+    auto* w = new juce::AlertWindow (tr ("Laden bei Zeit"), tr ("Ab welcher Zeit soll der Cue beim nächsten Start laufen?"), juce::MessageBoxIconType::NoIcon);
+    w->addTextEditor ("time", "0:00.00", tr ("Zeit"));
+    w->addButton (tr ("Laden"), 1, juce::KeyPress (juce::KeyPress::returnKey));
+    w->addButton (tr ("Abbrechen"), 0, juce::KeyPress (juce::KeyPress::escapeKey));
+    w->enterModalState (true, juce::ModalCallbackFunction::create ([this, w, id] (int r)
+    {
+        double t;
+        if (r == 1 && parseTime (w->getTextEditorContents ("time"), t) && std::isfinite (t))
+            controller.loadCue (id, t);
+    }), true);
+}
+
+void MainComponent::movePlayhead (int delta)
+{
+    CueId ph;
+    {
+        app::ShowController::Guard g (controller.modelLock());
+        if (delta < 0) controller.engine().playheadPrevious (selection.list);
+        else controller.engine().playheadNext (selection.list);
+        ph = controller.engine().playhead (selection.list);
+    }
+    selection.setSingle (ph);
+    cueList.scrollToCue (ph);
+}
+
+// ===================================================================== Dateien
+
+void MainComponent::openFile (const juce::File& f)
+{
+    juce::String err;
+    if (! controller.open (f, err))
+    {
+        juce::AlertWindow::showMessageBoxAsync (juce::MessageBoxIconType::WarningIcon, tr ("Öffnen fehlgeschlagen"), err);
+        return;
+    }
+    selection.list = controller.workspace().lists.front()->id;
+    rebuildListTabs();
+    showList (selection.list);
+}
+
+void MainComponent::save (std::function<void (bool)> done)
+{
+    if (controller.currentFile() == juce::File())
+    {
+        saveAs (std::move (done));
+        return;
+    }
+    juce::String err;
+    const bool ok = controller.save (err);
+    if (! ok)
+        juce::AlertWindow::showMessageBoxAsync (juce::MessageBoxIconType::WarningIcon, tr ("Speichern fehlgeschlagen"), err);
+    if (done) done (ok);
+}
+
+void MainComponent::saveAs (std::function<void (bool)> done)
+{
+    auto dir = juce::File::getSpecialLocation (juce::File::userDocumentsDirectory).getChildFile ("AVC Studio").getChildFile ("Workspaces");
+    dir.createDirectory();
+    chooser = std::make_unique<juce::FileChooser> (tr ("Workspace speichern"), dir.getChildFile (controller.title().upToFirstOccurrenceOf (" *", false, false) + ".avcs"), "*.avcs");
+    chooser->launchAsync (juce::FileBrowserComponent::saveMode | juce::FileBrowserComponent::canSelectFiles | juce::FileBrowserComponent::warnAboutOverwriting,
+                          [this, done] (const juce::FileChooser& fc)
+    {
+        auto f = fc.getResult();
+        if (f == juce::File()) { if (done) done (false); return; }
+        if (! f.hasFileExtension ("avcs")) f = f.withFileExtension ("avcs");
+        juce::String err;
+        const bool ok = controller.saveAs (f, err);
+        if (! ok)
+            juce::AlertWindow::showMessageBoxAsync (juce::MessageBoxIconType::WarningIcon, tr ("Speichern fehlgeschlagen"), err);
+        if (done) done (ok);
+    });
+}
+
+void MainComponent::askToSaveThen (std::function<void()> next)
+{
+    if (! controller.isDirty())
+    {
+        next();
+        return;
+    }
+    juce::AlertWindow::showYesNoCancelBox (juce::MessageBoxIconType::QuestionIcon, tr ("Änderungen speichern?"),
+        tr ("Der Workspace „") + controller.title().upToFirstOccurrenceOf (" *", false, false) + tr ("“ wurde geändert."),
+        tr ("Speichern"), tr ("Verwerfen"), tr ("Abbrechen"), this,
+        juce::ModalCallbackFunction::create ([this, next] (int r)
+        {
+            if (r == 1) save ([next] (bool ok) { if (ok) next(); });
+            else if (r == 2) next();
+        }));
+}
+
+void MainComponent::checkAutosave ()
+{
+    const auto dir = juce::File::getSpecialLocation (juce::File::userDocumentsDirectory).getChildFile ("AVC Studio").getChildFile ("Autosave");
+    auto files = dir.findChildFiles (juce::File::findFiles, false, "*.avcs");
+    if (files.isEmpty()) return;
+    std::sort (files.begin(), files.end(), [] (const juce::File& a, const juce::File& b) { return a.getLastModificationTime() > b.getLastModificationTime(); });
+    const auto f = files.getFirst();
+    juce::AlertWindow::showOkCancelBox (juce::MessageBoxIconType::QuestionIcon, tr ("Wiederherstellen?"),
+        tr ("Es gibt eine automatische Sicherung („") + f.getFileNameWithoutExtension() + tr ("“ vom ")
+            + f.getLastModificationTime().formatted ("%d.%m.%Y %H:%M") + tr (").\nWurde AVC Studio unerwartet beendet? Sicherung öffnen?"),
+        tr ("Öffnen"), tr ("Verwerfen"), this,
+        juce::ModalCallbackFunction::create ([this, f] (int r)
+        {
+            if (r == 1)
+            {
+                openFile (f);
+                controller.edit (tr ("Wiederhergestellt"), [] (Workspace& w) { w.filePath.clear(); });
+            }
+            else
+                f.moveToTrash();
+        }));
+}
+} // namespace avc::ui

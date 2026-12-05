@@ -1,0 +1,124 @@
+// AVC Studio – Audio-Engine: Stimmen, Matrix-Mixer, Patches, sampelgenaue Starts
+//
+// Steuerung vom Engine-Thread (ein Erzeuger), Verarbeitung im Audio-Thread.
+// Zwischen beiden liegt eine sperrfreie Befehlswarteschlange; der Audio-Thread
+// allokiert nie und sperrt nie.
+// SPDX-License-Identifier: AGPL-3.0-or-later
+#pragma once
+
+#include "AudioData.h"
+
+#include <avc/Workspace.h>
+
+#include <array>
+#include <atomic>
+#include <map>
+#include <optional>
+
+namespace avc::media
+{
+constexpr int kMaxVoices = 128;
+constexpr int kMaxFileChannels = 24;
+constexpr int kMaxCueOutputs = 64;
+constexpr int kMaxDeviceOutputs = 128;
+constexpr int kMaxPatches = 32;
+constexpr int kMaxRoutes = 512;
+constexpr int kMaxCrosspointRamps = 32;
+
+// Was eine Stimme zum Start braucht (aus Audio-Cue oder Tonspur eines Video-Cues)
+struct VoiceSetup
+{
+    AudioDataPtr data;
+    std::string patch;
+    MediaTiming timing;
+    double mainDb = 0.0;
+    std::vector<double> outputDb;
+    std::vector<Crosspoint> crosspoints; // leer = Standardrouting
+    double trimDb = 0.0;
+};
+
+class AudioEngine
+{
+public:
+    AudioEngine();
+    ~AudioEngine();
+
+    // ---- Einrichtung (Engine-/Nachrichten-Thread)
+    void prepare (double sampleRate, int maxBlockSize);
+    void setPatches (const std::vector<AudioPatch>& patches);
+    double sampleRate () const { return sr; }
+
+    // ---- Steuerung (Engine-Thread)
+    bool start (InstanceId id, const VoiceSetup& setup, double atTime, double offset);
+    void stop (InstanceId id, double atTime);
+    void pause (InstanceId id, double atTime);
+    void resume (InstanceId id, double atTime);
+    void automate (InstanceId id, const ParamRamp& ramp);
+    void devamp (InstanceId id, DevampMode mode, double atTime);
+    void updateLevels (InstanceId id, const VoiceSetup& setup); // Live-Bearbeitung
+    std::optional<double> finishedAt (InstanceId id);
+    bool isPlaying (InstanceId id);
+    void stopAllNow ();
+    int activeVoiceCount () const { return activeCount.load(); }
+
+    // ---- Verarbeitung (Audio-Thread)
+    void process (float* const* outputs, int numOutputs, int numSamples, double blockStartTime);
+
+    // Pegelanzeige je Gerätekanal (linear, Spitzenwert seit letzter Abfrage)
+    float takePeak (int channel);
+    // Anzahl übersprungener Starts, weil keine Stimme frei war
+    int droppedStarts () const { return dropped.load(); }
+
+    struct Voice;
+    struct RtPatches;
+    struct Command;
+
+private:
+    void drainReturns ();
+    void pushCommand (const Command& c);
+    void applyCommand (const Command& c);
+    void renderVoice (Voice& v, float* const* outputs, int numOutputs, int numSamples, double blockStart);
+    void buildStaticMatrix (Voice& v, const VoiceSetup& s, int cueOutputs);
+    int findVoice (InstanceId id) const;
+
+    double sr = 48000.0;
+    int maxBlock = 0;
+
+    // Stimmen (fester Speicher)
+    std::vector<std::unique_ptr<Voice>> voices;
+    // Engine-Thread-Seite
+    struct Slot
+    {
+        InstanceId id = 0;
+        bool busy = false;
+        AudioDataPtr data; // hält die Daten am Leben, solange die Stimme sie nutzt
+    };
+    std::array<Slot, kMaxVoices> slots;
+    std::map<InstanceId, double> finished;
+    std::map<std::string, int> patchIndex;
+    std::vector<int> patchOutputs;
+
+    // Befehle Engine → Audio
+    juce::AbstractFifo commandFifo { 8192 };
+    std::vector<Command> commandBuffer;
+    // Rückmeldungen Audio → Engine
+    struct Return
+    {
+        int voice = -1;
+        InstanceId id = 0;
+        double finishTime = 0.0;
+        RtPatches* oldPatches = nullptr;
+    };
+    juce::AbstractFifo returnFifo { 8192 };
+    std::vector<Return> returnBuffer;
+
+    // Audio-Thread-Seite
+    std::array<int, kMaxVoices> active {};
+    int numActive = 0;
+    RtPatches* rtPatches = nullptr;
+    std::vector<float> scratch; // kMaxFileChannels × maxBlock
+    std::atomic<int> activeCount { 0 };
+    std::atomic<int> dropped { 0 };
+    std::array<std::atomic<float>, kMaxDeviceOutputs> peaks {};
+};
+} // namespace avc::media

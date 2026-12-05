@@ -1,0 +1,368 @@
+// AVC Studio – Tests der Audio-Engine (offline, ohne Audiogerät)
+// SPDX-License-Identifier: AGPL-3.0-or-later
+#pragma once
+
+#include "audio/AudioEngine.h"
+
+#include <avc/Engine.h>
+
+#include <cmath>
+
+namespace audiotest
+{
+using namespace avc;
+using namespace avc::media;
+
+constexpr double kSr = 48000.0;
+
+inline AudioDataPtr makeTone (double seconds, int channels, double fileRate = kSr, float amp = 0.5f, double freq = 440.0)
+{
+    auto d = std::make_shared<AudioData>();
+    d->sampleRate = fileRate;
+    const int n = (int) std::lround (seconds * fileRate);
+    d->samples.setSize (channels, n);
+    for (int c = 0; c < channels; ++c)
+        for (int i = 0; i < n; ++i)
+            d->samples.setSample (c, i, amp * (float) std::sin (2.0 * juce::MathConstants<double>::pi * freq * i / fileRate) * (c == 0 ? 1.0f : 0.5f));
+    return d;
+}
+
+inline AudioDataPtr makeDc (double seconds, int channels, float value = 1.0f, double fileRate = kSr)
+{
+    auto d = std::make_shared<AudioData>();
+    d->sampleRate = fileRate;
+    const int n = (int) std::lround (seconds * fileRate);
+    d->samples.setSize (channels, n);
+    for (int c = 0; c < channels; ++c)
+        juce::FloatVectorOperations::fill (d->samples.getWritePointer (c), value, n);
+    return d;
+}
+
+// Rendert die Engine offline in einen Puffer (numOut Kanäle), Blockgröße block
+struct Renderer
+{
+    AudioEngine engine;
+    int numOut;
+    int block;
+    double time = 0.0;
+    juce::AudioBuffer<float> out;
+
+    Renderer (int outputs = 8, int blockSize = 256) : numOut (outputs), block (blockSize)
+    {
+        engine.prepare (kSr, 1024);
+        AudioPatch p;
+        p.id = "p1";
+        p.cueOutputs = outputs;
+        engine.setPatches ({ p });
+    }
+
+    // rendert bis Sekunde t; hängt an out an
+    void renderUntil (double t)
+    {
+        const int total = (int) std::lround (t * kSr);
+        int have = out.getNumSamples();
+        if (total <= have) return;
+        out.setSize (numOut, total, true, true, false);
+        std::vector<float*> ptrs ((size_t) numOut);
+        while (have < total)
+        {
+            const int n = std::min (block, total - have);
+            for (int c = 0; c < numOut; ++c) ptrs[(size_t) c] = out.getWritePointer (c, have);
+            engine.process (ptrs.data(), numOut, n, have / kSr);
+            have += n;
+        }
+        time = have / kSr;
+    }
+
+    int firstNonZero (int ch, int from = 0) const
+    {
+        for (int i = from; i < out.getNumSamples(); ++i)
+            if (out.getSample (ch, i) != 0.0f) return i;
+        return -1;
+    }
+    int lastNonZero (int ch) const
+    {
+        for (int i = out.getNumSamples() - 1; i >= 0; --i)
+            if (out.getSample (ch, i) != 0.0f) return i;
+        return -1;
+    }
+    float maxJump (int ch, int from, int to) const
+    {
+        float m = 0.0f;
+        for (int i = std::max (1, from); i < std::min (to, out.getNumSamples()); ++i)
+            m = std::max (m, std::abs (out.getSample (ch, i) - out.getSample (ch, i - 1)));
+        return m;
+    }
+};
+
+inline VoiceSetup setupFor (AudioDataPtr d)
+{
+    VoiceSetup s;
+    s.data = d;
+    s.patch = "p1";
+    s.timing.fileDuration = d->duration();
+    return s;
+}
+} // namespace audiotest
+
+TEST_CASE ("Audio: sampelgenauer Start mitten im Block")
+{
+    using namespace audiotest;
+    Renderer r;
+    REQUIRE (r.engine.start (1, setupFor (makeDc (0.1, 1)), 0.0123, 0.0));
+    r.renderUntil (0.2);
+    CHECK (r.firstNonZero (0) == (int) std::ceil (0.0123 * kSr - 1e-6));
+    CHECK (r.out.getSample (0, r.firstNonZero (0)) == doctest::Approx (1.0f));
+    CHECK (r.out.getSample (1, r.firstNonZero (0)) == doctest::Approx (1.0f)); // Mono → Ausgänge 1+2
+    CHECK (r.firstNonZero (2) == -1);
+    auto end = r.engine.finishedAt (1);
+    REQUIRE (end.has_value());
+    CHECK (*end == doctest::Approx (0.1123).epsilon (1e-4));
+    CHECK (r.lastNonZero (0) - r.firstNonZero (0) + 1 == 4800);
+}
+
+TEST_CASE ("Audio: Pegel, Ausgangspegel, Matrix und Patch-Routing")
+{
+    using namespace audiotest;
+    Renderer r (8);
+    AudioPatch p;
+    p.id = "p1";
+    p.cueOutputs = 4;
+    p.routes = { { 0, 5, 0.0 }, { 1, 6, -6.0 } };
+    r.engine.setPatches ({ p });
+    auto s = setupFor (makeDc (0.05, 2));
+    s.mainDb = -6.0;
+    s.crosspoints = { { 0, 0, 0.0 }, { 1, 1, kSilentDb }, { 1, 0, -12.0 } };
+    s.outputDb = { -3.0 };
+    REQUIRE (r.engine.start (1, s, 0.0, 0.0));
+    r.renderUntil (0.02);
+    const float expect = (float) (dbToGain (-6.0) * dbToGain (-3.0) * (1.0 + dbToGain (-12.0)));
+    CHECK (r.out.getSample (5, 100) == doctest::Approx (expect).epsilon (1e-4));
+    CHECK (r.out.getSample (6, 100) == 0.0f);
+    CHECK (r.out.getSample (0, 100) == 0.0f);
+}
+
+TEST_CASE ("Audio: Samplerate-Wandlung, Rate und Wiederholungen ergeben die richtige Länge")
+{
+    using namespace audiotest;
+    {
+        Renderer r;
+        r.engine.start (1, setupFor (makeTone (0.5, 1, 44100.0)), 0.0, 0.0);
+        r.renderUntil (1.0);
+        CHECK (std::abs (*r.engine.finishedAt (1) - 0.5) < 0.0005);
+    }
+    {
+        Renderer r;
+        auto s = setupFor (makeDc (0.5, 1));
+        s.timing.rate = 2.0;
+        r.engine.start (1, s, 0.0, 0.0);
+        r.renderUntil (1.0);
+        CHECK (std::abs (*r.engine.finishedAt (1) - 0.25) < 0.0005);
+    }
+    {
+        Renderer r;
+        auto s = setupFor (makeDc (0.1, 1));
+        s.timing.playCount = 3;
+        s.timing.startTime = 0.02;
+        r.engine.start (1, s, 0.0, 0.0);
+        r.renderUntil (0.5);
+        CHECK (*r.engine.finishedAt (1) == doctest::Approx (0.24).epsilon (1e-3));
+        CHECK (r.firstNonZero (0) == 0);
+        CHECK (r.lastNonZero (0) == (int) std::lround (0.24 * kSr) - 1);
+    }
+}
+
+TEST_CASE ("Audio: Stopp und Pause ohne Knacken, Pause verschiebt das Ende")
+{
+    using namespace audiotest;
+    Renderer r;
+    r.engine.start (1, setupFor (makeTone (2.0, 1, kSr, 0.8f, 1000.0)), 0.0, 0.0);
+    r.engine.pause (1, 0.3);
+    r.renderUntil (0.6);
+    r.engine.resume (1, 0.6);
+    r.engine.stop (1, 1.0001);
+    r.renderUntil (1.5);
+    const int pauseAt = (int) (0.3 * kSr);
+    const float toneStep = (float) (0.8 * 2.0 * juce::MathConstants<double>::pi * 1000.0 / kSr);
+    CHECK (r.maxJump (0, pauseAt - 10, pauseAt + 200) <= toneStep * 1.05f);
+    CHECK (r.out.getSample (0, (int) (0.45 * kSr)) == 0.0f);   // in der Pause still
+    CHECK (r.out.getSample (0, (int) (0.7 * kSr)) != 0.0f);    // läuft wieder
+    CHECK (r.maxJump (0, (int) (0.99 * kSr), (int) (1.02 * kSr)) <= toneStep * 1.05f);
+    CHECK (r.firstNonZero (0, (int) (1.01 * kSr)) == -1);
+    CHECK (*r.engine.finishedAt (1) == doctest::Approx (1.0001));
+}
+
+TEST_CASE ("Audio: Fade auf −∞ endet still, Crosspoint-Fade wirkt nur auf seinen Punkt")
+{
+    using namespace audiotest;
+    Renderer r;
+    auto s = setupFor (makeDc (3.0, 2));
+    r.engine.start (1, s, 0.0, 0.0);
+    ParamRamp f;
+    f.param = { ParamId::Kind::MainLevel };
+    f.to = kSilentDb;
+    f.startTime = 0.5;
+    f.duration = 1.0;
+    f.curve = FadeCurve::Linear;
+    r.engine.automate (1, f);
+    ParamRamp x;
+    x.param = { ParamId::Kind::Crosspoint, 1, 1 };
+    x.to = -20.0;
+    x.startTime = 0.0;
+    x.duration = 0.0;
+    r.engine.automate (1, x);
+    r.renderUntil (2.0);
+    CHECK (r.out.getSample (0, (int) (0.4 * kSr)) == doctest::Approx (1.0f));
+    CHECK (r.out.getSample (1, (int) (0.4 * kSr)) == doctest::Approx (0.1f).epsilon (1e-3));
+    CHECK (r.out.getSample (0, (int) (1.0 * kSr)) == doctest::Approx (dbToGain (kMinFadeDb / 2)).epsilon (0.05));
+    CHECK (r.out.getSample (0, (int) (1.6 * kSr)) == 0.0f);
+    // monoton fallend während des Fades
+    float prev = 2.0f;
+    bool mono = true;
+    for (int i = (int) (0.5 * kSr); i < (int) (1.5 * kSr); i += 64)
+    {
+        const float v = r.out.getSample (0, i);
+        mono &= v <= prev + 1e-6f;
+        prev = v;
+    }
+    CHECK (mono);
+}
+
+TEST_CASE ("Audio: Devamp verlässt die Endlosschleife sauber")
+{
+    using namespace audiotest;
+    Renderer r;
+    auto s = setupFor (makeDc (1.0, 1));
+    s.timing.sliceMarkers = { 0.2, 0.4 };
+    s.timing.sliceCounts = { 1, -1, 1 };
+    r.engine.start (1, s, 0.0, 0.0);
+    r.renderUntil (1.0);
+    CHECK_FALSE (r.engine.finishedAt (1).has_value());
+    r.engine.devamp (1, DevampMode::NextSlice, 1.0);
+    r.renderUntil (2.0);
+    auto end = r.engine.finishedAt (1);
+    REQUIRE (end.has_value());
+    // bei 1,0 s beginnt gerade eine neue Runde 0,2–0,4 (endet 1,2 s), danach 0,6 s Rest
+    CHECK (*end == doctest::Approx (1.8).epsilon (1e-3));
+}
+
+TEST_CASE ("Audio: Start mit Offset (Load to time) und viele gleichzeitige Stimmen")
+{
+    using namespace audiotest;
+    Renderer r;
+    auto s = setupFor (makeDc (1.0, 1));
+    r.engine.start (1, s, 0.0, 0.75);
+    r.renderUntil (0.5);
+    CHECK (*r.engine.finishedAt (1) == doctest::Approx (0.25).epsilon (1e-3));
+
+    Renderer many (2, 512);
+    auto tone = makeTone (2.0, 2);
+    for (int i = 0; i < kMaxVoices; ++i)
+        CHECK (many.engine.start ((InstanceId) (100 + i), setupFor (tone), 0.0, 0.0));
+    CHECK_FALSE (many.engine.start (999, setupFor (tone), 0.0, 0.0));
+    CHECK (many.engine.droppedStarts() == 1);
+    const auto t0 = juce::Time::getMillisecondCounterHiRes();
+    many.renderUntil (1.0);
+    const auto ms = juce::Time::getMillisecondCounterHiRes() - t0;
+    MESSAGE ("128 Stimmen, 1 s Audio: " << ms << " ms");
+    CHECK (ms < 1000.0); // muss schneller als Echtzeit sein (großzügige Grenze für CI)
+    many.engine.stopAllNow();
+    many.renderUntil (1.1);
+    CHECK (many.engine.activeVoiceCount() == 0);
+}
+
+namespace audiotest
+{
+// Verbindet Cue-Engine und Audio-Engine wie im Programm
+struct AudioOnlyHost : MediaHost
+{
+    AudioEngine& audio;
+    std::map<std::string, AudioDataPtr> files;
+    explicit AudioOnlyHost (AudioEngine& a) : audio (a) {}
+    void start (InstanceId id, const Cue& c, double at, double offset) override
+    {
+        VoiceSetup s;
+        s.data = files[c.audio.file];
+        s.patch = "p1";
+        s.timing = c.audio.timing;
+        s.mainDb = c.audio.mainDb;
+        audio.start (id, s, at, offset);
+    }
+    void stop (InstanceId id, double at) override { audio.stop (id, at); }
+    void pause (InstanceId id, double at) override { audio.pause (id, at); }
+    void resume (InstanceId id, double at) override { audio.resume (id, at); }
+    void automate (InstanceId id, const ParamRamp& r) override { audio.automate (id, r); }
+    void devamp (InstanceId id, DevampMode m, double at) override { audio.devamp (id, m, at); }
+    std::optional<double> finishedAt (InstanceId id) override { return audio.finishedAt (id); }
+};
+} // namespace audiotest
+
+TEST_CASE ("Audio + Cue-Engine: Auto-Follow schließt lückenlos an (Vorlauf)")
+{
+    using namespace audiotest;
+    Renderer r (2, 512);
+    AudioOnlyHost host (r.engine);
+    host.files["a"] = makeDc (0.3, 1, 0.5f);
+    host.files["b"] = makeDc (0.3, 1, 0.25f);
+    Workspace ws;
+    auto& list = *ws.lists.front();
+    auto a = makeCue (CueType::Audio);
+    a->number = "1";
+    a->audio.file = "a";
+    a->audio.timing.fileDuration = 0.3;
+    a->continueMode = ContinueMode::AutoFollow;
+    list.addChild (std::move (a));
+    auto b = makeCue (CueType::Audio);
+    b->number = "2";
+    b->audio.file = "b";
+    b->audio.timing.fileDuration = 0.3;
+    list.addChild (std::move (b));
+    Engine engine (ws, host);
+    engine.setLookahead (0.05);
+    engine.go (list.id, 0.0);
+    // Engine-Takt 5 ms, Audioblöcke 512 Samples
+    for (double t = 0.0; t < 1.0; t += 0.005)
+    {
+        engine.tick (t);
+        r.renderUntil (t + 0.005);
+    }
+    const int join = (int) std::lround (0.3 * kSr);
+    CHECK (r.out.getSample (0, join - 1) == doctest::Approx (0.5f));
+    CHECK (r.out.getSample (0, join) == doctest::Approx (0.25f));
+    CHECK (r.out.getSample (0, join + (int) std::lround (0.3 * kSr)) == 0.0f);
+    CHECK (r.out.getSample (0, join + (int) std::lround (0.3 * kSr) - 1) == doctest::Approx (0.25f));
+}
+
+TEST_CASE ("Audio: Dateicache liest WAV, meldet fehlende Dateien")
+{
+    using namespace audiotest;
+    auto dir = juce::File::getSpecialLocation (juce::File::tempDirectory).getChildFile ("avc-audio-test");
+    dir.createDirectory();
+    auto f = dir.getChildFile (juce::String::fromUTF8 ("Glocke ä.wav"));
+    {
+        auto tone = makeTone (0.25, 2, 44100.0);
+        juce::WavAudioFormat wav;
+        auto os = f.createOutputStream();
+        REQUIRE (os != nullptr);
+        std::unique_ptr<juce::OutputStream> stream (os.release());
+        auto writer = wav.createWriterFor (stream, juce::AudioFormatWriterOptions {}.withSampleRate (44100.0).withNumChannels (2).withBitsPerSample (24));
+        REQUIRE (writer != nullptr);
+        writer->writeFromAudioSampleBuffer (tone->samples, 0, tone->samples.getNumSamples());
+    }
+    AudioFileCache cache;
+    const std::string path = f.getFullPathName().toStdString();
+    auto info = cache.probe (path);
+    CHECK (info.ok);
+    CHECK (info.channels == 2);
+    CHECK (info.duration == doctest::Approx (0.25).epsilon (1e-3));
+    CHECK (cache.get (path) == nullptr); // lädt im Hintergrund
+    CHECK (cache.waitIdle (5000));
+    auto data = cache.get (path);
+    REQUIRE (data != nullptr);
+    CHECK (data->sampleRate == 44100.0);
+    CHECK (data->samples.getSample (0, 100) == doctest::Approx (0.5 * std::sin (2.0 * juce::MathConstants<double>::pi * 440.0 * 100 / 44100.0)).epsilon (1e-4));
+    std::string err;
+    CHECK (cache.loadNow (path + "x", err) == nullptr);
+    CHECK (err == "Datei fehlt");
+    dir.deleteRecursively();
+}

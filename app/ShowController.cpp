@@ -1,0 +1,517 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+#include "ShowController.h"
+
+#include "Theme.h"
+#include "video/FfmpegAudio.h"
+
+namespace avc::app
+{
+using ui::tr;
+
+// ----------------------------------------------------------------- Takte
+
+class ShowController::TickThread : public juce::HighResolutionTimer
+{
+public:
+    explicit TickThread (ShowController& o) : owner (o) { startTimer (2); }
+    ~TickThread() override { stopTimer(); }
+    void hiResTimerCallback () override { owner.engineTick(); }
+
+private:
+    ShowController& owner;
+};
+
+class ShowController::NullAudioThread : public juce::Thread
+{
+public:
+    explicit NullAudioThread (ShowController& o) : juce::Thread ("AVC Ersatz-Audiotakt"), owner (o)
+    {
+        buffer.setSize (2, 4096);
+        startThread (juce::Thread::Priority::high);
+    }
+    ~NullAudioThread() override { stopThread (2000); }
+
+    void run () override
+    {
+        double cursor = -1.0;
+        while (! threadShouldExit())
+        {
+            wait (5);
+            if (owner.deviceActive.load())
+            {
+                cursor = -1.0;
+                continue;
+            }
+            std::unique_lock<std::mutex> g (owner.processLock, std::try_to_lock);
+            if (! g.owns_lock() || owner.deviceActive.load())
+                continue;
+            const double t = owner.engineClock.now();
+            if (cursor < 0.0 || t - cursor > 1.0)
+                cursor = t;
+            const double rate = owner.audioEngine.sampleRate();
+            int n = (int) std::floor ((t - cursor) * rate);
+            while (n > 0)
+            {
+                const int chunk = std::min (n, buffer.getNumSamples());
+                owner.audioEngine.process (buffer.getArrayOfWritePointers(), 2, chunk, cursor);
+                cursor += chunk / rate;
+                n -= chunk;
+            }
+        }
+    }
+
+private:
+    ShowController& owner;
+    juce::AudioBuffer<float> buffer;
+};
+
+// ----------------------------------------------------------------- Aufbau
+
+ShowController::ShowController()
+{
+    fileLogger.reset (juce::FileLogger::createDefaultAppLogger ("AVC Studio", "avc-studio.log", tr ("AVC Studio – Protokoll"), 512 * 1024));
+
+    fileCache.setFallbackDecoder ([] (const std::string& path, std::string& err) { return media::decodeAudioWithFfmpeg (path, err); });
+    appHost = std::make_unique<AppHost> (ws, audioEngine, fileCache, videoEngine);
+    cueEngine = std::make_unique<Engine> (ws, *appHost);
+    cueEngine->setLookahead (0.03);
+    cueEngine->setLogger ([this] (const std::string& m) { log (juce::String::fromUTF8 (m.c_str())); });
+    stageManager = std::make_unique<media::StageManager> (videoEngine, engineClock);
+
+    audioEngine.prepare (48000.0, 4096);
+    applyPatchesAndStages();
+
+    const auto err = deviceManager.initialiseWithDefaultDevices (0, 2);
+    if (err.isNotEmpty())
+        log (tr ("Audiogerät: ") + err);
+    deviceManager.addAudioCallback (this);
+
+    nullAudio = std::make_unique<NullAudioThread> (*this);
+    tickThread = std::make_unique<TickThread> (*this);
+    startTimer (250);
+    log (tr ("AVC Studio gestartet"));
+}
+
+ShowController::~ShowController()
+{
+    stopTimer();
+    tickThread.reset();
+    deviceManager.removeAudioCallback (this);
+    deviceManager.closeAudioDevice();
+    nullAudio.reset();
+    stageManager.reset();
+}
+
+// ----------------------------------------------------------------- Audio
+
+void ShowController::audioDeviceAboutToStart (juce::AudioIODevice* device)
+{
+    std::lock_guard<std::mutex> g (processLock);
+    deviceRate = device->getCurrentSampleRate();
+    audioEngine.prepare (deviceRate, std::max (4096, device->getCurrentBufferSizeSamples() * 2));
+    deviceActive.store (true);
+    log (tr ("Audiogerät gestartet: ") + device->getName() + " (" + juce::String (deviceRate, 0) + " Hz, "
+         + juce::String (device->getCurrentBufferSizeSamples()) + " Samples)");
+}
+
+void ShowController::audioDeviceStopped ()
+{
+    engineClock.deviceStopped();
+    std::lock_guard<std::mutex> g (processLock);
+    deviceActive.store (false);
+    audioEngine.prepare (48000.0, 4096);
+}
+
+void ShowController::audioDeviceIOCallbackWithContext (const float* const*, int, float* const* outputs, int numOutputs,
+                                                       int numSamples, const juce::AudioIODeviceCallbackContext&)
+{
+    std::unique_lock<std::mutex> g (processLock, std::try_to_lock);
+    if (! g.owns_lock() || ! deviceActive.load())
+    {
+        for (int c = 0; c < numOutputs; ++c)
+            if (outputs[c] != nullptr)
+                juce::FloatVectorOperations::clear (outputs[c], numSamples);
+        return;
+    }
+    const double t = engineClock.beginBlock (numSamples, deviceRate);
+    audioEngine.process (outputs, numOutputs, numSamples, t);
+}
+
+void ShowController::engineTick ()
+{
+    Guard g (lock);
+    cueEngine->tick (engineClock.now());
+}
+
+void ShowController::applyAudioDevice ()
+{
+    const auto& s = ws.settings;
+    if (s.audioDeviceName.empty() && s.audioDeviceType.empty())
+        return;
+    if (! s.audioDeviceType.empty())
+        deviceManager.setCurrentAudioDeviceType (juce::String::fromUTF8 (s.audioDeviceType.c_str()), true);
+    auto setup = deviceManager.getAudioDeviceSetup();
+    if (! s.audioDeviceName.empty())
+        setup.outputDeviceName = juce::String::fromUTF8 (s.audioDeviceName.c_str());
+    setup.inputDeviceName = {};
+    setup.sampleRate = s.sampleRate;
+    setup.bufferSize = s.bufferSize;
+    setup.useDefaultOutputChannels = false;
+    setup.outputChannels.clear();
+    setup.outputChannels.setRange (0, std::max (1, s.deviceOutputs), true);
+    setup.useDefaultInputChannels = false;
+    setup.inputChannels.clear();
+    const auto err = deviceManager.setAudioDeviceSetup (setup, true);
+    if (err.isNotEmpty())
+        log (tr ("Audiogerät konnte nicht geöffnet werden: ") + err);
+}
+
+void ShowController::storeAudioDevice ()
+{
+    Guard g (lock);
+    auto& s = ws.settings;
+    const auto setup = deviceManager.getAudioDeviceSetup();
+    s.audioDeviceType = deviceManager.getCurrentAudioDeviceType().toStdString();
+    s.audioDeviceName = setup.outputDeviceName.toStdString();
+    s.sampleRate = setup.sampleRate;
+    s.bufferSize = setup.bufferSize;
+    if (auto* d = deviceManager.getCurrentAudioDevice())
+        s.deviceOutputs = std::max (1, d->getActiveOutputChannels().countNumberOfSetBits());
+    markDirty();
+}
+
+void ShowController::applyPatchesAndStages ()
+{
+    Guard g (lock);
+    audioEngine.setPatches (ws.settings.patches);
+    videoEngine.setStages (ws.settings.stages);
+    if (stageManager != nullptr)
+        stageManager->configure (ws.settings.stages);
+}
+
+// ----------------------------------------------------------------- Bearbeiten
+
+void ShowController::markDirty ()
+{
+    dirty = true;
+}
+
+void ShowController::edit (const juce::String& label, const std::function<void (Workspace&)>& fn, const void* mergeKey)
+{
+    {
+        Guard g (lock);
+        const auto ms = juce::Time::getMillisecondCounter();
+        const bool merge = mergeKey != nullptr && mergeKey == lastMergeKey && label == lastEditLabel && ms - lastEditTime < 2000;
+        if (! merge)
+            undoStack.push (ws.toJson (false), label.toStdString());
+        fn (ws);
+        cueEngine->rebind (now());
+        ws.forEach ([this] (Cue& c)
+        {
+            if (isMediaCue (c.type) && cueEngine->isActive (c))
+                cueEngine->cueEdited (c);
+        });
+        appHost->preload();
+        lastEditLabel = label;
+        lastMergeKey = mergeKey;
+        lastEditTime = ms;
+        markDirty();
+    }
+    sendSynchronousChangeMessage();
+}
+
+bool ShowController::undo ()
+{
+    {
+        Guard g (lock);
+        auto s = undoStack.undo (ws.toJson (false));
+        if (! s) return false;
+        std::string err;
+        ws.fromJson (*s, err);
+        lastMergeKey = nullptr;
+        afterWorkspaceReplaced();
+        markDirty();
+    }
+    sendSynchronousChangeMessage();
+    return true;
+}
+
+bool ShowController::redo ()
+{
+    {
+        Guard g (lock);
+        auto s = undoStack.redo (ws.toJson (false));
+        if (! s) return false;
+        std::string err;
+        ws.fromJson (*s, err);
+        lastMergeKey = nullptr;
+        afterWorkspaceReplaced();
+        markDirty();
+    }
+    sendSynchronousChangeMessage();
+    return true;
+}
+
+juce::String ShowController::undoLabel () const { Guard g (lock); return juce::String::fromUTF8 (undoStack.undoLabel().c_str()); }
+juce::String ShowController::redoLabel () const { Guard g (lock); return juce::String::fromUTF8 (undoStack.redoLabel().c_str()); }
+
+void ShowController::afterWorkspaceReplaced ()
+{
+    cueEngine->rebind (now());
+    applyPatchesAndStages();
+    appHost->preload();
+}
+
+// ----------------------------------------------------------------- Dateien
+
+void ShowController::newWorkspace ()
+{
+    {
+        Guard g (lock);
+        cueEngine->stopAll (now());
+        ws = Workspace();
+        cueEngine->resetAll (now());
+        undoStack.clear();
+        dirty = false;
+        afterWorkspaceReplaced();
+    }
+    sendSynchronousChangeMessage();
+}
+
+bool ShowController::open (const juce::File& f, juce::String& error)
+{
+    Workspace loaded (false);
+    std::string err;
+    if (! loaded.load (f.getFullPathName().toStdString(), err))
+    {
+        error = juce::String::fromUTF8 (err.c_str());
+        return false;
+    }
+    {
+        Guard g (lock);
+        cueEngine->stopAll (now());
+        ws = std::move (loaded);
+        cueEngine->resetAll (now());
+        undoStack.clear();
+        // Mediendaten aktualisieren (Dateien könnten sich geändert haben)
+        ws.forEach ([this] (Cue& c) { appHost->refreshMediaInfo (c); });
+        dirty = false;
+        afterWorkspaceReplaced();
+    }
+    applyAudioDevice();
+    log (tr ("Workspace geöffnet: ") + f.getFullPathName());
+    sendSynchronousChangeMessage();
+    return true;
+}
+
+bool ShowController::save (juce::String& error)
+{
+    Guard g (lock);
+    if (ws.filePath.empty())
+    {
+        error = tr ("Der Workspace hat noch keinen Dateinamen.");
+        return false;
+    }
+    return saveAs (currentFile(), error);
+}
+
+bool ShowController::saveAs (const juce::File& f, juce::String& error)
+{
+    {
+        Guard g (lock);
+        std::string err;
+        if (! ws.save (f.getFullPathName().toStdString(), err))
+        {
+            error = juce::String::fromUTF8 (err.c_str());
+            return false;
+        }
+        dirty = false;
+        autosaveFile().deleteFile();
+    }
+    log (tr ("Gespeichert: ") + f.getFullPathName());
+    sendSynchronousChangeMessage();
+    return true;
+}
+
+juce::File ShowController::currentFile () const
+{
+    Guard g (lock);
+    return ws.filePath.empty() ? juce::File() : juce::File (juce::String::fromUTF8 (ws.filePath.c_str()));
+}
+
+juce::File ShowController::autosaveFile () const
+{
+    auto dir = juce::File::getSpecialLocation (juce::File::userDocumentsDirectory).getChildFile ("AVC Studio").getChildFile ("Autosave");
+    const auto f = currentFile();
+    return dir.getChildFile ((f == juce::File() ? juce::String ("Unbenannt") : f.getFileNameWithoutExtension()) + ".avcs");
+}
+
+juce::String ShowController::title () const
+{
+    const auto f = currentFile();
+    return (f == juce::File() ? tr ("Unbenannt") : f.getFileNameWithoutExtension()) + (dirty ? " *" : "");
+}
+
+void ShowController::timerCallback ()
+{
+    const auto ms = juce::Time::getMillisecondCounter();
+    if (dirty && ms - lastAutosave > 30000)
+    {
+        lastAutosave = ms;
+        std::string json;
+        {
+            Guard g (lock);
+            const std::string saved = ws.filePath;
+            ws.filePath.clear(); // absolute Pfade, damit die Sicherung von überall geöffnet werden kann
+            json = ws.toJson (true);
+            ws.filePath = saved;
+        }
+        const auto f = autosaveFile();
+        f.getParentDirectory().createDirectory();
+        if (! f.replaceWithText (juce::String::fromUTF8 (json.c_str()), false, false, "\n"))
+            log (tr ("Automatische Sicherung fehlgeschlagen: ") + f.getFullPathName());
+    }
+}
+
+// ----------------------------------------------------------------- Bedienung
+
+void ShowController::go (const CueId& listId)
+{
+    Guard g (lock);
+    cueEngine->go (listId, now());
+}
+
+void ShowController::panic ()
+{
+    Guard g (lock);
+    cueEngine->panic (now());
+    stopAudition();
+}
+
+void ShowController::stopAll ()
+{
+    Guard g (lock);
+    cueEngine->stopAll (now());
+    stopAudition();
+}
+
+void ShowController::pauseAll ()
+{
+    Guard g (lock);
+    cueEngine->pauseAll (now());
+}
+
+void ShowController::resumeAll ()
+{
+    Guard g (lock);
+    cueEngine->resumeAll (now());
+}
+
+void ShowController::startCue (const CueId& id)
+{
+    Guard g (lock);
+    cueEngine->startCue (id, now());
+}
+
+void ShowController::stopCue (const CueId& id)
+{
+    Guard g (lock);
+    cueEngine->stopCue (id, now());
+}
+
+void ShowController::pauseOrResumeCue (const CueId& id)
+{
+    Guard g (lock);
+    Cue* c = ws.find (id);
+    if (c == nullptr) return;
+    if (cueEngine->status (*c, now()) == CueStatus::Paused)
+        cueEngine->resumeCue (id, now());
+    else
+        cueEngine->pauseCue (id, now());
+}
+
+void ShowController::loadCue (const CueId& id, double time)
+{
+    Guard g (lock);
+    cueEngine->loadCue (id, time);
+}
+
+void ShowController::audition (const CueId& id)
+{
+    Guard g (lock);
+    stopAudition();
+    Cue* c = ws.find (id);
+    if (c == nullptr || c->type != CueType::Audio) return;
+    static InstanceId counter = 0;
+    auditionId = (InstanceId) 1 << 62 | ++counter;
+    appHost->audition (auditionId, *c, now());
+}
+
+void ShowController::stopAudition ()
+{
+    if (auditionId != 0)
+        audioEngine.stop (auditionId, now());
+    auditionId = 0;
+}
+
+void ShowController::addMediaFiles (const juce::StringArray& paths, Cue* insertAfter, Cue* list)
+{
+    const juce::StringArray audioExt { "wav", "wave", "aif", "aiff", "flac", "mp3", "ogg", "m4a", "aac", "caf", "w64" };
+    const juce::StringArray videoExt { "mov", "mp4", "m4v", "avi", "mkv", "mxf", "mpg", "mpeg", "webm", "png", "jpg", "jpeg", "bmp", "tif", "tiff", "gif" };
+    const CueId afterId = insertAfter != nullptr ? insertAfter->id : CueId {};
+    const CueId listId = list != nullptr ? list->id : CueId {};
+    edit (tr ("Dateien hinzufügen"), [&] (Workspace& w)
+    {
+        Cue* after = w.find (afterId);
+        Cue* parent = after != nullptr ? after->parent : w.find (listId);
+        if (parent == nullptr && ! w.lists.empty()) parent = w.lists.front().get();
+        if (parent == nullptr) return;
+        int index = after != nullptr ? after->indexInParent() + 1 : (int) parent->children.size();
+        Cue* prev = after;
+        for (auto& p : paths)
+        {
+            const juce::File f (p);
+            const auto ext = f.getFileExtension().trimCharactersAtStart (".").toLowerCase();
+            CueType type;
+            if (audioExt.contains (ext)) type = CueType::Audio;
+            else if (videoExt.contains (ext)) type = CueType::Video;
+            else continue;
+            auto c = makeCue (type);
+            c->number = w.nextNumber (prev);
+            if (type == CueType::Audio)
+            {
+                c->audio.file = p.toStdString();
+                if (! w.settings.patches.empty()) c->audio.patch = w.settings.patches.front().id;
+            }
+            else
+            {
+                c->video.file = p.toStdString();
+                if (! w.settings.stages.empty()) c->video.stage = w.settings.stages.front().id;
+                if (! w.settings.patches.empty()) c->video.patch = w.settings.patches.front().id;
+            }
+            appHost->refreshMediaInfo (*c);
+            prev = parent->addChild (std::move (c), index++);
+        }
+    });
+}
+
+// ----------------------------------------------------------------- Protokoll
+
+void ShowController::log (const juce::String& text)
+{
+    {
+        std::lock_guard<std::mutex> g (logLock);
+        logs.push_back ({ juce::Time::getCurrentTime(), text });
+        while (logs.size() > 500)
+            logs.pop_front();
+    }
+    if (fileLogger != nullptr)
+        fileLogger->logMessage (text);
+}
+
+std::vector<ShowController::LogLine> ShowController::logLines () const
+{
+    std::lock_guard<std::mutex> g (logLock);
+    return { logs.begin(), logs.end() };
+}
+} // namespace avc::app

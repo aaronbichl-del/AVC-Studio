@@ -1,0 +1,586 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+#include "StageRenderer.h"
+
+#include <algorithm>
+#include <cmath>
+#include <map>
+
+using namespace juce::gl;
+
+namespace avc::media
+{
+namespace
+{
+    const char* kVertexShader = R"(
+attribute vec4 position;
+attribute vec2 texCoord;
+varying vec2 vUv;
+void main()
+{
+    vUv = texCoord;
+    gl_Position = position;
+}
+)";
+
+    // mode: −1 Kopie, 0 Normal (vormultiplizierte Ausgabe), 1 … 7 Blend-Modes gegen den Hintergrund
+    const char* kFragmentShader = R"(
+varying vec2 vUv;
+uniform sampler2D src;
+uniform sampler2D bg;
+uniform vec2 bgSize;
+uniform float opacity;
+uniform int mode;
+void main()
+{
+    vec4 s = texture2D (src, vUv);
+    if (mode < 0) { gl_FragColor = vec4 (s.rgb, 1.0); return; }
+    float a = s.a * opacity;
+    if (mode == 0) { gl_FragColor = vec4 (s.rgb * a, a); return; }
+    vec3 b = texture2D (bg, gl_FragCoord.xy / bgSize).rgb;
+    vec3 c = s.rgb;
+    vec3 f;
+    if (mode == 1)      f = min (b + c, vec3 (1.0));
+    else if (mode == 2) f = b * c;
+    else if (mode == 3) f = vec3 (1.0) - (vec3 (1.0) - b) * (vec3 (1.0) - c);
+    else if (mode == 4) f = mix (2.0 * b * c, vec3 (1.0) - 2.0 * (vec3 (1.0) - b) * (vec3 (1.0) - c), step (0.5, b));
+    else if (mode == 5) f = min (b, c);
+    else if (mode == 6) f = max (b, c);
+    else                f = abs (b - c);
+    gl_FragColor = vec4 (mix (b, f, a), 1.0);
+}
+)";
+
+    int blendIndex (avc::BlendMode m)
+    {
+        switch (m)
+        {
+            case avc::BlendMode::Normal: return 0;
+            case avc::BlendMode::Add: return 1;
+            case avc::BlendMode::Multiply: return 2;
+            case avc::BlendMode::Screen: return 3;
+            case avc::BlendMode::Overlay: return 4;
+            case avc::BlendMode::Darken: return 5;
+            case avc::BlendMode::Lighten: return 6;
+            case avc::BlendMode::Difference: return 7;
+        }
+        return 0;
+    }
+
+    struct Vertex
+    {
+        float x, y, z, w;
+        float u, v;
+    };
+
+    // Vier Ecken (oben links, oben rechts, unten rechts, unten links) einer Ebene in Clip-Koordinaten.
+    // Stage-Koordinaten: Ursprung in der Mitte, y nach oben, Pixel.
+    bool layerQuad (const avc::Geometry& g, bool custom, int mw, int mh, int stageW, int stageH, Vertex out[4])
+    {
+        if (mw <= 0 || mh <= 0 || stageW <= 0 || stageH <= 0)
+            return false;
+        double sx = 1.0, sy = 1.0;
+        double cl = 0, cr = 0, ct = 0, cb = 0;
+        const avc::FillMode mode = custom ? avc::FillMode::Custom : g.fill;
+        switch (mode)
+        {
+            case avc::FillMode::Fit: sx = sy = std::min ((double) stageW / mw, (double) stageH / mh); break;
+            case avc::FillMode::Fill: sx = sy = std::max ((double) stageW / mw, (double) stageH / mh); break;
+            case avc::FillMode::Stretch: sx = (double) stageW / mw; sy = (double) stageH / mh; break;
+            case avc::FillMode::Custom:
+                sx = g.scaleX;
+                sy = g.lockAspect ? g.scaleX : g.scaleY;
+                cl = std::clamp (g.cropLeft, 0.0, (double) mw);
+                cr = std::clamp (g.cropRight, 0.0, (double) mw - cl);
+                ct = std::clamp (g.cropTop, 0.0, (double) mh);
+                cb = std::clamp (g.cropBottom, 0.0, (double) mh - ct);
+                break;
+        }
+        if (cl + cr >= mw || ct + cb >= mh)
+            return false;
+
+        const double xs[4] = { -mw / 2.0 + cl, mw / 2.0 - cr, mw / 2.0 - cr, -mw / 2.0 + cl };
+        const double ys[4] = { mh / 2.0 - ct, mh / 2.0 - ct, -mh / 2.0 + cb, -mh / 2.0 + cb };
+        const double us[4] = { cl / mw, 1.0 - cr / mw, 1.0 - cr / mw, cl / mw };
+        const double vs[4] = { ct / mh, ct / mh, 1.0 - cb / mh, 1.0 - cb / mh };
+
+        const bool useGeo = mode == avc::FillMode::Custom;
+        const double deg = juce::MathConstants<double>::pi / 180.0;
+        const double ax = useGeo ? g.rotateX * deg : 0.0, ay = useGeo ? g.rotateY * deg : 0.0, az = useGeo ? g.rotateZ * deg : 0.0;
+        const double pivotX = useGeo ? g.anchorX : 0.0, pivotY = useGeo ? g.anchorY : 0.0;
+        const double tx = useGeo ? g.translateX : 0.0, ty = useGeo ? g.translateY : 0.0;
+        const double d = 2.0 * std::max (stageW, stageH); // Kameraabstand für die Perspektive
+
+        for (int i = 0; i < 4; ++i)
+        {
+            // um den Ankerpunkt skalieren und drehen
+            double x = (xs[i] - pivotX) * sx, y = (ys[i] - pivotY) * sy, z = 0.0;
+            double y1 = y * std::cos (ax) - z * std::sin (ax);
+            double z1 = y * std::sin (ax) + z * std::cos (ax);
+            double x2 = x * std::cos (ay) + z1 * std::sin (ay);
+            double z2 = -x * std::sin (ay) + z1 * std::cos (ay);
+            double x3 = x2 * std::cos (az) - y1 * std::sin (az);
+            double y3 = x2 * std::sin (az) + y1 * std::cos (az);
+            x = x3 + pivotX + tx;
+            y = y3 + pivotY + ty;
+            z = z2;
+            const double w = std::max (0.05, (d - z) / d);
+            out[i] = { (float) (x / (stageW / 2.0)), (float) (y / (stageH / 2.0)), 0.0f, (float) w,
+                       (float) us[i], (float) vs[i] };
+        }
+        // Clip-Koordinaten (x, y, 0, w): GL teilt durch w → perspektivisch richtige Darstellung und Texturierung
+        return true;
+    }
+
+    juce::Image renderTextImage (const avc::TextParams& t)
+    {
+        int flags = juce::Font::plain;
+        if (t.bold) flags |= juce::Font::bold;
+        if (t.italic) flags |= juce::Font::italic;
+        const float size = (float) std::clamp (t.fontSize, 1.0, 2000.0);
+        juce::Font font (juce::FontOptions().withName (juce::String::fromUTF8 (t.fontName.c_str())).withHeight (size).withStyleFlags (flags));
+
+        juce::AttributedString as;
+        juce::Justification just = juce::Justification::horizontallyCentred;
+        if (t.align == avc::TextAlign::Left) just = juce::Justification::left;
+        if (t.align == avc::TextAlign::Right) just = juce::Justification::right;
+        as.setJustification (just);
+        as.setLineSpacing ((float) std::max (0.0, (t.lineSpacing - 1.0) * size));
+        as.append (juce::String::fromUTF8 (t.text.c_str()), font, juce::Colour (t.color.r, t.color.g, t.color.b, t.color.a));
+
+        juce::TextLayout layout;
+        layout.createLayout (as, 16000.0f);
+        const int pad = (int) std::ceil (size * 0.1f);
+        const int w = std::clamp ((int) std::ceil (layout.getWidth()) + 2 * pad, 1, 16000);
+        const int h = std::clamp ((int) std::ceil (layout.getHeight()) + 2 * pad, 1, 16000);
+        juce::Image img (juce::Image::ARGB, w, h, true, juce::SoftwareImageType());
+        {
+            juce::Graphics g (img);
+            if (t.background.a > 0)
+                g.fillAll (juce::Colour (t.background.r, t.background.g, t.background.b, t.background.a));
+            layout.draw (g, juce::Rectangle<float> ((float) pad, (float) pad, (float) (w - 2 * pad), (float) (h - 2 * pad)));
+        }
+        return img;
+    }
+
+    // juce::Image (vormultipliziertes ARGB) → RGBA ohne Vormultiplikation
+    std::vector<std::uint8_t> imageToRgba (const juce::Image& img)
+    {
+        std::vector<std::uint8_t> out ((size_t) img.getWidth() * (size_t) img.getHeight() * 4);
+        juce::Image::BitmapData bd (img, juce::Image::BitmapData::readOnly);
+        size_t k = 0;
+        for (int y = 0; y < img.getHeight(); ++y)
+            for (int x = 0; x < img.getWidth(); ++x)
+            {
+                const juce::Colour c = bd.getPixelColour (x, y); // liefert nicht vormultiplizierte Farbe
+                out[k++] = c.getRed();
+                out[k++] = c.getGreen();
+                out[k++] = c.getBlue();
+                out[k++] = c.getAlpha();
+            }
+        return out;
+    }
+} // namespace
+
+// ------------------------------------------------------------------ GPU-Zustand
+
+struct StageView::Gpu
+{
+    struct Tex
+    {
+        GLuint id = 0;
+        int w = 0, h = 0;
+        std::uint64_t version = 0;
+        bool used = false;
+    };
+
+    std::unique_ptr<juce::OpenGLShaderProgram> shader;
+    std::unique_ptr<juce::OpenGLShaderProgram::Attribute> aPos, aUv;
+    std::unique_ptr<juce::OpenGLShaderProgram::Uniform> uSrc, uBg, uBgSize, uOpacity, uMode;
+    GLuint vbo = 0;
+    juce::OpenGLFrameBuffer fb[2];
+    int fbW = 0, fbH = 0;
+    int current = 0;
+    std::map<avc::InstanceId, Tex> textures;
+
+    void upload (Tex& t, int w, int h, const std::uint8_t* rgba)
+    {
+        if (t.id == 0)
+            glGenTextures (1, &t.id);
+        glBindTexture (GL_TEXTURE_2D, t.id);
+        glPixelStorei (GL_UNPACK_ALIGNMENT, 1);
+        if (t.w != w || t.h != h)
+        {
+            glTexImage2D (GL_TEXTURE_2D, 0, GL_RGBA, w, h, 0, GL_RGBA, GL_UNSIGNED_BYTE, rgba);
+            glTexParameteri (GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
+            glTexParameteri (GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
+            t.w = w;
+            t.h = h;
+        }
+        else
+            glTexSubImage2D (GL_TEXTURE_2D, 0, 0, 0, w, h, GL_RGBA, GL_UNSIGNED_BYTE, rgba);
+    }
+
+    void draw (const Vertex v[4])
+    {
+        glBindBuffer (GL_ARRAY_BUFFER, vbo);
+        glBufferData (GL_ARRAY_BUFFER, (GLsizeiptr) (sizeof (Vertex) * 4), v, GL_STREAM_DRAW);
+        glVertexAttribPointer ((GLuint) aPos->attributeID, 4, GL_FLOAT, GL_FALSE, sizeof (Vertex), nullptr);
+        glEnableVertexAttribArray ((GLuint) aPos->attributeID);
+        glVertexAttribPointer ((GLuint) aUv->attributeID, 2, GL_FLOAT, GL_FALSE, sizeof (Vertex), (const void*) (4 * sizeof (float)));
+        glEnableVertexAttribArray ((GLuint) aUv->attributeID);
+        glDrawArrays (GL_TRIANGLE_FAN, 0, 4);
+        glDisableVertexAttribArray ((GLuint) aPos->attributeID);
+        glDisableVertexAttribArray ((GLuint) aUv->attributeID);
+    }
+
+    // Bildschirmfüllendes Rechteck mit FBO-Texturkoordinaten (Ursprung unten links)
+    static void fullQuad (Vertex v[4], float u0 = 0, float v0 = 0, float u1 = 1, float v1 = 1)
+    {
+        v[0] = { -1, 1, 0, 1, u0, v1 };
+        v[1] = { 1, 1, 0, 1, u1, v1 };
+        v[2] = { 1, -1, 0, 1, u1, v0 };
+        v[3] = { -1, -1, 0, 1, u0, v0 };
+    }
+
+    void release ()
+    {
+        for (auto& [id, t] : textures)
+            if (t.id != 0) glDeleteTextures (1, &t.id);
+        textures.clear();
+        if (vbo != 0) glDeleteBuffers (1, &vbo);
+        vbo = 0;
+        fb[0].release();
+        fb[1].release();
+        fbW = fbH = 0;
+        aPos.reset(); aUv.reset(); uSrc.reset(); uBg.reset(); uBgSize.reset(); uOpacity.reset(); uMode.reset();
+        shader.reset();
+    }
+};
+
+// ------------------------------------------------------------------ StageView
+
+StageView::StageView (VideoEngine& e, EngineClock& c, const avc::VideoStage& stage, juce::Rectangle<int> r, bool monitor)
+    : engine (e), clock (c), isMonitor (monitor)
+{
+    setStage (stage, r);
+    setOpaque (true);
+    context.setRenderer (this);
+    context.setContinuousRepainting (true);
+    context.setComponentPaintingEnabled (monitor);
+    context.attachTo (*this);
+}
+
+StageView::~StageView()
+{
+    context.detach();
+}
+
+void StageView::setStage (const avc::VideoStage& stage, juce::Rectangle<int> r)
+{
+    const juce::ScopedLock sl (stageLock);
+    stageIdent = stage.id;
+    stageW = std::max (16, stage.width);
+    stageH = std::max (16, stage.height);
+    region = r.isEmpty() ? juce::Rectangle<int> (0, 0, stageW, stageH) : r.getIntersection ({ 0, 0, stageW, stageH });
+    if (region.isEmpty()) region = { 0, 0, stageW, stageH };
+    stageName = juce::String::fromUTF8 (stage.name.c_str());
+}
+
+void StageView::paint (juce::Graphics& g)
+{
+    if (! isMonitor)
+        return;
+    // Beschriftung über der OpenGL-Ausgabe
+    g.setColour (juce::Colours::white.withAlpha (0.7f));
+    g.setFont (juce::FontOptions (12.0f));
+    g.drawText (stageName, getLocalBounds().reduced (6, 4), juce::Justification::topLeft);
+    g.setColour (juce::Colours::grey.withAlpha (0.6f));
+    g.drawRect (getLocalBounds());
+}
+
+void StageView::newOpenGLContextCreated ()
+{
+    gpu = std::make_unique<Gpu>();
+    auto sh = std::make_unique<juce::OpenGLShaderProgram> (context);
+    if (! sh->addVertexShader (juce::OpenGLHelpers::translateVertexShaderToV3 (kVertexShader))
+        || ! sh->addFragmentShader (juce::OpenGLHelpers::translateFragmentShaderToV3 (kFragmentShader))
+        || ! sh->link())
+    {
+        DBG ("Stage-Shader: " << sh->getLastError());
+        return;
+    }
+    gpu->shader = std::move (sh);
+    gpu->aPos = std::make_unique<juce::OpenGLShaderProgram::Attribute> (*gpu->shader, "position");
+    gpu->aUv = std::make_unique<juce::OpenGLShaderProgram::Attribute> (*gpu->shader, "texCoord");
+    gpu->uSrc = std::make_unique<juce::OpenGLShaderProgram::Uniform> (*gpu->shader, "src");
+    gpu->uBg = std::make_unique<juce::OpenGLShaderProgram::Uniform> (*gpu->shader, "bg");
+    gpu->uBgSize = std::make_unique<juce::OpenGLShaderProgram::Uniform> (*gpu->shader, "bgSize");
+    gpu->uOpacity = std::make_unique<juce::OpenGLShaderProgram::Uniform> (*gpu->shader, "opacity");
+    gpu->uMode = std::make_unique<juce::OpenGLShaderProgram::Uniform> (*gpu->shader, "mode");
+    glGenBuffers (1, &gpu->vbo);
+    context.setSwapInterval (1);
+}
+
+void StageView::openGLContextClosing ()
+{
+    if (gpu) gpu->release();
+    gpu.reset();
+}
+
+void StageView::renderOpenGL ()
+{
+    const double scale = context.getRenderingScale();
+    const int vw = juce::roundToInt (scale * getWidth()), vh = juce::roundToInt (scale * getHeight());
+    glViewport (0, 0, vw, vh);
+    glClearColor (0, 0, 0, 1);
+    glClear (GL_COLOR_BUFFER_BIT);
+    if (gpu == nullptr || gpu->shader == nullptr || vw <= 0 || vh <= 0)
+        return;
+
+    std::string id;
+    int W, H;
+    juce::Rectangle<int> reg;
+    {
+        const juce::ScopedLock sl (stageLock);
+        id = stageIdent;
+        W = stageW;
+        H = stageH;
+        reg = region;
+    }
+
+    auto& g = *gpu;
+    if (g.fbW != W || g.fbH != H)
+    {
+        g.fb[0].release();
+        g.fb[1].release();
+        if (! g.fb[0].initialise (context, W, H) || ! g.fb[1].initialise (context, W, H))
+            return;
+        g.fbW = W;
+        g.fbH = H;
+    }
+
+    const auto layers = engine.layersFor (id, clock.now());
+
+    g.current = 0;
+    g.fb[0].makeCurrentRenderingTarget();
+    glViewport (0, 0, W, H);
+    glClearColor (0, 0, 0, 1);
+    glClear (GL_COLOR_BUFFER_BIT);
+    g.fb[0].releaseAsRenderingTarget();
+
+    g.shader->use();
+    g.uSrc->set (0);
+    g.uBg->set (1);
+    g.uBgSize->set ((GLfloat) W, (GLfloat) H);
+
+    for (auto& [tid, t] : g.textures)
+        t.used = false;
+
+    for (const auto& l : layers)
+    {
+        if (l.opacity <= 0.0)
+            continue;
+        auto& tex = g.textures[l.id];
+        tex.used = true;
+        int mw = 0, mh = 0;
+        if (l.frame)
+        {
+            if (tex.version != l.frame->serial || tex.id == 0)
+            {
+                g.upload (tex, l.frame->width, l.frame->height, l.frame->rgba.data());
+                tex.version = l.frame->serial;
+            }
+            mw = l.frame->width;
+            mh = l.frame->height;
+        }
+        else if (l.text)
+        {
+            if (tex.version != l.textVersion || tex.id == 0)
+            {
+                const juce::Image img = renderTextImage (*l.text);
+                const auto rgba = imageToRgba (img);
+                g.upload (tex, img.getWidth(), img.getHeight(), rgba.data());
+                tex.version = l.textVersion;
+            }
+            mw = tex.w;
+            mh = tex.h;
+        }
+        else
+            continue;
+
+        Vertex quad[4];
+        if (! layerQuad (l.geometry, l.text != nullptr, mw, mh, W, H, quad))
+            continue;
+
+        glActiveTexture (GL_TEXTURE0);
+        glBindTexture (GL_TEXTURE_2D, tex.id);
+        const GLint filter = l.smooth ? GL_LINEAR : GL_NEAREST;
+        glTexParameteri (GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, filter);
+        glTexParameteri (GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, filter);
+        g.uOpacity->set ((GLfloat) l.opacity);
+
+        const int mode = blendIndex (l.blend);
+        if (mode == 0)
+        {
+            g.fb[g.current].makeCurrentRenderingTarget();
+            glViewport (0, 0, W, H);
+            glEnable (GL_BLEND);
+            glBlendFunc (GL_ONE, GL_ONE_MINUS_SRC_ALPHA);
+            g.uMode->set (0);
+            g.draw (quad);
+            glDisable (GL_BLEND);
+            g.fb[g.current].releaseAsRenderingTarget();
+        }
+        else
+        {
+            // Ping-Pong: Hintergrund kopieren, dann die Ebene mit dem Blend-Shader darüberlegen
+            const int other = 1 - g.current;
+            g.fb[other].makeCurrentRenderingTarget();
+            glViewport (0, 0, W, H);
+            glDisable (GL_BLEND);
+            glActiveTexture (GL_TEXTURE0);
+            glBindTexture (GL_TEXTURE_2D, g.fb[g.current].getTextureID());
+            g.uMode->set (-1);
+            Vertex full[4];
+            Gpu::fullQuad (full);
+            g.draw (full);
+            glActiveTexture (GL_TEXTURE1);
+            glBindTexture (GL_TEXTURE_2D, g.fb[g.current].getTextureID());
+            glActiveTexture (GL_TEXTURE0);
+            glBindTexture (GL_TEXTURE_2D, tex.id);
+            g.uMode->set (mode);
+            g.draw (quad);
+            g.fb[other].releaseAsRenderingTarget();
+            g.current = other;
+        }
+    }
+
+    // nicht mehr benutzte Texturen freigeben
+    for (auto it = g.textures.begin(); it != g.textures.end();)
+    {
+        if (! it->second.used)
+        {
+            if (it->second.id != 0) glDeleteTextures (1, &it->second.id);
+            it = g.textures.erase (it);
+        }
+        else
+            ++it;
+    }
+
+    // Stage (bzw. Ausschnitt) seitenrichtig in das Fenster einpassen
+    glViewport (0, 0, vw, vh);
+    const double rw = reg.getWidth(), rh = reg.getHeight();
+    const double s = std::min (vw / rw, vh / rh);
+    const int dw = juce::roundToInt (rw * s), dh = juce::roundToInt (rh * s);
+    glViewport ((vw - dw) / 2, (vh - dh) / 2, dw, dh);
+    glActiveTexture (GL_TEXTURE0);
+    glBindTexture (GL_TEXTURE_2D, g.fb[g.current].getTextureID());
+    glTexParameteri (GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
+    glTexParameteri (GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
+    g.uMode->set (-1);
+    Vertex out[4];
+    Gpu::fullQuad (out, (float) (reg.getX() / (double) W), (float) (1.0 - reg.getBottom() / (double) H),
+                   (float) (reg.getRight() / (double) W), (float) (1.0 - reg.getY() / (double) H));
+    g.draw (out);
+}
+
+// ------------------------------------------------------------------ StageManager
+
+class StageManager::OutputWindow : public juce::Component
+{
+public:
+    OutputWindow (VideoEngine& e, EngineClock& c, const avc::VideoStage& stage, const avc::StageOutput& o, juce::Rectangle<int> screen)
+        : view (e, c, stage, juce::Rectangle<int> (o.x, o.y, o.width, o.height), false)
+    {
+        setOpaque (true);
+        addAndMakeVisible (view);
+        setMouseCursor (juce::MouseCursor::NoCursor);
+        setBounds (screen);
+        addToDesktop (0); // randlos, ohne Titelleiste
+        setAlwaysOnTop (true);
+    }
+    void resized () override { view.setBounds (getLocalBounds()); }
+    void paint (juce::Graphics& g) override { g.fillAll (juce::Colours::black); }
+
+private:
+    StageView view;
+};
+
+StageManager::StageManager (VideoEngine& e, EngineClock& c) : engine (e), clock (c) {}
+
+StageManager::~StageManager()
+{
+    windows.clear();
+}
+
+namespace
+{
+    // Bildschirme in fester Reihenfolge: Hauptbildschirm zuerst
+    std::vector<const juce::Displays::Display*> orderedDisplays ()
+    {
+        std::vector<const juce::Displays::Display*> out;
+        const auto& displays = juce::Desktop::getInstance().getDisplays();
+        if (auto* p = displays.getPrimaryDisplay())
+            out.push_back (p);
+        for (auto& d : displays.displays)
+            if (! d.isMain)
+                out.push_back (&d);
+        return out;
+    }
+}
+
+juce::StringArray StageManager::displayNames ()
+{
+    juce::StringArray names;
+    int i = 0;
+    for (auto* d : orderedDisplays())
+    {
+        const auto r = d->logicalBounds;
+        names.add ((i == 0 ? juce::String::fromUTF8 ("Hauptbildschirm") : juce::String::fromUTF8 ("Bildschirm ") + juce::String (i + 1))
+                   + " (" + juce::String (juce::roundToInt (r.getWidth() * d->scale)) + juce::String::fromUTF8 ("×")
+                   + juce::String (juce::roundToInt (r.getHeight() * d->scale)) + ")");
+        ++i;
+    }
+    return names;
+}
+
+void StageManager::configure (const std::vector<avc::VideoStage>& s)
+{
+    stages = s;
+    engine.setStages (s);
+    rebuild();
+}
+
+void StageManager::setOutputsVisible (bool visible)
+{
+    if (outputsVisible == visible) return;
+    outputsVisible = visible;
+    rebuild();
+}
+
+void StageManager::rebuild ()
+{
+    windows.clear();
+    if (! outputsVisible)
+        return;
+    const auto displays = orderedDisplays();
+    for (auto& st : stages)
+        for (auto& o : st.outputs)
+        {
+            if (o.displayIndex < 0 || o.displayIndex >= (int) displays.size())
+                continue;
+            const auto screen = (o.fullscreen ? displays[(size_t) o.displayIndex]->logicalBounds
+                                              : displays[(size_t) o.displayIndex]->userBounds.withSizeKeepingCentre (960.0f, 540.0f)).toNearestInt();
+            windows.push_back (std::make_unique<OutputWindow> (engine, clock, st, o, screen));
+            windows.back()->setVisible (true);
+        }
+}
+
+juce::Component* StageManager::createMonitor (const std::string& stageId)
+{
+    for (auto& st : stages)
+        if (st.id == stageId)
+            return new StageView (engine, clock, st, {}, true);
+    return nullptr;
+}
+} // namespace avc::media

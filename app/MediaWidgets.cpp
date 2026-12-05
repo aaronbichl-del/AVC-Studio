@@ -1,0 +1,405 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+#include "MediaWidgets.h"
+
+namespace avc::ui
+{
+// ===================================================================== Pegelmatrix
+
+LevelsMatrix::LevelsMatrix (Inspector& i, bool video) : inspector (i), isVideo (video)
+{
+    reload();
+}
+
+void LevelsMatrix::reload ()
+{
+    app::ShowController::Guard g (inspector.controller.modelLock());
+    const Cue* c = inspector.controller.workspace().find (inspector.cueId);
+    if (c == nullptr) return;
+    const auto& patchId = isVideo ? c->video.patch : c->audio.patch;
+    const AudioPatch* p = inspector.controller.workspace().findPatch (patchId);
+    numOut = p != nullptr ? p->cueOutputs : 2;
+    outNames = p != nullptr ? p->outputNames : std::vector<std::string> {};
+    numIn = isVideo ? 0 : std::clamp (c->audio.fileChannels > 0 ? c->audio.fileChannels : 2, 1, media::kMaxFileChannels);
+    mainDb = isVideo ? c->video.mainDb : c->audio.mainDb;
+    const auto& outs = isVideo ? c->video.outputDb : c->audio.outputDb;
+    outDb.assign ((size_t) numOut, 0.0);
+    for (int o = 0; o < numOut && o < (int) outs.size(); ++o) outDb[(size_t) o] = outs[(size_t) o];
+    xp.assign ((size_t) numIn, std::vector<double> ((size_t) numOut, kSilentDb));
+    if (! isVideo)
+    {
+        if (c->audio.crosspoints.empty())
+        {
+            if (numIn == 1) { xp[0][0] = 0.0; if (numOut > 1) xp[0][1] = 0.0; }
+            else for (int k = 0; k < std::min (numIn, numOut); ++k) xp[(size_t) k][(size_t) k] = 0.0;
+        }
+        else
+            for (auto& x : c->audio.crosspoints)
+                if (x.input >= 0 && x.input < numIn && x.output >= 0 && x.output < numOut)
+                    xp[(size_t) x.input][(size_t) x.output] = x.db;
+    }
+    setSize (getWidth(), preferredHeight());
+    repaint();
+}
+
+int LevelsMatrix::preferredHeight () const { return (2 + numIn) * kCellH + 8; }
+
+juce::Rectangle<int> LevelsMatrix::cellBounds (Cell c) const
+{
+    const int x = kLabelW + (c.col + 1) * kCellW;
+    const int y = kCellH + (c.row + 1) * kCellH;
+    return { x, y, kCellW - 2, kCellH - 2 };
+}
+
+LevelsMatrix::Cell LevelsMatrix::cellAt (juce::Point<int> p) const
+{
+    Cell c;
+    if (p.x < kLabelW || p.y < kCellH) return c;
+    c.col = (p.x - kLabelW) / kCellW - 1;
+    c.row = (p.y - kCellH) / kCellH - 1;
+    if (c.col >= numOut || c.row >= numIn) return {};
+    return c;
+}
+
+double LevelsMatrix::valueOf (Cell c) const
+{
+    if (c.row == -1) return c.col < 0 ? mainDb : outDb[(size_t) c.col];
+    return xp[(size_t) c.row][(size_t) c.col];
+}
+
+void LevelsMatrix::setValue (Cell cell, double db, bool merge)
+{
+    if (inspector.controller.showMode) return;
+    db = std::isfinite (db) ? juce::jlimit (-150.0, 24.0, db) : kSilentDb;
+    const bool vid = isVideo;
+    const int nIn = numIn, nOut = numOut;
+    auto matrix = xp;
+    if (cell.row >= 0) matrix[(size_t) cell.row][(size_t) cell.col] = db;
+    inspector.write (tr ("Pegel ändern"), [=] (Cue& c)
+    {
+        if (cell.row == -1 && cell.col == -1)
+        {
+            (vid ? c.video.mainDb : c.audio.mainDb) = db;
+            return;
+        }
+        if (cell.row == -1)
+        {
+            auto& outs = vid ? c.video.outputDb : c.audio.outputDb;
+            if ((int) outs.size() <= cell.col) outs.resize ((size_t) cell.col + 1, 0.0);
+            outs[(size_t) cell.col] = db;
+            return;
+        }
+        // Matrix: komplette Matrix ausdrücklich speichern
+        c.audio.crosspoints.clear();
+        for (int i = 0; i < nIn; ++i)
+            for (int o = 0; o < nOut; ++o)
+                if (std::isfinite (matrix[(size_t) i][(size_t) o]))
+                    c.audio.crosspoints.push_back ({ i, o, matrix[(size_t) i][(size_t) o] });
+    }, merge ? this : nullptr);
+    reload();
+}
+
+void LevelsMatrix::paint (juce::Graphics& g)
+{
+    g.setFont (uiFont (12.0f));
+    g.setColour (colours::textDim);
+    for (int o = -1; o < numOut; ++o)
+    {
+        auto r = juce::Rectangle<int> (kLabelW + (o + 1) * kCellW, 0, kCellW - 2, kCellH);
+        juce::String t = o < 0 ? tr ("Haupt") : (o < (int) outNames.size() && ! outNames[(size_t) o].empty()
+                                                     ? juce::String::fromUTF8 (outNames[(size_t) o].c_str()) : juce::String (o + 1));
+        g.drawText (t, r, juce::Justification::centred, true);
+    }
+    for (int i = -1; i < numIn; ++i)
+    {
+        auto r = juce::Rectangle<int> (0, kCellH + (i + 1) * kCellH, kLabelW - 6, kCellH);
+        g.setColour (colours::textDim);
+        g.drawText (i < 0 ? tr ("Pegel") : tr ("Kanal ") + juce::String (i + 1), r, juce::Justification::centredRight);
+        for (int o = -1; o < numOut; ++o)
+        {
+            Cell c { i, o };
+            if (! c.valid()) continue;
+            auto b = cellBounds (c);
+            const double v = valueOf (c);
+            const bool on = std::isfinite (v);
+            g.setColour (i < 0 ? colours::panelLight : (on ? colours::accent.withAlpha (0.35f) : colours::background));
+            g.fillRoundedRectangle (b.toFloat(), 3.0f);
+            g.setColour (colours::outline);
+            g.drawRoundedRectangle (b.toFloat(), 3.0f, 1.0f);
+            g.setColour (on ? colours::text : colours::textDim);
+            g.drawText (formatDb (v), b, juce::Justification::centred);
+        }
+    }
+}
+
+void LevelsMatrix::mouseDown (const juce::MouseEvent& e)
+{
+    dragCell = cellAt (e.getPosition());
+    if (! dragCell.valid()) return;
+    dragStartDb = valueOf (dragCell);
+    if (e.mods.isAltDown())
+    {
+        setValue (dragCell, std::isfinite (dragStartDb) ? kSilentDb : 0.0, false);
+        dragCell = {};
+    }
+}
+
+void LevelsMatrix::mouseDrag (const juce::MouseEvent& e)
+{
+    if (! dragCell.valid()) return;
+    const double start = std::isfinite (dragStartDb) ? dragStartDb : -60.0;
+    double v = start - e.getDistanceFromDragStartY() * (e.mods.isShiftDown() ? 0.1 : 0.5);
+    v = std::round (v * 10.0) / 10.0;
+    if (v < -60.0) v = kSilentDb;
+    if (v > 0.0 && start <= 0.0) v = 0.0; // Ziehen stoppt bei 0 dB (eintippen erlaubt mehr)
+    setValue (dragCell, v, true);
+}
+
+void LevelsMatrix::mouseUp (const juce::MouseEvent&) { dragCell = {}; }
+
+void LevelsMatrix::mouseDoubleClick (const juce::MouseEvent& e)
+{
+    const Cell c = cellAt (e.getPosition());
+    if (! c.valid() || inspector.controller.showMode) return;
+    editor = std::make_unique<juce::TextEditor>();
+    editor->setBounds (cellBounds (c));
+    editor->setText (formatDb (valueOf (c)), false);
+    editor->selectAll();
+    editor->setJustification (juce::Justification::centred);
+    addAndMakeVisible (*editor);
+    editor->grabKeyboardFocus();
+    auto done = [this, c] (bool apply)
+    {
+        if (editor == nullptr) return;
+        double v;
+        if (apply && parseDb (editor->getText(), v))
+            setValue (c, v, false);
+        juce::MessageManager::callAsync ([safe = juce::Component::SafePointer<LevelsMatrix> (this)] { if (safe) safe->editor.reset(); });
+    };
+    editor->onReturnKey = [done] { done (true); };
+    editor->onFocusLost = [done] { done (true); };
+    editor->onEscapeKey = [done] { done (false); };
+}
+
+// ===================================================================== Wellenform
+
+WaveformView::WaveformView (Inspector& i) : inspector (i)
+{
+    reload();
+    startTimerHz (25);
+}
+
+void WaveformView::reload ()
+{
+    {
+        app::ShowController::Guard g (inspector.controller.modelLock());
+        const Cue* c = inspector.controller.workspace().find (inspector.cueId);
+        if (c == nullptr) return;
+        file = c->type == CueType::Video ? c->video.file : c->audio.file;
+        timing = c->type == CueType::Video ? c->video.timing : c->audio.timing;
+    }
+    repaint();
+}
+
+void WaveformView::computePeaks ()
+{
+    peaks.clear();
+    peaksFor = data;
+    peaksWidth = getWidth();
+    if (data == nullptr || getWidth() <= 0) return;
+    const int w = getWidth();
+    const juce::int64 n = data->numFrames();
+    peaks.resize ((size_t) w);
+    for (int x = 0; x < w; ++x)
+    {
+        const juce::int64 a = n * x / w, b = std::max (a + 1, n * (x + 1) / w);
+        float lo = 0, hi = 0;
+        const juce::int64 step = std::max<juce::int64> (1, (b - a) / 256); // grob abtasten, reicht für die Anzeige
+        for (int ch = 0; ch < data->numChannels(); ++ch)
+        {
+            const float* s = data->samples.getReadPointer (ch);
+            for (juce::int64 k = a; k < b; k += step)
+            {
+                lo = std::min (lo, s[k]);
+                hi = std::max (hi, s[k]);
+            }
+        }
+        peaks[(size_t) x] = { lo, hi };
+    }
+}
+
+double WaveformView::xToTime (float x) const
+{
+    const double d = timing.fileDuration > 0 ? timing.fileDuration : 1.0;
+    return juce::jlimit (0.0, d, x / (double) std::max (1, getWidth()) * d);
+}
+
+float WaveformView::timeToX (double t) const
+{
+    const double d = timing.fileDuration > 0 ? timing.fileDuration : 1.0;
+    return (float) (t / d * getWidth());
+}
+
+void WaveformView::paint (juce::Graphics& g)
+{
+    auto r = getLocalBounds().toFloat();
+    g.setColour (colours::background);
+    g.fillRoundedRectangle (r, 4.0f);
+    if (data == nullptr)
+    {
+        g.setColour (colours::textDim);
+        g.setFont (uiFont (13.0f));
+        g.drawText (file.empty() ? tr ("Keine Datei") : tr ("Wellenform wird geladen …"), getLocalBounds(), juce::Justification::centred);
+        return;
+    }
+    if (peaksFor != data || peaksWidth != getWidth())
+        computePeaks();
+
+    const float mid = r.getCentreY(), half = r.getHeight() * 0.45f;
+    const double end = timing.effectiveEnd();
+    const float xs = timeToX (timing.startTime), xe = timeToX (end);
+    g.setColour (colours::accent.withAlpha (0.7f));
+    for (int x = 0; x < (int) peaks.size(); ++x)
+    {
+        const bool inside = x >= xs && x <= xe;
+        g.setColour (inside ? colours::go.withAlpha (0.8f) : colours::textDim.withAlpha (0.35f));
+        g.drawVerticalLine (x, mid - peaks[(size_t) x].second * half, mid - peaks[(size_t) x].first * half + 1.0f);
+    }
+    // ausgeblendete Bereiche
+    g.setColour (juce::Colours::black.withAlpha (0.45f));
+    g.fillRect (0.0f, 0.0f, xs, r.getHeight());
+    g.fillRect (xe, 0.0f, r.getWidth() - xe, r.getHeight());
+    // Start/Ende
+    g.setColour (colours::go);
+    g.fillRect (xs - 1.0f, 0.0f, 2.0f, r.getHeight());
+    g.setColour (colours::panic);
+    g.fillRect (xe - 1.0f, 0.0f, 2.0f, r.getHeight());
+    // Slices
+    g.setFont (uiFont (11.0f, true));
+    double prev = timing.startTime;
+    for (size_t i = 0; i <= timing.sliceMarkers.size(); ++i)
+    {
+        const double m = i < timing.sliceMarkers.size() ? timing.sliceMarkers[i] : end;
+        const int cnt = i < timing.sliceCounts.size() ? timing.sliceCounts[i] : 1;
+        if (i < timing.sliceMarkers.size())
+        {
+            g.setColour (colours::preWait);
+            g.fillRect (timeToX (m) - 1.0f, 0.0f, 2.0f, r.getHeight());
+        }
+        if (! timing.sliceMarkers.empty())
+        {
+            g.setColour (colours::preWait);
+            g.drawText (cnt < 0 ? juce::String::fromUTF8 ("∞") : juce::String (cnt) + "x",
+                        juce::Rectangle<float> (timeToX (prev), 2.0f, timeToX (m) - timeToX (prev), 14.0f), juce::Justification::centred);
+        }
+        prev = m;
+    }
+    if (playPos >= 0.0)
+    {
+        g.setColour (juce::Colours::white);
+        g.fillRect (timeToX (playPos) - 1.0f, 0.0f, 2.0f, r.getHeight());
+    }
+}
+
+void WaveformView::timerCallback ()
+{
+    if (data == nullptr && ! file.empty())
+    {
+        data = inspector.controller.files().get (file);
+        if (data != nullptr) repaint();
+    }
+    else if (data != nullptr && data->path != file)
+    {
+        data = nullptr;
+        repaint();
+    }
+    // Abspielposition des laufenden Cues
+    double pos = -1.0;
+    {
+        app::ShowController::Guard g (inspector.controller.modelLock());
+        for (auto& ri : inspector.controller.engine().running (inspector.controller.now()))
+            if (ri.cue == inspector.cueId && ri.phase == RunPhase::Action)
+            {
+                PlaybackProgram p;
+                p.setup (timing);
+                p.seek (ri.actionElapsed * timing.rate);
+                pos = p.position();
+            }
+    }
+    if (pos != playPos)
+    {
+        playPos = pos;
+        repaint();
+    }
+}
+
+void WaveformView::mouseDown (const juce::MouseEvent& e)
+{
+    dragging = 0;
+    if (inspector.controller.showMode) return;
+    const float x = (float) e.x;
+    auto near = [&] (double t) { return std::abs (timeToX (t) - x) < 6.0f; };
+    if (e.mods.isPopupMenu())
+    {
+        for (size_t i = 0; i < timing.sliceMarkers.size(); ++i)
+            if (near (timing.sliceMarkers[i]))
+            {
+                inspector.write (tr ("Slice entfernen"), [i] (Cue& c)
+                {
+                    auto& t = c.type == CueType::Video ? c.video.timing : c.audio.timing;
+                    if (i < t.sliceMarkers.size()) t.sliceMarkers.erase (t.sliceMarkers.begin() + (long) i);
+                    if (i + 1 < t.sliceCounts.size()) t.sliceCounts.erase (t.sliceCounts.begin() + (long) i + 1);
+                }, nullptr, false);
+                return;
+            }
+        return;
+    }
+    if (near (timing.startTime)) dragging = 1;
+    else if (near (timing.effectiveEnd())) dragging = 2;
+    else
+        for (size_t i = 0; i < timing.sliceMarkers.size(); ++i)
+            if (near (timing.sliceMarkers[i])) dragging = 3 + (int) i;
+}
+
+void WaveformView::mouseDrag (const juce::MouseEvent& e)
+{
+    if (dragging == 0) return;
+    const double t = xToTime ((float) e.x);
+    const int which = dragging;
+    inspector.write (tr ("Zeitmarke verschieben"), [which, t] (Cue& c)
+    {
+        auto& tm = c.type == CueType::Video ? c.video.timing : c.audio.timing;
+        if (which == 1) tm.startTime = std::min (t, tm.effectiveEnd() - 0.01);
+        else if (which == 2) tm.endTime = std::max (t, tm.startTime + 0.01);
+        else if ((size_t) (which - 3) < tm.sliceMarkers.size())
+        {
+            tm.sliceMarkers[(size_t) (which - 3)] = t;
+            std::sort (tm.sliceMarkers.begin(), tm.sliceMarkers.end());
+        }
+    }, this, false);
+    reload();
+}
+
+void WaveformView::mouseUp (const juce::MouseEvent&) { dragging = 0; }
+
+void WaveformView::mouseDoubleClick (const juce::MouseEvent& e)
+{
+    if (inspector.controller.showMode) return;
+    const double t = xToTime ((float) e.x);
+    inspector.write (tr ("Slice hinzufügen"), [t] (Cue& c)
+    {
+        auto& tm = c.type == CueType::Video ? c.video.timing : c.audio.timing;
+        if (t <= tm.startTime || t >= tm.effectiveEnd()) return;
+        for (double m : tm.sliceMarkers)
+            if (std::abs (m - t) < 0.05) return;
+        // Wiederholungen: bestehende Zuordnung beibehalten, neuer Abschnitt erbt die Zahl des geteilten Abschnitts
+        std::vector<int> counts = tm.sliceCounts;
+        counts.resize (tm.sliceMarkers.size() + 1, 1);
+        size_t idx = 0;
+        while (idx < tm.sliceMarkers.size() && tm.sliceMarkers[idx] < t) ++idx;
+        tm.sliceMarkers.insert (tm.sliceMarkers.begin() + (long) idx, t);
+        counts.insert (counts.begin() + (long) idx, counts[idx]);
+        tm.sliceCounts = counts;
+    }, nullptr, false);
+    reload();
+}
+} // namespace avc::ui

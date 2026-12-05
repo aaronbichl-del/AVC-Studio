@@ -1,0 +1,75 @@
+// AVC Studio – OpenGL-Ausgabe der Video-Stages (Vollbildfenster und Vorschau)
+// SPDX-License-Identifier: AGPL-3.0-or-later
+#pragma once
+
+#include <juce_gui_basics/juce_gui_basics.h>
+#include <juce_opengl/juce_opengl.h>
+
+#include "audio/EngineClock.h"
+#include "video/VideoEngine.h"
+
+#include <memory>
+#include <string>
+#include <vector>
+
+namespace avc::media
+{
+// Zeichnet eine Stage per OpenGL: Ebenen in ein Bild in Stage-Auflösung rendern
+// (Geometrie, Deckkraft, Blend-Modes), danach skaliert in die Komponente ausgeben.
+class StageView : public juce::Component, private juce::OpenGLRenderer
+{
+public:
+    // region: Ausschnitt der Stage in Pixeln (leer = ganze Stage); monitor: Vorschau mit Rahmen
+    StageView (VideoEngine& engine, EngineClock& clock, const avc::VideoStage& stage,
+               juce::Rectangle<int> region, bool monitor);
+    ~StageView() override;
+
+    void setStage (const avc::VideoStage& stage, juce::Rectangle<int> region);
+    const std::string& stageId () const { return stageIdent; }
+    void paint (juce::Graphics&) override;
+
+private:
+    void newOpenGLContextCreated () override;
+    void renderOpenGL () override;
+    void openGLContextClosing () override;
+
+    struct Gpu;
+    std::unique_ptr<Gpu> gpu;
+
+    VideoEngine& engine;
+    EngineClock& clock;
+    juce::OpenGLContext context;
+    juce::CriticalSection stageLock;
+    std::string stageIdent;
+    int stageW = 1920, stageH = 1080;
+    juce::Rectangle<int> region;
+    bool isMonitor;
+    juce::String stageName;
+};
+
+// Verwaltet die Ausgabefenster aller Stages
+class StageManager
+{
+public:
+    StageManager (VideoEngine& engine, EngineClock& clock);
+    ~StageManager();
+
+    void configure (const std::vector<avc::VideoStage>& stages);
+    void setOutputsVisible (bool visible);
+    bool areOutputsVisible () const { return outputsVisible; }
+    // Eingebettete Vorschau einer Stage; der Aufrufer besitzt die Komponente
+    juce::Component* createMonitor (const std::string& stageId);
+    // Für den Einstellungsdialog: Namen der Bildschirme (Index 0 = Hauptbildschirm)
+    static juce::StringArray displayNames ();
+
+private:
+    class OutputWindow;
+    void rebuild ();
+
+    VideoEngine& engine;
+    EngineClock& clock;
+    std::vector<avc::VideoStage> stages;
+    std::vector<std::unique_ptr<OutputWindow>> windows;
+    bool outputsVisible = false;
+};
+} // namespace avc::media

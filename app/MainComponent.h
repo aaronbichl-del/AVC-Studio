@@ -1,0 +1,84 @@
+// AVC Studio – Hauptfenster: GO-Leiste, Listen, Cue-Liste/Cart, laufende Cues, Inspector, Menüs
+// SPDX-License-Identifier: AGPL-3.0-or-later
+#pragma once
+
+#include "CueListView.h"
+#include "Inspector.h"
+#include "SettingsWindow.h"
+#include "TransportViews.h"
+
+namespace avc::ui
+{
+class MainComponent : public juce::Component,
+                      public juce::ApplicationCommandTarget,
+                      public juce::MenuBarModel,
+                      public juce::DragAndDropContainer,
+                      private juce::ChangeListener,
+                      private juce::Timer
+{
+public:
+    MainComponent (app::ShowController& controller, juce::ApplicationCommandManager& commands);
+    ~MainComponent() override;
+
+    void resized () override;
+    void paint (juce::Graphics&) override;
+    bool keyPressed (const juce::KeyPress&) override;
+
+    // Befehle
+    juce::ApplicationCommandTarget* getNextCommandTarget () override { return nullptr; }
+    void getAllCommands (juce::Array<juce::CommandID>&) override;
+    void getCommandInfo (juce::CommandID, juce::ApplicationCommandInfo&) override;
+    bool perform (const InvocationInfo&) override;
+
+    // Menü
+    juce::StringArray getMenuBarNames () override;
+    juce::PopupMenu getMenuForIndex (int index, const juce::String& name) override;
+    void menuItemSelected (int, int) override {}
+
+    // Datei-Befehle (auch für das Schließen des Fensters)
+    void askToSaveThen (std::function<void()> next);
+    void openFile (const juce::File& f);
+    void checkAutosave ();
+
+private:
+    void changeListenerCallback (juce::ChangeBroadcaster*) override;
+    void timerCallback () override;
+
+    void rebuildListTabs ();
+    void showList (const CueId& listId);
+    void newCue (CueType type);
+    void deleteSelected ();
+    void copySelected (bool cut);
+    void paste ();
+    void duplicateSelected ();
+    void groupSelected ();
+    void renumberSelected ();
+    void loadSelectedToTime ();
+    void movePlayhead (int delta);
+    void showContextMenu (const CueId& clicked, juce::Point<int> screenPos);
+    void showListMenu (int tabIndex);
+    void saveAs (std::function<void (bool)> done = {});
+    void save (std::function<void (bool)> done = {});
+    std::vector<CueId> topLevelSelection () const;
+
+    app::ShowController& controller;
+    juce::ApplicationCommandManager& commands;
+    Selection selection;
+    GoBar goBar;
+    juce::TabbedButtonBar listTabs { juce::TabbedButtonBar::TabsAtTop };
+    juce::TextButton addListButton { "+" };
+    CueListView cueList;
+    CartView cartView;
+    ActiveCuesPanel activePanel;
+    Inspector inspector;
+    juce::StretchableLayoutManager layout;
+    std::unique_ptr<juce::StretchableLayoutResizerBar> resizer;
+    std::unique_ptr<SettingsWindow> settingsWindow;
+    std::unique_ptr<StatusWindow> statusWindow;
+    std::unique_ptr<juce::FileChooser> chooser;
+    std::vector<CueId> listIds;
+    CueId lastStandby;
+    juce::uint32 lastEscape = 0;
+    bool updatingTabs = false;
+};
+} // namespace avc::ui

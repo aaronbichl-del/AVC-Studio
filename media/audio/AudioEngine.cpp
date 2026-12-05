@@ -1,0 +1,773 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+#include "AudioEngine.h"
+
+#include <algorithm>
+#include <cmath>
+
+namespace avc::media
+{
+namespace
+{
+    constexpr int kDeclickSamples = 96; // ~2 ms bei 48 kHz: weiches Stoppen/Pausieren ohne Knacken
+
+    inline float hermite (float y0, float y1, float y2, float y3, float t)
+    {
+        const float c0 = y1;
+        const float c1 = 0.5f * (y2 - y0);
+        const float c2 = y0 - 2.5f * y1 + 2.0f * y2 - 0.5f * y3;
+        const float c3 = 0.5f * (y3 - y0) + 1.5f * (y1 - y2);
+        return ((c3 * t + c2) * t + c1) * t + c0;
+    }
+
+    inline float gainOfDb (double db) { return (float) dbToGain (db); }
+} // namespace
+
+struct AudioEngine::RtPatches
+{
+    struct Route
+    {
+        std::int16_t cueOutput = 0;
+        std::int16_t device = 0;
+        float gain = 1.0f;
+    };
+    struct Patch
+    {
+        int cueOutputs = 2;
+        int numRoutes = 0;
+        float master = 1.0f;
+        std::array<Route, kMaxRoutes> routes {};
+    };
+    int count = 0;
+    std::array<Patch, kMaxPatches> patches {};
+};
+
+struct AudioEngine::Command
+{
+    enum class Type : std::uint8_t { Start, Stop, Pause, Resume, Ramp, Devamp, SetCrosspoint, SetPatches, StopAll };
+    Type type = Type::Start;
+    int voice = -1;
+    InstanceId id = 0;
+    double time = 0.0;
+    ParamRamp ramp;
+    DevampMode mode = DevampMode::NextSlice;
+    int a = 0, b = 0;
+    double value = 0.0;
+    RtPatches* patches = nullptr;
+};
+
+struct AudioEngine::Voice
+{
+    enum class State : std::uint8_t { Idle, Waiting, Playing, Paused, Done };
+
+    // vom Engine-Thread vor dem Start-Befehl gesetzt
+    InstanceId id = 0;
+    const AudioData* data = nullptr;
+    int inChannels = 0;
+    double fileRate = 48000.0;
+    double rate = 1.0;
+    PlaybackProgram program;
+    int patch = 0;
+    int cueOutputs = 2;
+    std::array<std::array<float, kMaxCueOutputs>, kMaxFileChannels> matrix {};
+    AutomatedValue main;
+    std::array<AutomatedValue, kMaxCueOutputs> outs;
+    struct XRamp
+    {
+        int in = -1, out = -1;
+        AutomatedValue value;
+    };
+    std::array<XRamp, kMaxCrosspointRamps> xramps;
+    double startTime = 0.0;
+    bool fadeInAtStart = false;
+
+    // nur Audio-Thread
+    State state = State::Idle;
+    double stopTime = kInfinite;
+    double pauseTime = kInfinite;
+    double resumeTime = kInfinite;
+    float env = 1.0f;
+    float envStep = 0.0f;
+    bool stopping = false, pausing = false;
+    bool devampPending = false;
+    DevampMode devampMode = DevampMode::NextSlice;
+
+    float crosspointGain (int in, int out, double t) const
+    {
+        for (auto& x : xramps)
+            if (x.in == in && x.out == out)
+                return gainOfDb (x.value.valueAt (t));
+        return matrix[(size_t) in][(size_t) out];
+    }
+};
+
+// ===================================================================== Einrichtung
+
+AudioEngine::AudioEngine()
+{
+    voices.reserve (kMaxVoices);
+    for (int i = 0; i < kMaxVoices; ++i)
+        voices.push_back (std::make_unique<Voice>());
+    commandBuffer.resize ((size_t) commandFifo.getTotalSize());
+    returnBuffer.resize ((size_t) returnFifo.getTotalSize());
+    for (auto& p : peaks) p.store (0.0f);
+    rtPatches = new RtPatches();
+    rtPatches->count = 1;
+    rtPatches->patches[0].numRoutes = 2;
+    rtPatches->patches[0].routes[0] = { 0, 0, 1.0f };
+    rtPatches->patches[0].routes[1] = { 1, 1, 1.0f };
+    prepare (48000.0, 2048);
+}
+
+AudioEngine::~AudioEngine()
+{
+    // ausstehende Patch-Tabellen aus der Warteschlange freigeben
+    int s1, n1, s2, n2;
+    commandFifo.prepareToRead (commandFifo.getNumReady(), s1, n1, s2, n2);
+    for (int i = 0; i < n1; ++i) if (commandBuffer[(size_t) (s1 + i)].type == Command::Type::SetPatches) delete commandBuffer[(size_t) (s1 + i)].patches;
+    for (int i = 0; i < n2; ++i) if (commandBuffer[(size_t) (s2 + i)].type == Command::Type::SetPatches) delete commandBuffer[(size_t) (s2 + i)].patches;
+    commandFifo.finishedRead (n1 + n2);
+    drainReturns();
+    delete rtPatches;
+}
+
+void AudioEngine::prepare (double sampleRate, int maxBlockSize)
+{
+    // nur aufrufen, während kein Audio-Thread läuft
+    sr = sampleRate > 0.0 ? sampleRate : 48000.0;
+    maxBlock = std::max (64, maxBlockSize);
+    scratch.assign ((size_t) kMaxFileChannels * (size_t) maxBlock, 0.0f);
+}
+
+void AudioEngine::setPatches (const std::vector<AudioPatch>& patches)
+{
+    auto* t = new RtPatches();
+    patchIndex.clear();
+    patchOutputs.clear();
+    t->count = std::min ((int) patches.size(), kMaxPatches);
+    for (int i = 0; i < t->count; ++i)
+    {
+        const auto& src = patches[(size_t) i];
+        auto& p = t->patches[(size_t) i];
+        p.cueOutputs = std::clamp (src.cueOutputs, 1, kMaxCueOutputs);
+        p.master = gainOfDb (src.masterDb);
+        if (src.routes.empty())
+        {
+            p.numRoutes = p.cueOutputs;
+            for (int o = 0; o < p.cueOutputs; ++o)
+                p.routes[(size_t) o] = { (std::int16_t) o, (std::int16_t) o, 1.0f };
+        }
+        else
+        {
+            p.numRoutes = 0;
+            for (auto& r : src.routes)
+            {
+                if (p.numRoutes >= kMaxRoutes) break;
+                if (r.cueOutput < 0 || r.cueOutput >= p.cueOutputs || r.deviceOutput < 0 || r.deviceOutput >= kMaxDeviceOutputs) continue;
+                const float g = gainOfDb (r.db);
+                if (g <= 0.0f) continue;
+                p.routes[(size_t) p.numRoutes++] = { (std::int16_t) r.cueOutput, (std::int16_t) r.deviceOutput, g };
+            }
+        }
+        patchIndex[src.id] = i;
+        patchOutputs.push_back (p.cueOutputs);
+    }
+    Command c;
+    c.type = Command::Type::SetPatches;
+    c.patches = t;
+    pushCommand (c);
+}
+
+// ===================================================================== Engine-Thread
+
+void AudioEngine::pushCommand (const Command& c)
+{
+    int s1, n1, s2, n2;
+    commandFifo.prepareToWrite (1, s1, n1, s2, n2);
+    if (n1 + n2 < 1)
+    {
+        // Warteschlange voll (Audio-Thread steht): Befehl geht verloren, Patch-Tabelle freigeben
+        if (c.type == Command::Type::SetPatches) delete c.patches;
+        return;
+    }
+    commandBuffer[(size_t) (n1 > 0 ? s1 : s2)] = c;
+    commandFifo.finishedWrite (1);
+}
+
+void AudioEngine::drainReturns ()
+{
+    int s1, n1, s2, n2;
+    returnFifo.prepareToRead (returnFifo.getNumReady(), s1, n1, s2, n2);
+    auto handle = [this] (const Return& r)
+    {
+        if (r.oldPatches != nullptr)
+        {
+            delete r.oldPatches;
+            return;
+        }
+        if (r.voice >= 0 && r.voice < kMaxVoices)
+        {
+            auto& s = slots[(size_t) r.voice];
+            if (s.id == r.id)
+            {
+                s.busy = false;
+                s.data.reset();
+                s.id = 0;
+            }
+            finished[r.id] = r.finishTime;
+        }
+    };
+    for (int i = 0; i < n1; ++i) handle (returnBuffer[(size_t) (s1 + i)]);
+    for (int i = 0; i < n2; ++i) handle (returnBuffer[(size_t) (s2 + i)]);
+    returnFifo.finishedRead (n1 + n2);
+    if (finished.size() > 2000)
+        finished.erase (finished.begin(), std::next (finished.begin(), 1000));
+}
+
+int AudioEngine::findVoice (InstanceId id) const
+{
+    for (int i = 0; i < kMaxVoices; ++i)
+        if (slots[(size_t) i].busy && slots[(size_t) i].id == id)
+            return i;
+    return -1;
+}
+
+void AudioEngine::buildStaticMatrix (Voice& v, const VoiceSetup& s, int cueOutputs)
+{
+    for (auto& row : v.matrix) row.fill (0.0f);
+    const float trim = gainOfDb (s.trimDb);
+    if (s.crosspoints.empty())
+    {
+        if (v.inChannels == 1)
+        {
+            v.matrix[0][0] = trim;
+            if (cueOutputs > 1) v.matrix[0][1] = trim;
+        }
+        else
+            for (int c = 0; c < std::min (v.inChannels, cueOutputs); ++c)
+                v.matrix[(size_t) c][(size_t) c] = trim;
+    }
+    else
+    {
+        for (auto& x : s.crosspoints)
+            if (x.input >= 0 && x.input < v.inChannels && x.output >= 0 && x.output < cueOutputs)
+                v.matrix[(size_t) x.input][(size_t) x.output] = gainOfDb (x.db) * trim;
+    }
+}
+
+bool AudioEngine::start (InstanceId id, const VoiceSetup& s, double atTime, double offset)
+{
+    drainReturns();
+    if (s.data == nullptr || s.data->numFrames() <= 0)
+        return false;
+    int v = -1;
+    for (int i = 0; i < kMaxVoices; ++i)
+        if (! slots[(size_t) i].busy) { v = i; break; }
+    if (v < 0)
+    {
+        dropped.fetch_add (1);
+        return false;
+    }
+
+    Voice& voice = *voices[(size_t) v];
+    voice.id = id;
+    voice.data = s.data.get();
+    voice.inChannels = std::min (s.data->numChannels(), kMaxFileChannels);
+    voice.fileRate = s.data->sampleRate > 0.0 ? s.data->sampleRate : sr;
+    MediaTiming t = s.timing;
+    if (t.fileDuration <= 0.0) t.fileDuration = s.data->duration();
+    if (t.fileDuration > s.data->duration()) t.fileDuration = s.data->duration();
+    voice.rate = std::clamp (t.rate, 0.03, 33.0);
+    voice.program.setup (t);
+    if (offset > 0.0)
+        voice.program.seek (offset * voice.rate);
+
+    auto it = patchIndex.find (s.patch);
+    voice.patch = it != patchIndex.end() ? it->second : 0;
+    voice.cueOutputs = voice.patch < (int) patchOutputs.size() ? patchOutputs[(size_t) voice.patch] : 2;
+    buildStaticMatrix (voice, s, voice.cueOutputs);
+    voice.main.reset (s.mainDb);
+    for (int o = 0; o < kMaxCueOutputs; ++o)
+        voice.outs[(size_t) o].reset (o < (int) s.outputDb.size() ? s.outputDb[(size_t) o] : 0.0);
+    for (auto& x : voice.xramps) x.in = x.out = -1;
+    voice.startTime = atTime;
+    voice.fadeInAtStart = offset > 0.0;
+
+    auto& slot = slots[(size_t) v];
+    slot.busy = true;
+    slot.id = id;
+    slot.data = s.data;
+    finished.erase (id);
+
+    Command c;
+    c.type = Command::Type::Start;
+    c.voice = v;
+    c.id = id;
+    c.time = atTime;
+    pushCommand (c);
+    return true;
+}
+
+void AudioEngine::stop (InstanceId id, double atTime)
+{
+    drainReturns();
+    const int v = findVoice (id);
+    if (v < 0) return;
+    Command c;
+    c.type = Command::Type::Stop;
+    c.voice = v;
+    c.id = id;
+    c.time = atTime;
+    pushCommand (c);
+}
+
+void AudioEngine::pause (InstanceId id, double atTime)
+{
+    const int v = findVoice (id);
+    if (v < 0) return;
+    Command c;
+    c.type = Command::Type::Pause;
+    c.voice = v;
+    c.id = id;
+    c.time = atTime;
+    pushCommand (c);
+}
+
+void AudioEngine::resume (InstanceId id, double atTime)
+{
+    const int v = findVoice (id);
+    if (v < 0) return;
+    Command c;
+    c.type = Command::Type::Resume;
+    c.voice = v;
+    c.id = id;
+    c.time = atTime;
+    pushCommand (c);
+}
+
+void AudioEngine::automate (InstanceId id, const ParamRamp& ramp)
+{
+    if (! ramp.param.isLevel())
+        return;
+    const int v = findVoice (id);
+    if (v < 0) return;
+    Command c;
+    c.type = Command::Type::Ramp;
+    c.voice = v;
+    c.id = id;
+    c.ramp = ramp;
+    pushCommand (c);
+}
+
+void AudioEngine::devamp (InstanceId id, DevampMode mode, double atTime)
+{
+    const int v = findVoice (id);
+    if (v < 0) return;
+    Command c;
+    c.type = Command::Type::Devamp;
+    c.voice = v;
+    c.id = id;
+    c.mode = mode;
+    c.time = atTime;
+    pushCommand (c);
+}
+
+void AudioEngine::updateLevels (InstanceId id, const VoiceSetup& s)
+{
+    const int v = findVoice (id);
+    if (v < 0) return;
+    const Voice& voice = *voices[(size_t) v];
+    auto send = [&] (ParamId p, double db)
+    {
+        Command c;
+        c.type = Command::Type::Ramp;
+        c.voice = v;
+        c.id = id;
+        c.ramp.param = p;
+        c.ramp.to = db;
+        c.ramp.startTime = -1.0; // sofort
+        c.ramp.duration = 0.0;
+        pushCommand (c);
+    };
+    send ({ ParamId::Kind::MainLevel }, s.mainDb);
+    for (int o = 0; o < voice.cueOutputs; ++o)
+        send ({ ParamId::Kind::OutputLevel, o }, o < (int) s.outputDb.size() ? s.outputDb[(size_t) o] : 0.0);
+
+    // neue statische Matrix berechnen und Unterschiede senden
+    Voice tmp;
+    tmp.inChannels = voice.inChannels;
+    buildStaticMatrix (tmp, s, voice.cueOutputs);
+    for (int i = 0; i < voice.inChannels; ++i)
+        for (int o = 0; o < voice.cueOutputs; ++o)
+        {
+            Command c;
+            c.type = Command::Type::SetCrosspoint;
+            c.voice = v;
+            c.id = id;
+            c.a = i;
+            c.b = o;
+            c.value = tmp.matrix[(size_t) i][(size_t) o];
+            pushCommand (c);
+        }
+}
+
+std::optional<double> AudioEngine::finishedAt (InstanceId id)
+{
+    drainReturns();
+    auto it = finished.find (id);
+    if (it == finished.end()) return std::nullopt;
+    return it->second;
+}
+
+bool AudioEngine::isPlaying (InstanceId id)
+{
+    drainReturns();
+    return findVoice (id) >= 0;
+}
+
+void AudioEngine::stopAllNow ()
+{
+    Command c;
+    c.type = Command::Type::StopAll;
+    c.time = -kInfinite;
+    pushCommand (c);
+}
+
+float AudioEngine::takePeak (int channel)
+{
+    if (channel < 0 || channel >= kMaxDeviceOutputs) return 0.0f;
+    return peaks[(size_t) channel].exchange (0.0f);
+}
+
+// ===================================================================== Audio-Thread
+
+void AudioEngine::applyCommand (const Command& c)
+{
+    if (c.type == Command::Type::SetPatches)
+    {
+        RtPatches* old = rtPatches;
+        rtPatches = c.patches;
+        int s1, n1, s2, n2;
+        returnFifo.prepareToWrite (1, s1, n1, s2, n2);
+        if (n1 + n2 > 0)
+        {
+            Return r;
+            r.oldPatches = old;
+            returnBuffer[(size_t) (n1 > 0 ? s1 : s2)] = r;
+            returnFifo.finishedWrite (1);
+        }
+        // sonst bleibt die alte Tabelle als kleines Leck bestehen – besser als im Audio-Thread freizugeben
+        return;
+    }
+    if (c.type == Command::Type::StopAll)
+    {
+        for (int k = 0; k < numActive; ++k)
+        {
+            Voice& v = *voices[(size_t) active[(size_t) k]];
+            if (v.state == Voice::State::Waiting || v.state == Voice::State::Paused)
+            {
+                v.state = Voice::State::Done;
+                v.stopTime = -kInfinite;
+            }
+            else
+                v.stopTime = -kInfinite;
+        }
+        return;
+    }
+    if (c.voice < 0 || c.voice >= kMaxVoices)
+        return;
+    Voice& v = *voices[(size_t) c.voice];
+    if (c.type != Command::Type::Start && (v.id != c.id || v.state == Voice::State::Idle))
+        return;
+
+    switch (c.type)
+    {
+        case Command::Type::Start:
+            v.state = Voice::State::Waiting;
+            v.stopTime = v.pauseTime = v.resumeTime = kInfinite;
+            v.stopping = v.pausing = false;
+            v.devampPending = false;
+            v.env = v.fadeInAtStart ? 0.0f : 1.0f;
+            v.envStep = v.fadeInAtStart ? 1.0f / kDeclickSamples : 0.0f;
+            active[(size_t) numActive++] = c.voice;
+            break;
+        case Command::Type::Stop:
+            v.stopTime = std::min (v.stopTime, c.time);
+            break;
+        case Command::Type::Pause:
+            v.pauseTime = c.time;
+            v.resumeTime = kInfinite;
+            break;
+        case Command::Type::Resume:
+            if (v.state == Voice::State::Paused)
+                v.resumeTime = c.time;
+            else
+                v.pauseTime = kInfinite; // Pause noch nicht erreicht: aufheben
+            break;
+        case Command::Type::Ramp:
+        {
+            ParamRamp r = c.ramp;
+            if (r.param.kind == ParamId::Kind::MainLevel)
+                v.main.applyRamp (r);
+            else if (r.param.kind == ParamId::Kind::OutputLevel && r.param.a >= 0 && r.param.a < kMaxCueOutputs)
+                v.outs[(size_t) r.param.a].applyRamp (r);
+            else if (r.param.kind == ParamId::Kind::Crosspoint && r.param.a >= 0 && r.param.a < kMaxFileChannels
+                     && r.param.b >= 0 && r.param.b < kMaxCueOutputs)
+            {
+                Voice::XRamp* slot = nullptr;
+                for (auto& x : v.xramps)
+                    if (x.in == r.param.a && x.out == r.param.b) { slot = &x; break; }
+                if (slot == nullptr)
+                    for (auto& x : v.xramps)
+                        if (x.in < 0)
+                        {
+                            slot = &x;
+                            slot->in = r.param.a;
+                            slot->out = r.param.b;
+                            slot->value.reset (gainToDb (v.matrix[(size_t) r.param.a][(size_t) r.param.b]));
+                            break;
+                        }
+                if (slot != nullptr)
+                    slot->value.applyRamp (r);
+            }
+            break;
+        }
+        case Command::Type::Devamp:
+            v.devampPending = true;
+            v.devampMode = c.mode;
+            break;
+        case Command::Type::SetCrosspoint:
+            if (c.a >= 0 && c.a < kMaxFileChannels && c.b >= 0 && c.b < kMaxCueOutputs)
+            {
+                v.matrix[(size_t) c.a][(size_t) c.b] = (float) c.value;
+                for (auto& x : v.xramps)
+                    if (x.in == c.a && x.out == c.b)
+                        x.value.setImmediate (gainToDb (c.value));
+            }
+            break;
+        default:
+            break;
+    }
+}
+
+void AudioEngine::process (float* const* outputs, int numOutputs, int numSamples, double blockStartTime)
+{
+    // große Blöcke in Teilstücke zerlegen
+    if (numSamples > maxBlock)
+    {
+        std::array<float*, kMaxDeviceOutputs> sub {};
+        int done = 0;
+        while (done < numSamples)
+        {
+            const int n = std::min (maxBlock, numSamples - done);
+            for (int c = 0; c < std::min (numOutputs, kMaxDeviceOutputs); ++c)
+                sub[(size_t) c] = outputs[c] + done;
+            process (sub.data(), std::min (numOutputs, kMaxDeviceOutputs), n, blockStartTime + done / sr);
+            done += n;
+        }
+        return;
+    }
+
+    for (int c = 0; c < numOutputs; ++c)
+        if (outputs[c] != nullptr)
+            juce::FloatVectorOperations::clear (outputs[c], numSamples);
+
+    // Befehle übernehmen
+    {
+        int s1, n1, s2, n2;
+        commandFifo.prepareToRead (commandFifo.getNumReady(), s1, n1, s2, n2);
+        for (int i = 0; i < n1; ++i) applyCommand (commandBuffer[(size_t) (s1 + i)]);
+        for (int i = 0; i < n2; ++i) applyCommand (commandBuffer[(size_t) (s2 + i)]);
+        commandFifo.finishedRead (n1 + n2);
+    }
+
+    for (int k = 0; k < numActive;)
+    {
+        const int vi = active[(size_t) k];
+        Voice& v = *voices[(size_t) vi];
+        if (v.state != Voice::State::Done)
+            renderVoice (v, outputs, numOutputs, numSamples, blockStartTime);
+        if (v.state == Voice::State::Done)
+        {
+            int s1, n1, s2, n2;
+            returnFifo.prepareToWrite (1, s1, n1, s2, n2);
+            if (n1 + n2 < 1)
+            {
+                ++k; // Rückmeldung später erneut versuchen
+                continue;
+            }
+            Return r;
+            r.voice = vi;
+            r.id = v.id;
+            r.finishTime = std::isfinite (v.stopTime) ? std::max (v.stopTime, v.startTime) : blockStartTime;
+            returnBuffer[(size_t) (n1 > 0 ? s1 : s2)] = r;
+            returnFifo.finishedWrite (1);
+            v.state = Voice::State::Idle;
+            active[(size_t) k] = active[(size_t) (numActive - 1)];
+            --numActive;
+            continue;
+        }
+        ++k;
+    }
+    activeCount.store (numActive, std::memory_order_relaxed);
+
+    for (int c = 0; c < std::min (numOutputs, kMaxDeviceOutputs); ++c)
+    {
+        if (outputs[c] == nullptr) continue;
+        const auto range = juce::FloatVectorOperations::findMinAndMax (outputs[c], numSamples);
+        const float pk = std::max (std::abs (range.getStart()), std::abs (range.getEnd()));
+        float prev = peaks[(size_t) c].load (std::memory_order_relaxed);
+        while (pk > prev && ! peaks[(size_t) c].compare_exchange_weak (prev, pk, std::memory_order_relaxed)) {}
+    }
+}
+
+void AudioEngine::renderVoice (Voice& v, float* const* outputs, int numOutputs, int numSamples, double blockStart)
+{
+    const double blockEnd = blockStart + numSamples / sr;
+    auto sampleAt = [&] (double t)
+    {
+        const double s = std::ceil ((t - blockStart) * sr - 1e-6);
+        return (int) std::clamp (s, 0.0, (double) numSamples);
+    };
+
+    int s0 = 0;
+    if (v.state == Voice::State::Waiting)
+    {
+        if (v.stopTime <= v.startTime)
+        {
+            v.state = Voice::State::Done;
+            v.stopTime = v.startTime;
+            return;
+        }
+        if (v.startTime >= blockEnd)
+            return;
+        s0 = sampleAt (v.startTime);
+        v.state = Voice::State::Playing;
+    }
+    if (v.state == Voice::State::Paused)
+    {
+        if (v.stopTime < blockEnd)
+        {
+            v.state = Voice::State::Done;
+            return;
+        }
+        if (v.resumeTime >= blockEnd)
+            return;
+        s0 = sampleAt (v.resumeTime);
+        v.resumeTime = kInfinite;
+        v.state = Voice::State::Playing;
+        v.env = 0.0f;
+        v.envStep = 1.0f / kDeclickSamples;
+    }
+
+    if (v.devampPending)
+    {
+        v.program.devamp (v.devampMode);
+        v.devampPending = false;
+    }
+
+    const int stopIdx = v.stopTime < blockEnd ? sampleAt (v.stopTime) : numSamples + 1;
+    const int pauseIdx = v.pauseTime < blockEnd ? sampleAt (v.pauseTime) : numSamples + 1;
+
+    const AudioData& d = *v.data;
+    const int frames = (int) d.numFrames();
+    const int inCh = v.inChannels;
+    const float* const* src = d.samples.getArrayOfReadPointers();
+    const double step = v.rate / sr; // Dateisekunden je Ausgabesample
+    float* tmp = scratch.data();
+    const int stride = maxBlock;
+
+    int e = s0;
+    bool done = false, paused = false;
+    for (int i = s0; i < numSamples; ++i)
+    {
+        if (! v.stopping && i >= stopIdx)
+        {
+            v.stopping = true;
+            v.envStep = -1.0f / kDeclickSamples;
+        }
+        if (! v.pausing && ! v.stopping && i >= pauseIdx)
+        {
+            v.pausing = true;
+            v.envStep = -1.0f / kDeclickSamples;
+        }
+        if (v.program.finished())
+        {
+            done = true;
+            v.stopTime = std::min (v.stopTime, blockStart + i / sr);
+            break;
+        }
+        const double p = v.program.position() * v.fileRate;
+        const int i1 = (int) std::floor (p);
+        const float t = (float) (p - i1);
+        const int i0 = std::max (i1 - 1, 0), i2 = std::min (i1 + 1, frames - 1), i3 = std::min (i1 + 2, frames - 1);
+        const int j1 = std::clamp (i1, 0, frames - 1);
+        for (int c = 0; c < inCh; ++c)
+        {
+            const float* s = src[c];
+            const float y = t == 0.0f ? s[j1] : hermite (s[i0], s[j1], s[i2], s[i3], t);
+            tmp[(size_t) c * (size_t) stride + (size_t) i] = y * v.env;
+        }
+        if (v.envStep != 0.0f)
+        {
+            v.env += v.envStep;
+            if (v.env >= 1.0f) { v.env = 1.0f; v.envStep = 0.0f; }
+            if (v.env <= 0.0f)
+            {
+                v.env = 0.0f;
+                v.envStep = 0.0f;
+                e = i + 1;
+                if (v.stopping) { done = true; break; }
+                if (v.pausing) { paused = true; break; }
+            }
+        }
+        v.program.advance (step, [] (double, double) {});
+        e = i + 1;
+    }
+
+    // Mischen: Dateikanal → Cue-Ausgang → Patch-Route → Gerätekanal
+    const int n = e - s0;
+    if (n > 0 && rtPatches != nullptr && v.patch < rtPatches->count)
+    {
+        const auto& patch = rtPatches->patches[(size_t) v.patch];
+        const double t0 = blockStart + s0 / sr;
+        const double t1 = blockStart + e / sr;
+        const float main0 = gainOfDb (v.main.valueAt (t0)) * patch.master;
+        const float main1 = gainOfDb (v.main.valueAt (t1)) * patch.master;
+        for (int r = 0; r < patch.numRoutes; ++r)
+        {
+            const auto& route = patch.routes[(size_t) r];
+            if (route.device >= numOutputs || outputs[route.device] == nullptr || route.cueOutput >= v.cueOutputs)
+                continue;
+            const float out0 = gainOfDb (v.outs[(size_t) route.cueOutput].valueAt (t0));
+            const float out1 = gainOfDb (v.outs[(size_t) route.cueOutput].valueAt (t1));
+            float* dst = outputs[route.device] + s0;
+            for (int c = 0; c < inCh; ++c)
+            {
+                const float g0 = v.crosspointGain (c, route.cueOutput, t0) * out0 * main0 * route.gain;
+                const float g1 = v.crosspointGain (c, route.cueOutput, t1) * out1 * main1 * route.gain;
+                if (g0 == 0.0f && g1 == 0.0f)
+                    continue;
+                const float* in = tmp + (size_t) c * (size_t) stride + (size_t) s0;
+                if (g0 == g1)
+                    juce::FloatVectorOperations::addWithMultiply (dst, in, g0, n);
+                else
+                {
+                    const float dg = (g1 - g0) / (float) n;
+                    float g = g0;
+                    for (int i = 0; i < n; ++i, g += dg)
+                        dst[i] += in[i] * g;
+                }
+            }
+        }
+    }
+
+    if (done)
+        v.state = Voice::State::Done;
+    else if (paused)
+    {
+        v.state = Voice::State::Paused;
+        v.pausing = false;
+        v.pauseTime = kInfinite;
+    }
+}
+} // namespace avc::media

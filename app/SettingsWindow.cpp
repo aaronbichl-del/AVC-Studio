@@ -1,0 +1,601 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+#include "SettingsWindow.h"
+
+#include "Props.h"
+
+#include <juce_audio_utils/juce_audio_utils.h>
+
+namespace avc::ui
+{
+namespace
+{
+    // ----------------------------------------------------------- Audiogerät
+    class DevicePage : public juce::Component
+    {
+    public:
+        explicit DevicePage (app::ShowController& c)
+            : controller (c), selector (c.devices(), 0, 0, 1, 128, false, false, false, false)
+        {
+            addAndMakeVisible (selector);
+            store.setButtonText (tr ("Gerät im Workspace speichern"));
+            store.setTooltip (tr ("Beim Öffnen des Workspaces wird dieses Gerät mit diesen Kanälen gewählt"));
+            store.onClick = [this] { controller.storeAudioDevice(); info.setText (tr ("Gespeichert."), juce::dontSendNotification); };
+            addAndMakeVisible (store);
+            info.setText (tr ("Für ASIO-Geräte den Typ „ASIO“ wählen. Kleinere Puffer = weniger Verzögerung."), juce::dontSendNotification);
+            info.setColour (juce::Label::textColourId, colours::textDim);
+            addAndMakeVisible (info);
+        }
+        void resized () override
+        {
+            auto r = getLocalBounds().reduced (10);
+            auto bottom = r.removeFromBottom (32);
+            store.setBounds (bottom.removeFromLeft (240));
+            info.setBounds (bottom.withTrimmedLeft (10));
+            selector.setBounds (r);
+        }
+
+    private:
+        app::ShowController& controller;
+        juce::AudioDeviceSelectorComponent selector;
+        juce::TextButton store;
+        juce::Label info;
+    };
+
+    // ----------------------------------------------------------- Patches
+    class PatchPage : public juce::Component, private juce::ListBoxModel, private juce::ChangeListener
+    {
+    public:
+        explicit PatchPage (app::ShowController& c) : controller (c)
+        {
+            list.setModel (this);
+            list.setRowHeight (26);
+            addAndMakeVisible (list);
+            add.setButtonText (tr ("Neuer Patch"));
+            add.onClick = [this]
+            {
+                controller.edit (tr ("Patch hinzufügen"), [] (Workspace& w)
+                {
+                    AudioPatch p;
+                    p.name = "Patch " + std::to_string (w.settings.patches.size() + 1);
+                    w.settings.patches.push_back (p);
+                });
+                controller.applyPatchesAndStages();
+                list.selectRow (getNumRows() - 1);
+            };
+            remove.setButtonText (tr ("Löschen"));
+            remove.onClick = [this]
+            {
+                const int r = list.getSelectedRow();
+                if (r < 0 || getNumRows() <= 1) return;
+                controller.edit (tr ("Patch löschen"), [r] (Workspace& w) { w.settings.patches.erase (w.settings.patches.begin() + r); });
+                controller.applyPatchesAndStages();
+            };
+            addAndMakeVisible (add);
+            addAndMakeVisible (remove);
+            addAndMakeVisible (props);
+            props.add (std::make_unique<TextProp> (tr ("Name"),
+                [this] { return withPatch<juce::String> ([] (AudioPatch& p) { return juce::String::fromUTF8 (p.name.c_str()); }); },
+                [this] (const juce::String& t) { const auto s = t.toStdString(); return change (tr ("Patch umbenennen"), [s] (AudioPatch& p) { p.name = s; }); }));
+            props.add (std::make_unique<TextProp> (tr ("Cue-Ausgänge"),
+                [this] { return juce::String (withPatch<int> ([] (AudioPatch& p) { return p.cueOutputs; })); },
+                [this] (const juce::String& t)
+                {
+                    if (! t.trim().containsOnly ("0123456789") || t.trim().isEmpty()) return false;
+                    const int n = juce::jlimit (1, 64, t.getIntValue());
+                    return change (tr ("Ausgänge ändern"), [n] (AudioPatch& p) { p.cueOutputs = n; });
+                }));
+            props.add (std::make_unique<TextProp> (tr ("Gesamtpegel (dB)"),
+                [this] { return formatDb (withPatch<double> ([] (AudioPatch& p) { return p.masterDb; })); },
+                [this] (const juce::String& t) { double v; if (! parseDb (t, v)) return false; return change (tr ("Patch-Pegel"), [v] (AudioPatch& p) { p.masterDb = v; }); }));
+            props.add (std::make_unique<TextProp> (tr ("Ausgangsnamen"),
+                [this] { return withPatch<juce::String> ([] (AudioPatch& p) { juce::StringArray a; for (auto& n : p.outputNames) a.add (juce::String::fromUTF8 (n.c_str())); return a.joinIntoString (", "); }); },
+                [this] (const juce::String& t)
+                {
+                    juce::StringArray a;
+                    a.addTokens (t, ",", "");
+                    std::vector<std::string> names;
+                    for (auto& s : a) names.push_back (s.trim().toStdString());
+                    return change (tr ("Ausgangsnamen"), [names] (AudioPatch& p) { p.outputNames = names; });
+                }));
+            hint.setText (tr ("Routing: Zeilen = Cue-Ausgänge, Spalten = Kanäle des Audiogeräts. Klick schaltet 0 dB / aus."), juce::dontSendNotification);
+            hint.setColour (juce::Label::textColourId, colours::textDim);
+            addAndMakeVisible (hint);
+            controller.addChangeListener (this);
+            list.selectRow (0);
+        }
+        ~PatchPage() override { controller.removeChangeListener (this); list.setModel (nullptr); }
+
+        void resized () override
+        {
+            auto r = getLocalBounds().reduced (10);
+            auto left = r.removeFromLeft (200);
+            auto buttons = left.removeFromBottom (30);
+            add.setBounds (buttons.removeFromLeft (110));
+            remove.setBounds (buttons.withTrimmedLeft (6));
+            list.setBounds (left.withTrimmedBottom (6));
+            r.removeFromLeft (12);
+            props.setBounds (r.removeFromTop (130));
+            hint.setBounds (r.removeFromTop (24));
+            grid = r;
+        }
+
+        void paint (juce::Graphics& g) override
+        {
+            g.fillAll (colours::panel);
+            int outs = 2, devOuts = 2;
+            std::vector<PatchRoute> routes;
+            {
+                app::ShowController::Guard gl (controller.modelLock());
+                auto& ps = controller.workspace().settings.patches;
+                const int r = list.getSelectedRow();
+                if (r < 0 || r >= (int) ps.size()) return;
+                outs = ps[(size_t) r].cueOutputs;
+                routes = ps[(size_t) r].routes;
+                devOuts = deviceOutputs();
+                if (routes.empty())
+                    for (int o = 0; o < outs; ++o) routes.push_back ({ o, o, 0.0 });
+            }
+            const int cw = 28, ch = 22;
+            g.setFont (uiFont (11.0f));
+            for (int d = 0; d < devOuts; ++d)
+            {
+                g.setColour (colours::textDim);
+                g.drawText (juce::String (d + 1), grid.getX() + 60 + d * cw, grid.getY(), cw, ch, juce::Justification::centred);
+            }
+            for (int o = 0; o < outs; ++o)
+            {
+                g.setColour (colours::textDim);
+                g.drawText (tr ("Ausg. ") + juce::String (o + 1), grid.getX(), grid.getY() + (o + 1) * ch, 58, ch, juce::Justification::centredRight);
+                for (int d = 0; d < devOuts; ++d)
+                {
+                    juce::Rectangle<int> cell (grid.getX() + 60 + d * cw, grid.getY() + (o + 1) * ch, cw - 3, ch - 3);
+                    bool on = false;
+                    for (auto& rt : routes) if (rt.cueOutput == o && rt.deviceOutput == d) on = true;
+                    g.setColour (on ? colours::go : colours::background);
+                    g.fillRect (cell);
+                    g.setColour (colours::outline);
+                    g.drawRect (cell);
+                }
+            }
+        }
+
+        void mouseDown (const juce::MouseEvent& e) override
+        {
+            const int cw = 28, ch = 22;
+            const int d = (e.x - grid.getX() - 60) / cw, o = (e.y - grid.getY()) / ch - 1;
+            if (e.x < grid.getX() + 60 || o < 0 || d < 0 || d >= deviceOutputs()) return;
+            change (tr ("Routing ändern"), [o, d] (AudioPatch& p)
+            {
+                if (o >= p.cueOutputs) return;
+                if (p.routes.empty())
+                    for (int k = 0; k < p.cueOutputs; ++k) p.routes.push_back ({ k, k, 0.0 });
+                auto it = std::find_if (p.routes.begin(), p.routes.end(), [&] (const PatchRoute& r) { return r.cueOutput == o && r.deviceOutput == d; });
+                if (it != p.routes.end()) p.routes.erase (it);
+                else p.routes.push_back ({ o, d, 0.0 });
+                if (p.routes.empty()) p.routes.push_back ({ 0, 0, kSilentDb }); // „alles aus“ bleibt ausdrücklich
+            });
+            repaint();
+        }
+
+    private:
+        int deviceOutputs () const
+        {
+            if (auto* dev = controller.devices().getCurrentAudioDevice())
+                return juce::jlimit (1, 64, dev->getActiveOutputChannels().getHighestBit() + 1);
+            return juce::jlimit (1, 64, controller.workspace().settings.deviceOutputs);
+        }
+        template <typename T>
+        T withPatch (const std::function<T (AudioPatch&)>& fn)
+        {
+            app::ShowController::Guard g (controller.modelLock());
+            auto& ps = controller.workspace().settings.patches;
+            const int r = list.getSelectedRow();
+            if (r < 0 || r >= (int) ps.size()) return T {};
+            return fn (ps[(size_t) r]);
+        }
+        bool change (const juce::String& label, const std::function<void (AudioPatch&)>& fn)
+        {
+            const int r = list.getSelectedRow();
+            if (r < 0) return false;
+            controller.edit (label, [r, fn] (Workspace& w) { if (r < (int) w.settings.patches.size()) fn (w.settings.patches[(size_t) r]); });
+            controller.applyPatchesAndStages();
+            return true;
+        }
+        int getNumRows () override { app::ShowController::Guard g (controller.modelLock()); return (int) controller.workspace().settings.patches.size(); }
+        void paintListBoxItem (int row, juce::Graphics& g, int w, int h, bool sel) override
+        {
+            app::ShowController::Guard gl (controller.modelLock());
+            auto& ps = controller.workspace().settings.patches;
+            if (row >= (int) ps.size()) return;
+            if (sel) g.fillAll (colours::accent.withAlpha (0.5f));
+            g.setColour (colours::text);
+            g.drawText (juce::String::fromUTF8 (ps[(size_t) row].name.c_str()), 8, 0, w - 8, h, juce::Justification::centredLeft);
+        }
+        void selectedRowsChanged (int) override { props.reloadAll(); repaint(); }
+        void changeListenerCallback (juce::ChangeBroadcaster*) override { list.updateContent(); props.reloadAll(); repaint(); }
+
+        app::ShowController& controller;
+        juce::ListBox list;
+        juce::TextButton add, remove;
+        PropPage props { 1 };
+        juce::Label hint;
+        juce::Rectangle<int> grid;
+    };
+
+    // ----------------------------------------------------------- Stages
+    class StagePage : public juce::Component, private juce::ListBoxModel, private juce::ChangeListener
+    {
+    public:
+        explicit StagePage (app::ShowController& c) : controller (c)
+        {
+            list.setModel (this);
+            list.setRowHeight (26);
+            addAndMakeVisible (list);
+            add.setButtonText (tr ("Neue Stage"));
+            add.onClick = [this]
+            {
+                controller.edit (tr ("Stage hinzufügen"), [] (Workspace& w)
+                {
+                    VideoStage s;
+                    s.name = "Stage " + std::to_string (w.settings.stages.size() + 1);
+                    s.outputs.front().displayIndex = -1;
+                    w.settings.stages.push_back (s);
+                });
+                controller.applyPatchesAndStages();
+                list.selectRow (getNumRows() - 1);
+            };
+            remove.setButtonText (tr ("Löschen"));
+            remove.onClick = [this]
+            {
+                const int r = list.getSelectedRow();
+                if (r < 0 || getNumRows() <= 1) return;
+                controller.edit (tr ("Stage löschen"), [r] (Workspace& w) { w.settings.stages.erase (w.settings.stages.begin() + r); });
+                controller.applyPatchesAndStages();
+            };
+            addAndMakeVisible (add);
+            addAndMakeVisible (remove);
+            addAndMakeVisible (props);
+            props.add (std::make_unique<TextProp> (tr ("Name"),
+                [this] { return withStage<juce::String> ([] (VideoStage& s) { return juce::String::fromUTF8 (s.name.c_str()); }); },
+                [this] (const juce::String& t) { const auto s = t.toStdString(); return change (tr ("Stage umbenennen"), [s] (VideoStage& st) { st.name = s; }); }));
+            auto sizeProp = [this] (const char* label, int VideoStage::*field)
+            {
+                return std::make_unique<TextProp> (tr (label),
+                    [this, field] { return juce::String (withStage<int> ([field] (VideoStage& s) { return s.*field; })); },
+                    [this, field] (const juce::String& t)
+                    {
+                        if (! t.trim().containsOnly ("0123456789") || t.trim().isEmpty()) return false;
+                        const int v = juce::jlimit (16, 16384, t.getIntValue());
+                        return change (tr ("Stage-Größe"), [field, v] (VideoStage& s) { s.*field = v; });
+                    });
+            };
+            props.add (sizeProp ("Breite (px)", &VideoStage::width));
+            props.add (sizeProp ("Höhe (px)", &VideoStage::height));
+            juce::StringArray displays;
+            displays.add (tr ("Nur Vorschau (kein Bildschirm)"));
+            for (auto& d : media::StageManager::displayNames()) displays.add (d);
+            props.add (std::make_unique<ChoiceProp> (tr ("Ausgabe auf"), displays,
+                [this] { return withStage<int> ([] (VideoStage& s) { return s.outputs.empty() ? 0 : s.outputs.front().displayIndex + 1; }); },
+                [this] (int i) { change (tr ("Bildschirm wählen"), [i] (VideoStage& s) { if (s.outputs.empty()) s.outputs.push_back ({}); s.outputs.front().displayIndex = i - 1; }); }));
+            props.add (std::make_unique<BoolProp> (tr ("Vollbild"), tr ("ganzen Bildschirm füllen"),
+                [this] { return withStage<bool> ([] (VideoStage& s) { return s.outputs.empty() || s.outputs.front().fullscreen; }); },
+                [this] (bool b) { change (tr ("Vollbild"), [b] (VideoStage& s) { if (s.outputs.empty()) s.outputs.push_back ({}); s.outputs.front().fullscreen = b; }); }));
+            controller.addChangeListener (this);
+            list.selectRow (0);
+        }
+        ~StagePage() override { controller.removeChangeListener (this); list.setModel (nullptr); }
+
+        void resized () override
+        {
+            auto r = getLocalBounds().reduced (10);
+            auto left = r.removeFromLeft (200);
+            auto buttons = left.removeFromBottom (30);
+            add.setBounds (buttons.removeFromLeft (110));
+            remove.setBounds (buttons.withTrimmedLeft (6));
+            list.setBounds (left.withTrimmedBottom (6));
+            r.removeFromLeft (12);
+            props.setBounds (r.removeFromTop (160));
+            if (monitor != nullptr) monitor->setBounds (r.reduced (0, 6));
+        }
+        void paint (juce::Graphics& g) override { g.fillAll (colours::panel); }
+
+    private:
+        template <typename T>
+        T withStage (const std::function<T (VideoStage&)>& fn)
+        {
+            app::ShowController::Guard g (controller.modelLock());
+            auto& ss = controller.workspace().settings.stages;
+            const int r = list.getSelectedRow();
+            if (r < 0 || r >= (int) ss.size()) return T {};
+            return fn (ss[(size_t) r]);
+        }
+        bool change (const juce::String& label, const std::function<void (VideoStage&)>& fn)
+        {
+            const int r = list.getSelectedRow();
+            if (r < 0) return false;
+            controller.edit (label, [r, fn] (Workspace& w) { if (r < (int) w.settings.stages.size()) fn (w.settings.stages[(size_t) r]); });
+            controller.applyPatchesAndStages();
+            return true;
+        }
+        int getNumRows () override { app::ShowController::Guard g (controller.modelLock()); return (int) controller.workspace().settings.stages.size(); }
+        void paintListBoxItem (int row, juce::Graphics& g, int w, int h, bool sel) override
+        {
+            app::ShowController::Guard gl (controller.modelLock());
+            auto& ss = controller.workspace().settings.stages;
+            if (row >= (int) ss.size()) return;
+            if (sel) g.fillAll (colours::accent.withAlpha (0.5f));
+            g.setColour (colours::text);
+            g.drawText (juce::String::fromUTF8 (ss[(size_t) row].name.c_str()), 8, 0, w - 8, h, juce::Justification::centredLeft);
+        }
+        void selectedRowsChanged (int) override
+        {
+            props.reloadAll();
+            std::string id = withStage<std::string> ([] (VideoStage& s) { return s.id; });
+            monitor.reset (id.empty() ? nullptr : controller.stages().createMonitor (id));
+            if (monitor != nullptr) addAndMakeVisible (*monitor);
+            resized();
+        }
+        void changeListenerCallback (juce::ChangeBroadcaster*) override { list.updateContent(); props.reloadAll(); }
+
+        app::ShowController& controller;
+        juce::ListBox list;
+        juce::TextButton add, remove;
+        PropPage props { 1 };
+        std::unique_ptr<juce::Component> monitor;
+    };
+
+    // ----------------------------------------------------------- Workspace
+    class WorkspacePage : public juce::Component
+    {
+    public:
+        explicit WorkspacePage (app::ShowController& c) : controller (c)
+        {
+            addAndMakeVisible (props);
+            auto timeProp = [this] (const char* label, double WorkspaceSettings::*field)
+            {
+                return std::make_unique<TextProp> (tr (label),
+                    [this, field] { app::ShowController::Guard g (controller.modelLock()); return formatTime (controller.workspace().settings.*field); },
+                    [this, field, label] (const juce::String& t)
+                    {
+                        double v;
+                        if (! parseTime (t, v) || ! std::isfinite (v) || v < 0) return false;
+                        controller.edit (tr (label), [field, v] (Workspace& w) { w.settings.*field = v; });
+                        return true;
+                    });
+            };
+            props.add (timeProp ("Panik-Ausblendzeit", &WorkspaceSettings::panicDuration));
+            props.add (timeProp ("Standard-Fade-Dauer", &WorkspaceSettings::defaultFadeDuration));
+            props.add (timeProp ("Doppel-GO-Schutz", &WorkspaceSettings::minimumGoInterval));
+            juce::StringArray patches;
+            patches.add (tr ("– kein Vorhören –"));
+            {
+                app::ShowController::Guard g (controller.modelLock());
+                for (auto& p : controller.workspace().settings.patches) patches.add (juce::String::fromUTF8 (p.name.c_str()));
+            }
+            props.add (std::make_unique<ChoiceProp> (tr ("Vorhören über"), patches,
+                [this]
+                {
+                    app::ShowController::Guard g (controller.modelLock());
+                    auto& s = controller.workspace().settings;
+                    for (int i = 0; i < (int) s.patches.size(); ++i) if (s.patches[(size_t) i].id == s.auditionPatch) return i + 1;
+                    return 0;
+                },
+                [this] (int i)
+                {
+                    controller.edit (tr ("Vorhör-Patch"), [i] (Workspace& w) { w.settings.auditionPatch = i == 0 ? std::string() : w.settings.patches[(size_t) i - 1].id; });
+                }));
+            props.reloadAll();
+        }
+        void resized () override { props.setBounds (getLocalBounds().reduced (10).withHeight (props.requiredHeight())); }
+        void paint (juce::Graphics& g) override { g.fillAll (colours::panel); }
+
+    private:
+        app::ShowController& controller;
+        PropPage props { 1 };
+    };
+} // namespace
+
+SettingsComponent::SettingsComponent (app::ShowController& c)
+{
+    tabs.addTab (tr ("Audiogerät"), colours::panel, new DevicePage (c), true);
+    tabs.addTab (tr ("Audio-Patches"), colours::panel, new PatchPage (c), true);
+    tabs.addTab (tr ("Video-Stages"), colours::panel, new StagePage (c), true);
+    tabs.addTab (tr ("Workspace"), colours::panel, new WorkspacePage (c), true);
+    addAndMakeVisible (tabs);
+    setSize (900, 620);
+}
+
+void SettingsComponent::resized () { tabs.setBounds (getLocalBounds()); }
+
+SettingsWindow::SettingsWindow (app::ShowController& c)
+    : juce::DocumentWindow (tr ("Einstellungen"), colours::panel, juce::DocumentWindow::closeButton)
+{
+    setUsingNativeTitleBar (true);
+    setContentOwned (new SettingsComponent (c), true);
+    setResizable (true, false);
+    centreWithSize (900, 620);
+}
+
+// ===================================================================== Status
+
+StatusComponent::StatusComponent (app::ShowController& c) : controller (c)
+{
+    for (auto* e : { &problems, &logView })
+    {
+        e->setMultiLine (true);
+        e->setReadOnly (true);
+        e->setFont (monoFont (13.0f));
+        addAndMakeVisible (*e);
+    }
+    problemsLabel.setText (tr ("Probleme im Workspace"), juce::dontSendNotification);
+    logLabel.setText (tr ("Protokoll"), juce::dontSendNotification);
+    addAndMakeVisible (problemsLabel);
+    addAndMakeVisible (logLabel);
+    relinkButton.setButtonText (tr ("Fehlende Dateien suchen …"));
+    relinkButton.onClick = [this] { relink(); };
+    collectButton.setButtonText (tr ("Workspace mit Medien sammeln …"));
+    collectButton.onClick = [this] { collect(); };
+    addAndMakeVisible (relinkButton);
+    addAndMakeVisible (collectButton);
+    startTimer (1000);
+    timerCallback();
+}
+
+void StatusComponent::resized ()
+{
+    auto r = getLocalBounds().reduced (10);
+    auto buttons = r.removeFromBottom (30);
+    relinkButton.setBounds (buttons.removeFromLeft (220));
+    buttons.removeFromLeft (8);
+    collectButton.setBounds (buttons.removeFromLeft (260));
+    r.removeFromBottom (8);
+    problemsLabel.setBounds (r.removeFromTop (22));
+    problems.setBounds (r.removeFromTop (r.getHeight() / 2 - 14));
+    r.removeFromTop (6);
+    logLabel.setBounds (r.removeFromTop (22));
+    logView.setBounds (r);
+}
+
+void StatusComponent::timerCallback ()
+{
+    juce::StringArray lines;
+    {
+        app::ShowController::Guard g (controller.modelLock());
+        auto& w = controller.workspace();
+        controller.workspace().forEach ([&] (Cue& c)
+        {
+            std::string why;
+            if (isMediaCue (c.type)) why = controller.host().brokenReason (c);
+            else if (needsCueTarget (c.type) && w.find (controller.engine().effectiveTarget (c)) == nullptr) why = "Kein Ziel";
+            if (! why.empty())
+                lines.add (tr ("Cue ") + juce::String::fromUTF8 ((c.number.empty() ? c.displayName() : c.number).c_str()) + ": "
+                           + juce::String::fromUTF8 (why.c_str()));
+        });
+    }
+    const auto text = lines.isEmpty() ? tr ("Keine Probleme gefunden.") : lines.joinIntoString ("\n");
+    if (problems.getText() != text) problems.setText (text, false);
+
+    const auto logs = controller.logLines();
+    if (logs.size() != lastLogCount)
+    {
+        lastLogCount = logs.size();
+        juce::String t;
+        for (auto& l : logs)
+            t << l.time.formatted ("%H:%M:%S  ") << l.text << "\n";
+        logView.setText (t, false);
+        logView.moveCaretToEnd();
+    }
+}
+
+void StatusComponent::relink ()
+{
+    chooser = std::make_unique<juce::FileChooser> (tr ("Ordner mit den Mediendateien wählen"));
+    chooser->launchAsync (juce::FileBrowserComponent::openMode | juce::FileBrowserComponent::canSelectDirectories, [this] (const juce::FileChooser& fc)
+    {
+        const auto dir = fc.getResult();
+        if (! dir.isDirectory()) return;
+        std::map<juce::String, juce::File> found;
+        for (const auto& entry : juce::RangedDirectoryIterator (dir, true, "*", juce::File::findFiles))
+            found.emplace (entry.getFile().getFileName().toLowerCase(), entry.getFile());
+        int fixed = 0;
+        auto& host = controller.host();
+        controller.edit (tr ("Dateien neu verknüpfen"), [&] (Workspace& w)
+        {
+            w.forEach ([&] (Cue& c)
+            {
+                std::string* path = c.type == CueType::Audio ? &c.audio.file : c.type == CueType::Video ? &c.video.file : nullptr;
+                if (path == nullptr || path->empty()) return;
+                const juce::File f (juce::String::fromUTF8 (path->c_str()));
+                if (f.existsAsFile()) return;
+                auto it = found.find (f.getFileName().toLowerCase());
+                if (it == found.end()) return;
+                *path = it->second.getFullPathName().toStdString();
+                host.refreshMediaInfo (c);
+                ++fixed;
+            });
+        });
+        controller.log (juce::String (fixed) + tr (" Datei(en) neu verknüpft."));
+    });
+}
+
+void StatusComponent::collect ()
+{
+    chooser = std::make_unique<juce::FileChooser> (tr ("Zielordner für den gesammelten Workspace"));
+    chooser->launchAsync (juce::FileBrowserComponent::openMode | juce::FileBrowserComponent::canSelectDirectories, [this] (const juce::FileChooser& fc)
+    {
+        const auto dir = fc.getResult();
+        if (! dir.isDirectory()) return;
+        const auto name = controller.currentFile() == juce::File() ? tr ("Workspace") : controller.currentFile().getFileNameWithoutExtension();
+        const auto root = dir.getChildFile (name);
+        const auto media = root.getChildFile ("Medien");
+        media.createDirectory();
+
+        // Dateien sammeln (ohne Doppelte), dann kopieren – mit Fortschrittsfenster
+        std::map<std::string, juce::File> mapping;
+        {
+            app::ShowController::Guard g (controller.modelLock());
+            controller.workspace().forEach ([&] (Cue& c)
+            {
+                const std::string& p = c.type == CueType::Audio ? c.audio.file : c.type == CueType::Video ? c.video.file : std::string();
+                if (p.empty() || mapping.count (p)) return;
+                const juce::File src (juce::String::fromUTF8 (p.c_str()));
+                if (! src.existsAsFile()) return;
+                mapping[p] = media.getNonexistentChildFile (src.getFileNameWithoutExtension(), src.getFileExtension(), false);
+            });
+        }
+        struct Copier : juce::ThreadWithProgressWindow
+        {
+            std::map<std::string, juce::File> m;
+            int failed = 0;
+            std::function<void (Copier&, bool)> done;
+            Copier() : juce::ThreadWithProgressWindow (tr ("Medien werden kopiert …"), true, true) {}
+            void run () override
+            {
+                int i = 0;
+                for (auto& [src, dst] : m)
+                {
+                    if (threadShouldExit()) return;
+                    setProgress ((double) i++ / (double) std::max<size_t> (1, m.size()));
+                    setStatusMessage (dst.getFileName());
+                    if (! juce::File (juce::String::fromUTF8 (src.c_str())).copyFileTo (dst)) ++failed;
+                }
+            }
+            void threadComplete (bool cancelled) override { if (done) done (*this, cancelled); }
+        };
+        auto copier = std::make_unique<Copier>();
+        copier->m = mapping;
+        copier->done = [this, root, name] (Copier& cp, bool cancelled)
+        {
+            if (cancelled) return;
+            auto map = cp.m;
+            const int failed = cp.failed;
+            controller.edit (tr ("Workspace sammeln"), [&map] (Workspace& w)
+            {
+                w.forEach ([&] (Cue& c)
+                {
+                    std::string* path = c.type == CueType::Audio ? &c.audio.file : c.type == CueType::Video ? &c.video.file : nullptr;
+                    if (path == nullptr) return;
+                    auto it = map.find (*path);
+                    if (it != map.end()) *path = it->second.getFullPathName().toStdString();
+                });
+            });
+            juce::String err;
+            if (! controller.saveAs (root.getChildFile (name + ".avcs"), err))
+                juce::AlertWindow::showMessageBoxAsync (juce::MessageBoxIconType::WarningIcon, tr ("Speichern fehlgeschlagen"), err);
+            controller.log (tr ("Workspace gesammelt: ") + root.getFullPathName() + " (" + juce::String ((int) map.size()) + tr (" Dateien, ")
+                            + juce::String (failed) + tr (" Fehler)"));
+        };
+        copier->launchThread();
+        progress = std::move (copier);
+    });
+}
+
+StatusWindow::StatusWindow (app::ShowController& c)
+    : juce::DocumentWindow (tr ("Status"), colours::panel, juce::DocumentWindow::closeButton)
+{
+    setUsingNativeTitleBar (true);
+    setContentOwned (new StatusComponent (c), true);
+    setResizable (true, false);
+    centreWithSize (760, 560);
+}
+} // namespace avc::ui

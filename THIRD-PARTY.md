@@ -1,0 +1,17 @@
+# Verwendete Fremdsoftware
+
+| Komponente | Zweck | Lizenz |
+|---|---|---|
+| JUCE 9.0.5 (juce.com) | Audio-Treiber, Fenster, OpenGL | AGPLv3 (Open-Source-Variante) |
+| Steinberg ASIO SDK (über JUCE eingebunden) | ASIO-Treiberunterstützung | GPLv3 (Open-Source-Variante) |
+| FFmpeg 7.1 (ffmpeg.org), LGPL-Build von BtbN | Video- und Audio-Dekodierung | LGPL 2.1 oder neuer; als DLLs mitgeliefert und austauschbar |
+| nlohmann/json 3.11.3 | Workspace-Dateien | MIT-Lizenz (`third_party/nlohmann/LICENSE.MIT`) |
+| doctest | Tests (nicht im Programm enthalten) | MIT-Lizenz (`third_party/doctest/LICENSE.txt`) |
+
+ASIO ist eine Marke der Steinberg Media Technologies GmbH. QLab ist eine Marke von Figure 53, LLC;
+AVC Studio steht in keiner Verbindung dazu.
+
+Der Quellcode von FFmpeg ist unter https://ffmpeg.org bzw. https://github.com/BtbN/FFmpeg-Builds erhältlich.
+Die FFmpeg-DLLs im Programmordner können durch eigene, kompatible Builds ersetzt werden.
+
+AVC Studio selbst steht unter der GNU Affero General Public License v3 (siehe LICENSE.md).
