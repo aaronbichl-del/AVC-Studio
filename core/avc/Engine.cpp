@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 #include "Engine.h"
 
+#include "CueTools.h"
+
 #include <algorithm>
 #include <cmath>
 
@@ -574,6 +576,31 @@ void Engine::applyFade (Instance& in, double at)
         }
         if (c.fade.stopTargetWhenDone)
             in.fadeVictims.push_back (x->id);
+    }
+}
+
+void Engine::revertFade (const CueId& fadeId, double now, double duration)
+{
+    const Cue* c = resolve (fadeId);
+    if (c == nullptr || c->type != CueType::Fade) return;
+    Cue* target = resolve (effectiveTarget (*c));
+    if (target == nullptr) return;
+    std::vector<Instance*> v;
+    collectUnder (*target, v);
+    for (auto* x : v)
+    {
+        if (! x->media || ! x->didAction || x->actionDone || x->panicking || x->cue == nullptr)
+            continue;
+        for (auto& t : c->fade.targets)
+        {
+            ParamRamp r;
+            r.param = t.param;
+            r.to = cueParamValue (*x->cue, t.param);
+            r.startTime = now;
+            r.duration = std::max (0.0, duration);
+            r.curve = FadeCurve::Linear;
+            host.automate (x->id, r);
+        }
     }
 }
 

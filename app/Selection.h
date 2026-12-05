@@ -29,6 +29,7 @@ public:
 
     CueId list;          // angezeigte Liste bzw. Cart
     bool followPlayhead = true;
+    bool highlightRelated = false; // Cues hervorheben, die auf die Auswahl zielen bzw. deren Ziel sie ist
 
 private:
     std::vector<CueId> ids;

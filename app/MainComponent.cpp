@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 #include "MainComponent.h"
 
+#include <avc/CueTools.h>
+
 #include "LightViews.h"
 
 #include <avc/LightCommand.h>
@@ -11,14 +13,16 @@ namespace cmd
 {
     enum : juce::CommandID
     {
-        fileNew = 0x1000, fileOpen, fileSave, fileSaveAs,
+        fileNew = 0x1000, fileOpen, fileSave, fileSaveAs, fileSaveTemplate,
         editUndo = 0x2000, editRedo, editCut, editCopy, editPaste, editDuplicate, editDelete, editSelectAll, editRenumber, editGroup, editRename,
+        editFind, editPasteProps,
         cueAudio = 0x3000, cueVideo, cueText, cueFade, cueGroup, cueMemo, cueWait, cueStart, cueStop, cuePause, cueLoad, cueReset,
         cueGoTo, cueTarget, cueArm, cueDisarm, cueDevamp, newList, newCart,
         cueMic, cueLight, cueNetwork, cueMidi, cueTimecode, cueScript, cueCamera,
         playGo = 0x4000, playPanic, playStopAll, playPauseAll, playResumeAll, playStartSelected, playStopSelected, playAudition,
         playLoadToTime, playheadUp, playheadDown, playPauseSelected,
-        viewSettings = 0x5000, viewStatus, viewOutputs, viewShowMode, viewFollowPlayhead, viewDashboard
+        viewSettings = 0x5000, viewStatus, viewOutputs, viewShowMode, viewFollowPlayhead, viewDashboard,
+        toolsLauncher = 0x6000, toolsRevertFade, toolsRecord, toolsJumpToTarget, toolsHighlightRelated
     };
 
     CueType typeFor (juce::CommandID id)
@@ -191,6 +195,9 @@ void MainComponent::applyShotOptions ()
     }
     if (env ("AVC_SHOT_TAB").isNotEmpty())
         inspector.showTab (env ("AVC_SHOT_TAB"));
+    // AVC_SHOT_CMD=0x2010,0x6000 führt Befehle aus (z. B. Fenster öffnen)
+    for (auto& id : juce::StringArray::fromTokens (env ("AVC_SHOT_CMD"), ",", ""))
+        commands.invokeDirectly (id.trim().getHexValue32(), false);
     for (auto& n : juce::StringArray::fromTokens (env ("AVC_SHOT_START"), ",", ""))
     {
         CueId id;
@@ -326,7 +333,8 @@ void MainComponent::timerCallback ()
 void MainComponent::getAllCommands (juce::Array<juce::CommandID>& c)
 {
     using namespace cmd;
-    c.addArray ({ fileNew, fileOpen, fileSave, fileSaveAs,
+    c.addArray ({ fileNew, fileOpen, fileSave, fileSaveAs, fileSaveTemplate, editFind, editPasteProps,
+                  toolsLauncher, toolsRevertFade, toolsRecord, toolsJumpToTarget, toolsHighlightRelated, viewDashboard,
                   editUndo, editRedo, editCut, editCopy, editPaste, editDuplicate, editDelete, editSelectAll, editRenumber, editGroup, editRename,
                   cueAudio, cueVideo, cueText, cueFade, cueGroup, cueMemo, cueWait, cueStart, cueStop, cuePause, cueLoad, cueReset,
                   cueGoTo, cueTarget, cueArm, cueDisarm, cueDevamp, newList, newCart,
@@ -350,6 +358,21 @@ void MainComponent::getCommandInfo (juce::CommandID id, juce::ApplicationCommand
         case fileOpen: set ("Öffnen …", "Datei", edit); info.addDefaultKeypress ('o', ctrl); break;
         case fileSave: set ("Speichern", "Datei"); info.addDefaultKeypress ('s', ctrl); break;
         case fileSaveAs: set ("Speichern unter …", "Datei"); info.addDefaultKeypress ('s', ctrl | shift); break;
+        case fileSaveTemplate: set ("Als Vorlage speichern …", "Datei"); break;
+        case editFind: set ("Suchen und Ersetzen …", "Bearbeiten"); info.addDefaultKeypress ('f', ctrl); break;
+        case editPasteProps: set ("Cue-Eigenschaften einfügen …", "Bearbeiten", edit && sel); info.addDefaultKeypress ('v', ctrl | shift); break;
+        case toolsLauncher: set ("Launcher …", "Werkzeuge"); info.addDefaultKeypress ('k', ctrl); break;
+        case toolsRevertFade:
+        {
+            bool fade = false;
+            { app::ShowController::Guard g (controller.modelLock()); if (const Cue* c = controller.workspace().find (selection.primary())) fade = c->type == CueType::Fade; }
+            set ("Fade-Aktion zurücknehmen", "Werkzeuge", fade);
+            info.addDefaultKeypress ('r', ctrl | shift);
+            break;
+        }
+        case toolsRecord: set (controller.isRecording() ? "Aufnahme der Cue-Folge beenden" : "Cue-Folge aufnehmen", "Werkzeuge", edit); info.setTicked (controller.isRecording()); break;
+        case toolsJumpToTarget: set ("Zu den Ziel-Cues springen", "Werkzeuge", sel); info.addDefaultKeypress ('j', ctrl | juce::ModifierKeys::altModifier); break;
+        case toolsHighlightRelated: set ("Verwandte Cues hervorheben", "Werkzeuge"); info.setTicked (selection.highlightRelated); break;
 
         case editUndo: set ("Rückgängig", "Bearbeiten", edit); info.shortName = tr ("Rückgängig: ") + controller.undoLabel(); info.addDefaultKeypress ('z', ctrl); break;
         case editRedo: set ("Wiederholen", "Bearbeiten", edit); info.addDefaultKeypress ('y', ctrl); info.addDefaultKeypress ('z', ctrl | shift); break;
@@ -430,6 +453,30 @@ bool MainComponent::perform (const InvocationInfo& info)
             break;
         case fileSave: save(); break;
         case fileSaveAs: saveAs(); break;
+        case fileSaveTemplate: saveAsTemplate(); break;
+        case editFind:
+            if (findWindow == nullptr) findWindow = std::make_unique<FindWindow> (controller, [this] (const CueId& l, const CueId& c) { revealCue (l, c); });
+            findWindow->setVisible (true);
+            findWindow->toFront (true);
+            findWindow->focusSearch();
+            break;
+        case editPasteProps: pasteProperties(); break;
+        case toolsLauncher:
+            if (launcherWindow == nullptr)
+                launcherWindow = std::make_unique<LauncherWindow> (controller, [this] (const CueId& l, const CueId& c, bool start)
+                {
+                    revealCue (l, c);
+                    if (start) controller.startCue (c);
+                    else { app::ShowController::Guard g (controller.modelLock()); controller.engine().setPlayhead (l, c); }
+                });
+            launcherWindow->setVisible (true);
+            launcherWindow->toFront (true);
+            launcherWindow->focusInput();
+            break;
+        case toolsRevertFade: for (auto& id : selection.cues()) controller.revertFade (id); break;
+        case toolsRecord: toggleRecording(); break;
+        case toolsJumpToTarget: jumpToTargets(); break;
+        case toolsHighlightRelated: selection.highlightRelated = ! selection.highlightRelated; cueList.repaint(); break;
 
         case editUndo: controller.undo(); break;
         case editRedo: controller.redo(); break;
@@ -543,7 +590,7 @@ bool MainComponent::keyPressed (const juce::KeyPress& key)
 
 juce::StringArray MainComponent::getMenuBarNames ()
 {
-    return { tr ("Datei"), tr ("Bearbeiten"), tr ("Cue"), tr ("Wiedergabe"), tr ("Fenster") };
+    return { tr ("Datei"), tr ("Bearbeiten"), tr ("Cue"), tr ("Wiedergabe"), tr ("Werkzeuge"), tr ("Fenster") };
 }
 
 juce::PopupMenu MainComponent::getMenuForIndex (int index, const juce::String&)
@@ -553,10 +600,21 @@ juce::PopupMenu MainComponent::getMenuForIndex (int index, const juce::String&)
     auto add = [&] (juce::CommandID id) { m.addCommandItem (&commands, id); };
     switch (index)
     {
-        case 0: add (fileNew); add (fileOpen); m.addSeparator(); add (fileSave); add (fileSaveAs); break;
+        case 0:
+        {
+            add (fileNew);
+            juce::PopupMenu templates;
+            for (auto& f : app::ShowController::templateFolder().findChildFiles (juce::File::findFiles, false, "*.avcs"))
+                templates.addItem (f.getFileNameWithoutExtension(), ! controller.showMode, false, [this, f] { newFromTemplate (f); });
+            if (templates.getNumItems() == 0) templates.addItem (tr ("Keine Vorlagen – „Als Vorlage speichern …“"), false, false, [] {});
+            m.addSubMenu (tr ("Neu aus Vorlage"), templates);
+            add (fileOpen); m.addSeparator(); add (fileSave); add (fileSaveAs); add (fileSaveTemplate);
+            break;
+        }
         case 1:
             add (editUndo); add (editRedo); m.addSeparator(); add (editCut); add (editCopy); add (editPaste); add (editDuplicate);
-            add (editDelete); m.addSeparator(); add (editSelectAll); add (editRename); add (editRenumber); add (editGroup);
+            add (editDelete); add (editPasteProps); m.addSeparator(); add (editSelectAll); add (editRename); add (editRenumber); add (editGroup);
+            m.addSeparator(); add (editFind);
             break;
         case 2:
             add (cueAudio); add (cueVideo); add (cueText); m.addSeparator(); add (cueFade); add (cueGroup); add (cueMemo); add (cueWait);
@@ -570,7 +628,10 @@ juce::PopupMenu MainComponent::getMenuForIndex (int index, const juce::String&)
             m.addSeparator(); add (playStartSelected); add (playStopSelected); add (playPauseSelected); add (playAudition); add (playLoadToTime);
             m.addSeparator(); add (playheadUp); add (playheadDown);
             break;
-        case 4: add (viewSettings); add (viewStatus); add (viewDashboard); m.addSeparator(); add (viewOutputs); add (viewShowMode); add (viewFollowPlayhead); break;
+        case 4:
+            add (toolsLauncher); m.addSeparator(); add (toolsRecord); add (toolsRevertFade); m.addSeparator(); add (toolsJumpToTarget); add (toolsHighlightRelated);
+            break;
+        case 5: add (viewSettings); add (viewStatus); add (viewDashboard); m.addSeparator(); add (viewOutputs); add (viewShowMode); add (viewFollowPlayhead); break;
         default: break;
     }
     return m;
@@ -787,6 +848,130 @@ void MainComponent::groupSelected ()
         groupId = grp->id;
     });
     if (! groupId.empty()) selection.setSingle (groupId);
+}
+
+void MainComponent::revealCue (const CueId& list, const CueId& cue)
+{
+    if (selection.list != list) showList (list);
+    const bool keep = selection.followPlayhead;
+    selection.followPlayhead = false; // nur anzeigen, Playhead nicht verschieben
+    selection.setSingle (cue);
+    selection.followPlayhead = keep;
+    cueList.scrollToCue (cue);
+}
+
+void MainComponent::pasteProperties ()
+{
+    const auto text = juce::SystemClipboard::getTextFromClipboard().toStdString();
+    std::shared_ptr<Cue> source;
+    {
+        app::ShowController::Guard g (controller.modelLock());
+        auto cues = controller.workspace().cuesFromJson (text, false);
+        if (! cues.empty()) source = std::shared_ptr<Cue> (std::move (cues.front()));
+    }
+    if (source == nullptr)
+    {
+        juce::AlertWindow::showMessageBoxAsync (juce::MessageBoxIconType::InfoIcon, tr ("Cue-Eigenschaften einfügen"),
+                                                tr ("Zuerst einen Cue kopieren (Strg+C), dann Ziel-Cues auswählen."));
+        return;
+    }
+    const auto targets = selection.cues();
+    showPastePropertiesDialog (this, [this, source, targets] (unsigned groups)
+    {
+        controller.edit (tr ("Eigenschaften einfügen"), [&] (Workspace& w)
+        {
+            for (auto& id : targets)
+                if (Cue* c = w.find (id)) pasteCueProperties (*source, *c, groups);
+        });
+    });
+}
+
+void MainComponent::toggleRecording ()
+{
+    if (! controller.isRecording())
+    {
+        controller.startRecording();
+        return;
+    }
+    const auto starts = controller.stopRecording();
+    if (starts.empty()) return;
+    // Gruppe (Zeitachse) aus Start-Cues mit den aufgenommenen Abständen als Pre-Wait
+    CueId created;
+    const CueId listId = selection.list;
+    controller.edit (tr ("Cue-Folge aufnehmen"), [&] (Workspace& w)
+    {
+        Cue* list = w.find (listId);
+        if (list == nullptr || list->type != CueType::CueList) list = w.lists.front().get();
+        auto group = std::make_unique<Cue>();
+        group->type = CueType::Group;
+        group->group.mode = GroupMode::Timeline;
+        group->name = tr ("Aufgenommene Cue-Folge").toStdString();
+        group->number = w.nextNumber (list->children.empty() ? nullptr : list->children.back().get());
+        for (auto& s : starts)
+        {
+            const Cue* target = w.find (s.cue);
+            auto st = std::make_unique<Cue>();
+            st->type = CueType::Start;
+            st->target = s.cue;
+            st->preWait = std::max (0.0, s.time - starts.front().time);
+            st->name = "Start " + (target != nullptr ? (target->number.empty() ? target->name : target->number) : std::string());
+            group->addChild (std::move (st));
+        }
+        created = list->addChild (std::move (group))->id;
+    });
+    selection.setSingle (created);
+    cueList.scrollToCue (created);
+}
+
+void MainComponent::jumpToTargets ()
+{
+    std::vector<CueId> targets;
+    {
+        app::ShowController::Guard g (controller.modelLock());
+        for (auto& id : selection.cues())
+            if (const Cue* c = controller.workspace().find (id))
+            {
+                const CueId t = controller.engine().effectiveTarget (*c);
+                if (! t.empty() && controller.workspace().find (t) != nullptr) targets.push_back (t);
+            }
+    }
+    if (targets.empty()) return;
+    const bool keep = selection.followPlayhead;
+    selection.followPlayhead = false;
+    selection.set (targets);
+    selection.followPlayhead = keep;
+    cueList.scrollToCue (targets.back());
+}
+
+void MainComponent::saveAsTemplate ()
+{
+    auto* w = new juce::AlertWindow (tr ("Als Vorlage speichern"), tr ("Name der Vorlage (Patches, Stages, Licht und alle Cues werden übernommen)"), juce::MessageBoxIconType::NoIcon);
+    w->addTextEditor ("name", controller.title());
+    w->addButton (tr ("Speichern"), 1, juce::KeyPress (juce::KeyPress::returnKey));
+    w->addButton (tr ("Abbrechen"), 0, juce::KeyPress (juce::KeyPress::escapeKey));
+    w->enterModalState (true, juce::ModalCallbackFunction::create ([this, w] (int r)
+    {
+        if (r != 1) return;
+        juce::String err;
+        if (! controller.saveTemplate (w->getTextEditorContents ("name"), err))
+            juce::AlertWindow::showMessageBoxAsync (juce::MessageBoxIconType::WarningIcon, tr ("Vorlage"), err);
+    }), true);
+}
+
+void MainComponent::newFromTemplate (const juce::File& f)
+{
+    askToSaveThen ([this, f]
+    {
+        juce::String err;
+        if (! controller.open (f, err, true))
+        {
+            juce::AlertWindow::showMessageBoxAsync (juce::MessageBoxIconType::WarningIcon, tr ("Vorlage"), err);
+            return;
+        }
+        selection.list = controller.workspace().lists.front()->id;
+        rebuildListTabs();
+        showList (selection.list);
+    });
 }
 
 void MainComponent::renumberSelected ()

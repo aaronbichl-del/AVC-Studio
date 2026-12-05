@@ -4,6 +4,7 @@
 #include <doctest/doctest.h>
 
 #include "avc/Engine.h"
+#include "avc/CueTools.h"
 #include "avc/ObjectAudio.h"
 #include "avc/Timecode.h"
 
@@ -769,4 +770,90 @@ TEST_CASE ("Objekt-Audio: Objekte und Lautsprecher werden gespeichert und gelade
     CHECK (a.objects[0].channels == std::vector<int> { 0, 1 });
     CHECK (ws2->settings.patches.front().speakers.size() == 4);
     CHECK (ws2->settings.patches.front().speakers[2].y == -1.0);
+}
+
+// ===================================================================== Werkzeuge
+
+TEST_CASE ("Werkzeuge: Fade-Aktion zurücknehmen setzt die eigenen Werte des Ziels")
+{
+    Rig f;
+    auto* a = addAudio (f.list, "1", 60.0);
+    a->audio.mainDb = -6.0;
+    auto* fade = add (f.list, CueType::Fade, "2");
+    fade->target = a->id;
+    fade->fade.duration = 1.0;
+    fade->fade.targets = { { { ParamId::Kind::MainLevel }, -30.0 }, { { ParamId::Kind::OutputLevel, 1 }, -10.0 } };
+    f.e().startCue (a->id, 0.0);
+    f.e().startCue (fade->id, 0.0);
+    f.run (2.0);
+    f.e().revertFade (fade->id, f.now, 0.5);
+    auto* run = f.host.first ("1");
+    REQUIRE (run->ramps.size() == 4);
+    CHECK (run->ramps[2].to == -6.0);
+    CHECK (run->ramps[3].to == 0.0);
+    CHECK (run->ramps[2].duration == 0.5);
+    CHECK_FALSE (run->ramps[2].relative);
+}
+
+TEST_CASE ("Werkzeuge: Eigenschaften einfügen überträgt nur passende Gruppen")
+{
+    Cue src, dst, text;
+    src.type = dst.type = CueType::Audio;
+    text.type = CueType::Text;
+    src.preWait = 2.0;
+    src.audio.mainDb = -12.0;
+    src.audio.timing.rate = 1.5;
+    src.audio.timing.fileDuration = 99.0;
+    dst.audio.timing.fileDuration = 10.0;
+    src.hotkey = "F5";
+    CHECK (pasteCueProperties (src, dst, PropLevels | PropTiming));
+    CHECK (dst.audio.mainDb == -12.0);
+    CHECK (dst.audio.timing.rate == 1.5);
+    CHECK (dst.audio.timing.fileDuration == 10.0); // Dateilänge bleibt
+    CHECK (dst.preWait == 0.0);
+    CHECK (dst.hotkey.empty());
+    CHECK_FALSE (pasteCueProperties (src, text, PropLevels | PropGeometry)); // Text kennt keine Pegel
+    CHECK (pasteCueProperties (src, text, PropBasics));
+    CHECK (text.preWait == 2.0);
+}
+
+TEST_CASE ("Werkzeuge: Werte vom Ziel, Suchen/Ersetzen, Uhrzeit-Auslöser")
+{
+    Cue v;
+    v.type = CueType::Video;
+    v.video.opacity = 0.5;
+    v.video.geometry.translateX = 120.0;
+    v.video.outputDb = { -3.0 };
+    auto t = fadeTargetsFromCue (v, true, true, 2);
+    REQUIRE (t.size() == 11);
+    CHECK (t[1].value == -3.0);
+    CHECK (t[2].value == 0.0);
+    CHECK (t[3].value == 0.5);
+    CHECK (t[4].value == 120.0);
+    Cue mono;
+    mono.type = CueType::Audio;
+    mono.audio.fileChannels = 1;
+    CHECK (cueParamValue (mono, { ParamId::Kind::Crosspoint, 0, 1 }) == 0.0);
+    CHECK (cueParamValue (mono, { ParamId::Kind::Crosspoint, 0, 2 }) == kSilentDb);
+
+    Cue c;
+    c.number = "12.5";
+    c.name = "Donner laut";
+    c.notes = "donner aus Lautsprecher DONNER";
+    CHECK (cueMatches (c, "DONNER", SearchName));
+    CHECK (cueMatches (c, "12.", SearchNumber));
+    CHECK_FALSE (cueMatches (c, "12.", SearchName));
+    CHECK (replaceInCue (c, "donner", "Blitz", SearchName | SearchNotes) == 3);
+    CHECK (c.name == "Blitz laut");
+    CHECK (c.notes == "Blitz aus Lautsprecher Blitz");
+
+    Cue w;
+    w.wallClockTrigger = 19 * 3600.0 + 30 * 60.0;
+    w.wallClockDays = 0b0011111; // Mo–Fr
+    CHECK (wallClockDue (w, 70199.0, 70200.0, 0));
+    CHECK_FALSE (wallClockDue (w, 70200.0, 70201.0, 0)); // nur einmal
+    CHECK_FALSE (wallClockDue (w, 70199.0, 70200.0, 5)); // Samstag
+    Cue mid;
+    mid.wallClockTrigger = 0.0;
+    CHECK (wallClockDue (mid, 86399.5, 0.2, 2));
 }

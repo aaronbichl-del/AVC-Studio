@@ -166,6 +166,7 @@ namespace
         if (! c.hotkey.empty()) j["hotkey"] = c.hotkey;
         if (! c.midiTrigger.empty()) j["midiTrigger"] = c.midiTrigger;
         if (c.timecodeTrigger >= 0.0) j["timecodeTrigger"] = c.timecodeTrigger;
+        if (c.wallClockTrigger >= 0.0) { j["wallClock"] = c.wallClockTrigger; j["wallClockDays"] = c.wallClockDays; }
         if (c.fadeInTime > 0.0) j["fadeIn"] = c.fadeInTime;
         if (c.fadeOutTime > 0.0) j["fadeOut"] = c.fadeOutTime;
         if (! c.target.empty()) j["target"] = c.target;
@@ -329,6 +330,8 @@ namespace
         c->target = get<std::string> (j, "target", "");
         c->midiTrigger = get<std::string> (j, "midiTrigger", "");
         c->timecodeTrigger = getNum (j, "timecodeTrigger", -1.0);
+        c->wallClockTrigger = std::min (getNum (j, "wallClock", -1.0), 86399.0);
+        c->wallClockDays = std::clamp ((int) getNum (j, "wallClockDays", 127.0), 0, 127);
         c->fadeInTime = std::max (0.0, getNum (j, "fadeIn", 0.0));
         c->fadeOutTime = std::max (0.0, getNum (j, "fadeOut", 0.0));
         if (auto it = j.find ("cart"); it != j.end() && it->is_array() && it->size() == 2)

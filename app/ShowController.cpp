@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 #include "ShowController.h"
 
+#include <avc/CueTools.h>
+
 #include "Theme.h"
 #include "ShowControl.h"
 
@@ -320,7 +322,35 @@ void ShowController::newWorkspace ()
     sendSynchronousChangeMessage();
 }
 
-bool ShowController::open (const juce::File& f, juce::String& error)
+juce::File ShowController::templateFolder ()
+{
+    return juce::File::getSpecialLocation (juce::File::userDocumentsDirectory).getChildFile ("AVC Studio").getChildFile ("Vorlagen");
+}
+
+bool ShowController::saveTemplate (const juce::String& name, juce::String& error)
+{
+    const auto clean = juce::File::createLegalFileName (name.trim());
+    if (clean.isEmpty()) { error = tr ("Bitte einen Namen angeben."); return false; }
+    std::string json;
+    {
+        Guard g (lock);
+        const std::string saved = ws.filePath;
+        ws.filePath.clear(); // absolute Medienpfade: Vorlagen funktionieren von überall
+        json = ws.toJson (true);
+        ws.filePath = saved;
+    }
+    auto f = templateFolder().getChildFile (clean + ".avcs");
+    f.getParentDirectory().createDirectory();
+    if (! f.replaceWithText (juce::String::fromUTF8 (json.c_str()), false, false, "\n"))
+    {
+        error = tr ("Vorlage konnte nicht gespeichert werden: ") + f.getFullPathName();
+        return false;
+    }
+    log (tr ("Vorlage gespeichert: ") + f.getFullPathName());
+    return true;
+}
+
+bool ShowController::open (const juce::File& f, juce::String& error, bool asTemplate)
 {
     Workspace loaded (false);
     std::string err;
@@ -339,10 +369,12 @@ bool ShowController::open (const juce::File& f, juce::String& error)
         ws.forEach ([this] (Cue& c) { appHost->refreshMediaInfo (c); });
         refreshLightLevels (ws);
         dirty = false;
+        if (asTemplate)
+            ws.filePath.clear(); // als neuer, unbenannter Workspace
         afterWorkspaceReplaced();
     }
     applyAudioDevice();
-    log (tr ("Workspace geöffnet: ") + f.getFullPathName());
+    log ((asTemplate ? tr ("Neu aus Vorlage: ") : tr ("Workspace geöffnet: ")) + f.getFullPathName());
     sendSynchronousChangeMessage();
     return true;
 }
@@ -397,6 +429,7 @@ juce::String ShowController::title () const
 
 void ShowController::timerCallback ()
 {
+    checkWallClock();
     const auto ms = juce::Time::getMillisecondCounter();
     if (dirty && ms - lastAutosave > 30000)
     {
@@ -421,7 +454,53 @@ void ShowController::timerCallback ()
 void ShowController::go (const CueId& listId)
 {
     Guard g (lock);
+    if (recording)
+    {
+        const CueId ph = cueEngine->playhead (listId);
+        if (! ph.empty()) recorded.push_back ({ ph, now() });
+    }
     cueEngine->go (listId, now());
+}
+
+void ShowController::revertFade (const CueId& fadeId)
+{
+    Guard g (lock);
+    cueEngine->revertFade (fadeId, now());
+}
+
+void ShowController::startRecording ()
+{
+    Guard g (lock);
+    recorded.clear();
+    recording = true;
+    log (tr ("Aufnahme der Cue-Folge gestartet"));
+}
+
+std::vector<ShowController::RecordedStart> ShowController::stopRecording ()
+{
+    Guard g (lock);
+    recording = false;
+    log (tr ("Aufnahme der Cue-Folge beendet: ") + juce::String ((int) recorded.size()) + tr (" Starts"));
+    return std::exchange (recorded, {});
+}
+
+void ShowController::checkWallClock ()
+{
+    const auto t = juce::Time::getCurrentTime();
+    const double secs = t.getHours() * 3600.0 + t.getMinutes() * 60.0 + t.getSeconds() + t.getMilliseconds() / 1000.0;
+    const int weekday = (t.getDayOfWeek() + 6) % 7; // 0 = Montag
+    if (lastWallClock < 0.0) { lastWallClock = secs; return; }
+    std::vector<CueId> due;
+    {
+        Guard g (lock);
+        ws.forEach ([&] (Cue& c) { if (wallClockDue (c, lastWallClock, secs, weekday)) due.push_back (c.id); });
+    }
+    lastWallClock = secs;
+    for (auto& id : due)
+    {
+        log (tr ("Uhrzeit-Auslöser: ") + juce::String::fromUTF8 (id.c_str()));
+        startCue (id);
+    }
 }
 
 void ShowController::panic ()
@@ -453,6 +532,7 @@ void ShowController::resumeAll ()
 void ShowController::startCue (const CueId& id)
 {
     Guard g (lock);
+    if (recording) recorded.push_back ({ id, now() });
     cueEngine->startCue (id, now());
 }
 

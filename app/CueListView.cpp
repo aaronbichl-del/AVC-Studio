@@ -337,6 +337,21 @@ void CueListView::paintListBoxItem (int rowIndex, juce::Graphics& g, int width, 
         g.setColour (colours::accent.withAlpha (0.13f));
         g.fillAll();
     }
+    if (selection.highlightRelated && ! selected && ! selection.empty())
+    {
+        // verwandt: zielt auf einen ausgewählten Cue oder ist dessen Ziel
+        bool related = false;
+        for (auto& id : selection.cues())
+        {
+            if (eng.effectiveTarget (c) == id) related = true;
+            if (const Cue* sc = controller.workspace().find (id); sc != nullptr && eng.effectiveTarget (*sc) == c.id) related = true;
+        }
+        if (related)
+        {
+            g.setColour (juce::Colours::white.withAlpha (0.09f));
+            g.fillAll();
+        }
+    }
     if (selected)
     {
         g.setColour (colours::accent.withAlpha (0.28f));

@@ -57,7 +57,10 @@ public:
 
     // ---- Dateien
     void newWorkspace ();
-    bool open (const juce::File& f, juce::String& error);
+    bool open (const juce::File& f, juce::String& error, bool asTemplate = false); // Vorlage: als „Unbenannt“ öffnen
+    // Workspace-Vorlagen (im Benutzerordner „AVC Studio/Vorlagen“)
+    static juce::File templateFolder ();
+    bool saveTemplate (const juce::String& name, juce::String& error);
     bool save (juce::String& error);
     bool saveAs (const juce::File& f, juce::String& error);
     juce::File currentFile () const;
@@ -78,6 +81,17 @@ public:
     void pauseOrResumeCue (const CueId& id);
     void loadCue (const CueId& id, double time);
     void audition (const CueId& id);
+    void revertFade (const CueId& fadeId);
+
+    // ---- Cue-Folge aufnehmen: manuelle Starts (GO, Start) mit Zeitpunkt mitschreiben
+    struct RecordedStart
+    {
+        CueId cue;
+        double time = 0.0;
+    };
+    void startRecording ();
+    std::vector<RecordedStart> stopRecording ();
+    bool isRecording () const { return recording; }
     void stopAudition ();
 
     // ---- Einstellungen
@@ -140,6 +154,10 @@ private:
     juce::uint32 lastEditTime = 0;
     juce::uint32 lastAutosave = 0;
     InstanceId auditionId = 0;
+    bool recording = false;
+    std::vector<RecordedStart> recorded;
+    double lastWallClock = -1.0;
+    void checkWallClock ();
 
     mutable std::mutex logLock;
     std::deque<LogLine> logs;

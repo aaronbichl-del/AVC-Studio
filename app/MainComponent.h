@@ -6,6 +6,7 @@
 #include "Inspector.h"
 #include "SettingsWindow.h"
 #include "TransportViews.h"
+#include "ToolWindows.h"
 
 namespace avc::ui
 {
@@ -58,6 +59,12 @@ private:
     void movePlayhead (int delta);
     void showContextMenu (const CueId& clicked, juce::Point<int> screenPos);
     void showListMenu (int tabIndex);
+    void revealCue (const CueId& list, const CueId& cue);
+    void pasteProperties ();
+    void toggleRecording ();
+    void jumpToTargets ();
+    void saveAsTemplate ();
+    void newFromTemplate (const juce::File& f);
     void saveAs (std::function<void (bool)> done = {});
     void save (std::function<void (bool)> done = {});
     std::vector<CueId> topLevelSelection () const;
@@ -83,6 +90,8 @@ private:
     std::unique_ptr<SettingsWindow> settingsWindow;
     std::unique_ptr<StatusWindow> statusWindow;
     std::unique_ptr<juce::DocumentWindow> dashboardWindow;
+    std::unique_ptr<FindWindow> findWindow;
+    std::unique_ptr<LauncherWindow> launcherWindow;
     std::unique_ptr<juce::FileChooser> chooser;
     std::vector<CueId> listIds;
     CueId lastStandby;

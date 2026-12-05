@@ -91,6 +91,9 @@ public:
     void resumeAll (double now);
     void panic (double now);  // zweimal innerhalb der Panik-Zeit = sofort stoppen
     void panicCue (const CueId& id, double now);
+    // „Fade-Aktion zurücknehmen“: setzt die Parameter, die der Fade-Cue ändert, beim laufenden Ziel
+    // wieder auf die eigenen Werte des Ziel-Cues (über duration Sekunden)
+    void revertFade (const CueId& fadeId, double now, double duration = 0.0);
 
     // ---- Takt
     void tick (double now);

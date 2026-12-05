@@ -170,7 +170,7 @@ std::unique_ptr<Cue> Cue::clone (bool newIds) const
     c->cartRow = cartRow; c->cartColumn = cartColumn;
     c->audio = audio; c->video = video; c->text = text; c->fade = fade; c->group = group; c->control = control; c->cart = cart;
     c->mic = mic; c->light = light; c->network = network; c->midi = midi; c->timecode = timecode; c->script = script; c->camera = camera;
-    c->midiTrigger = midiTrigger; c->timecodeTrigger = timecodeTrigger; c->fadeInTime = fadeInTime; c->fadeOutTime = fadeOutTime;
+    c->midiTrigger = midiTrigger; c->timecodeTrigger = timecodeTrigger; c->wallClockTrigger = wallClockTrigger; c->wallClockDays = wallClockDays; c->fadeInTime = fadeInTime; c->fadeOutTime = fadeOutTime;
     for (auto& ch : children)
         c->addChild (ch->clone (newIds));
     return c;

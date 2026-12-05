@@ -5,6 +5,7 @@
 #include "MediaWidgets.h"
 #include "ShowControl.h"
 
+#include <avc/CueTools.h>
 #include <avc/LightCommand.h>
 #include <avc/ObjectAudio.h>
 #include <video/CameraSource.h>
@@ -29,6 +30,48 @@ namespace
         juce::StringArray a;
         for (auto* s : l) a.add (tr (s));
         return a;
+    }
+
+    const char* const kDays[] = { "Mo", "Di", "Mi", "Do", "Fr", "Sa", "So" };
+
+    // Bitmaske ↔ „Mo-Fr“, „Sa So“, „täglich“
+    juce::String weekdaysToText (int mask)
+    {
+        if (mask == 0x7F) return juce::String::fromUTF8 ("täglich");
+        if (mask == 0x1F) return "Mo-Fr";
+        if (mask == 0x60) return "Sa So";
+        juce::StringArray out;
+        for (int d = 0; d < 7; ++d) if ((mask >> d) & 1) out.add (kDays[d]);
+        return out.joinIntoString (" ");
+    }
+
+    int weekdaysFromText (const juce::String& text)
+    {
+        const auto t = text.trim().toLowerCase();
+        if (t.isEmpty() || t == juce::String::fromUTF8 ("täglich") || t == "alle") return 0x7F;
+        auto dayOf = [] (const juce::String& s)
+        {
+            for (int d = 0; d < 7; ++d) if (s.trim().equalsIgnoreCase (kDays[d])) return d;
+            return -1;
+        };
+        int mask = 0;
+        for (auto part : juce::StringArray::fromTokens (t, " ,", ""))
+        {
+            if (part.isEmpty()) continue;
+            if (part.contains ("-"))
+            {
+                const int a = dayOf (part.upToFirstOccurrenceOf ("-", false, false)), b = dayOf (part.fromFirstOccurrenceOf ("-", false, false));
+                if (a < 0 || b < 0) return -1;
+                for (int d = a; ; d = (d + 1) % 7) { mask |= 1 << d; if (d == b) break; }
+            }
+            else
+            {
+                const int d = dayOf (part);
+                if (d < 0) return -1;
+                mask |= 1 << d;
+            }
+        }
+        return mask;
     }
 
     bool parseNumber (const juce::String& t, double& v)
@@ -506,6 +549,39 @@ void Inspector::buildBasics (PropPage& p)
                 v = tc.toSeconds (TimecodeFormat::Fps25);
             }
             write (tr ("Timecode-Auslöser ändern"), [v] (Cue& c) { c.timecodeTrigger = v; }, nullptr, false);
+            return true;
+        }));
+    p.add (std::make_unique<TextProp> (tr ("Uhrzeit-Auslöser"),
+        [this]
+        {
+            const double t = read<double> ([] (const Cue& c) { return c.wallClockTrigger; });
+            if (t < 0.0) return juce::String();
+            const int s = (int) t;
+            return juce::String::formatted ("%02d:%02d:%02d", s / 3600, (s / 60) % 60, s % 60);
+        },
+        [this] (const juce::String& t)
+        {
+            // „19:30“ oder „19:30:00“; leer = kein Auslöser
+            double v = -1.0;
+            if (t.trim().isNotEmpty())
+            {
+                auto parts = juce::StringArray::fromTokens (t.trim(), ":", "");
+                if (parts.size() < 2 || parts.size() > 3) return false;
+                for (auto& x : parts) if (! x.trim().containsOnly ("0123456789") || x.trim().isEmpty()) return false;
+                const int h = parts[0].getIntValue(), m = parts[1].getIntValue(), sec = parts.size() == 3 ? parts[2].getIntValue() : 0;
+                if (h > 23 || m > 59 || sec > 59) return false;
+                v = h * 3600.0 + m * 60.0 + sec;
+            }
+            write (tr ("Uhrzeit-Auslöser ändern"), [v] (Cue& c) { c.wallClockTrigger = v; }, nullptr, false);
+            return true;
+        }));
+    p.add (std::make_unique<TextProp> (tr ("Wochentage"),
+        [this] { return weekdaysToText (read<int> ([] (const Cue& c) { return c.wallClockDays; })); },
+        [this] (const juce::String& t)
+        {
+            const int mask = weekdaysFromText (t);
+            if (mask < 0) return false;
+            write (tr ("Wochentage ändern"), [mask] (Cue& c) { c.wallClockDays = mask; }, nullptr, false);
             return true;
         }));
 }
@@ -1295,6 +1371,50 @@ void Inspector::buildFade (PropPage& p)
         }, nullptr);
     };
     p.add (std::make_unique<CustomProp> (tr ("Vorlage"), std::move (fadeOut)));
+
+    // Werte des Ziels übernehmen und laufende Fade-Aktion zurücknehmen (wie QLab „Set … From Target“, „Revert Fade Action“)
+    struct ButtonRow : juce::Component
+    {
+        juce::TextButton levels { juce::String::fromUTF8 ("Pegel vom Ziel") }, geometry { juce::String::fromUTF8 ("Geometrie vom Ziel") },
+                         revert { juce::String::fromUTF8 ("Zurücknehmen") };
+        ButtonRow () { addAndMakeVisible (levels); addAndMakeVisible (geometry); addAndMakeVisible (revert); }
+        void resized () override
+        {
+            auto r = getLocalBounds();
+            const int w = (r.getWidth() - 12) / 3;
+            levels.setBounds (r.removeFromLeft (w)); r.removeFromLeft (6);
+            geometry.setBounds (r.removeFromLeft (w)); r.removeFromLeft (6);
+            revert.setBounds (r);
+        }
+    };
+    auto row = std::make_unique<ButtonRow>();
+    auto fromTarget = [this] (bool levels)
+    {
+        std::vector<FadeTarget> values;
+        {
+            app::ShowController::Guard g (controller.modelLock());
+            auto& w = controller.workspace();
+            const Cue* c = w.find (cueId);
+            const Cue* t = c != nullptr ? w.find (controller.engine().effectiveTarget (*c)) : nullptr;
+            if (t == nullptr) return;
+            const AudioPatch* pa = w.findPatch (t->type == CueType::Audio ? t->audio.patch : t->type == CueType::Mic ? t->mic.patch : t->video.patch);
+            values = fadeTargetsFromCue (*t, levels, ! levels, pa != nullptr ? pa->cueOutputs : 2);
+        }
+        write (levels ? tr ("Pegel vom Ziel") : tr ("Geometrie vom Ziel"), [values] (Cue& c)
+        {
+            for (auto& v : values)
+            {
+                auto it = std::find_if (c.fade.targets.begin(), c.fade.targets.end(), [&v] (const FadeTarget& x) { return x.param == v.param; });
+                if (it != c.fade.targets.end()) it->value = v.value;
+                else c.fade.targets.push_back (v);
+            }
+        }, nullptr, false);
+    };
+    row->levels.onClick = [fromTarget] { fromTarget (true); };
+    row->geometry.onClick = [fromTarget] { fromTarget (false); };
+    row->revert.onClick = [this] { controller.revertFade (cueId); };
+    row->revert.setTooltip (tr ("Setzt die Werte, die dieser Fade ändert, beim laufenden Ziel sofort zurück"));
+    p.add (std::make_unique<CustomProp> (tr ("Werkzeuge"), std::move (row)));
 
     // Anzahl der Ausgänge aus dem Patch des Ziels, Objekte bei Objekt-Audio
     int outputs = 2;

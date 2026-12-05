@@ -242,6 +242,8 @@ struct Cue
     std::string hotkey;       // z. B. "F5" oder "Ctrl+1"
     std::string midiTrigger;  // z. B. "note 1 60", "cc 1 20 127", "pc 1 5" (leer = keiner)
     double timecodeTrigger = -1.0; // Sekunden; < 0 = kein Auslöser
+    double wallClockTrigger = -1.0; // Uhrzeit in Sekunden seit Mitternacht; < 0 = kein Auslöser
+    int wallClockDays = 0x7F;       // Bit 0 = Montag … Bit 6 = Sonntag
     double fadeInTime = 0.0;  // integrierte Ein-/Ausblendung (Audio, Video)
     double fadeOutTime = 0.0;
     CueId target;             // Ziel-Cue für Steuer- und Fade-Cues
