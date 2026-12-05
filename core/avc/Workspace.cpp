@@ -865,8 +865,14 @@ std::string Workspace::toJson (bool pretty) const
     {
         json outs = json::array();
         for (auto& o : s.outputs)
-            outs.push_back ({ { "display", o.displayIndex }, { "fullscreen", o.fullscreen },
-                              { "rect", { o.x, o.y, o.width, o.height } } });
+        {
+            json oj = { { "display", o.displayIndex }, { "fullscreen", o.fullscreen }, { "rect", { o.x, o.y, o.width, o.height } } };
+            if (o.cornerPin) oj["corners"] = o.corners;
+            if (o.blendLeft || o.blendRight || o.blendTop || o.blendBottom)
+                oj["blend"] = { { "edges", { o.blendLeft, o.blendRight, o.blendTop, o.blendBottom } }, { "gamma", o.blendGamma } };
+            if (! o.mask.empty()) oj["mask"] = store (o.mask);
+            outs.push_back (oj);
+        }
         stages.push_back ({ { "id", s.id }, { "name", s.name }, { "width", s.width }, { "height", s.height }, { "outputs", outs } });
     }
     json nps = json::array();
@@ -960,6 +966,22 @@ bool Workspace::fromJson (const std::string& text, std::string& error)
             o.fullscreen = get (oj, "fullscreen", true);
             auto r = get (oj, "rect", std::vector<int> {});
             if (r.size() == 4) { o.x = r[0]; o.y = r[1]; o.width = r[2]; o.height = r[3]; }
+            if (auto cj = oj.value ("corners", json::array()); cj.is_array() && cj.size() == 8)
+            {
+                o.cornerPin = true;
+                for (size_t k = 0; k < 8; ++k) o.corners[k] = cj[k].is_number() ? std::clamp (cj[k].get<double>(), -1.0, 2.0) : o.corners[k];
+            }
+            if (auto bj = oj.value ("blend", json::object()); bj.is_object())
+            {
+                auto e = get (bj, "edges", std::vector<int> {});
+                if (e.size() == 4)
+                {
+                    o.blendLeft = std::clamp (e[0], 0, 16384); o.blendRight = std::clamp (e[1], 0, 16384);
+                    o.blendTop = std::clamp (e[2], 0, 16384); o.blendBottom = std::clamp (e[3], 0, 16384);
+                }
+                o.blendGamma = std::clamp (getNum (bj, "gamma", 2.2), 0.5, 4.0);
+            }
+            if (auto m = get<std::string> (oj, "mask", ""); ! m.empty()) o.mask = resolvePath (m);
             st.outputs.push_back (o);
         }
         s.stages.push_back (st);

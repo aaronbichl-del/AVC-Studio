@@ -42,6 +42,14 @@ struct StageOutput
     int displayIndex = 1;    // 0 = Hauptbildschirm, −1 = nur Vorschaufenster
     bool fullscreen = true;
     int x = 0, y = 0, width = 0, height = 0; // Ausschnitt der Stage (0 = ganze Stage)
+    // Eckpunkt-Entzerrung: Lage der vier Ecken im Ausgabefenster (0 … 1; oben links, oben rechts, unten rechts, unten links)
+    bool cornerPin = false;
+    std::array<double, 8> corners { 0, 0, 1, 0, 1, 1, 0, 1 };
+    // Weiche Kanten für überlappende Projektoren: Breite in Stage-Pixeln je Seite, Gamma der Projektoren
+    int blendLeft = 0, blendRight = 0, blendTop = 0, blendBottom = 0;
+    double blendGamma = 2.2;
+    std::string mask;        // Maske (Bilddatei, Helligkeit = Durchlässigkeit); leer = keine
+    bool operator== (const StageOutput&) const = default;
 };
 
 // Video-Stage: virtuelle Bühne mit fester Pixelgröße, ausgegeben auf Bildschirme

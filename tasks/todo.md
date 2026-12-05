@@ -118,7 +118,7 @@ Reihenfolge: kleine Lücken zuerst, je Punkt Test + CI-Prüfung, dann Download-O
 - [x] B Netzwerk-Cues: OSC-Fades (Zahlwert über Zeit mit Kurve), TCP (SLIP), Befehlsauswahl für AVC/QLab; MIDI-Cues: Fades für Controller/Pitch-Bend (OSC über UDP/TCP live geprüft)
 - [x] C Fade-Kurven frei zeichnen, Rate-Fades für Video (Bild und Ton), Fades von Effektparametern (VST3; Zustand wird beim nächsten Start wiederhergestellt)
 - [x] D Effekte je Patch-Ausgang (Summenbus je Patch, Einstellungen → Audio-Patches)
-- [ ] E Video-Ausgänge: Eckpunkt-Entzerrung (Corner Pin), Kantenüberblendung (Edge Blend), Masken
+- [x] E Video-Ausgänge: mehrere Ausgänge je Stage, Eckpunkt-Entzerrung (projektiv), weiche Kanten, Masken, Testbild (live unter Xvfb geprüft)
 - [ ] F Licht-Bibliothek (Gerätedefinitionen), Licht-Gruppen, Auto-Patch
 - [ ] G Mehrere Audiogeräte gleichzeitig (Zusatzgeräte mit Drift-Ausgleich)
 - [ ] H NDI senden (Stage) und empfangen (als Kamera), NDI-Laufzeit wird zur Laufzeit geladen

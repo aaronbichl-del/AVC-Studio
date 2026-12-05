@@ -218,6 +218,7 @@ void MainComponent::applyShotOptions ()
     // AVC_SHOT_CMD=0x2010,0x6000 führt Befehle aus (z. B. Fenster öffnen)
     for (auto& id : juce::StringArray::fromTokens (env ("AVC_SHOT_CMD"), ",", ""))
         commands.invokeDirectly (id.trim().getHexValue32(), false);
+    if (env ("AVC_SHOT_TESTPATTERN").isNotEmpty()) media::StageView::testPattern = true;
     if (env ("AVC_SHOT_SETTINGS").isNotEmpty() && settingsWindow != nullptr) // Reiter der Einstellungen
         settingsWindow->content().showTab (env ("AVC_SHOT_SETTINGS").getIntValue());
     for (auto& n : juce::StringArray::fromTokens (env ("AVC_SHOT_START"), ",", ""))

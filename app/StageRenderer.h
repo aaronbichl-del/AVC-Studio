@@ -2,6 +2,8 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 #pragma once
 
+#include <atomic>
+
 #include <juce_gui_basics/juce_gui_basics.h>
 #include <juce_opengl/juce_opengl.h>
 
@@ -25,6 +27,10 @@ public:
     ~StageView() override;
 
     void setStage (const avc::VideoStage& stage, juce::Rectangle<int> region);
+    // Projektor-Einstellungen eines Ausgangs: Eckpunkt-Entzerrung, weiche Kanten, Maske
+    void setOutput (const avc::StageOutput& o);
+    // Testbild statt Inhalt auf allen Ausgängen (zum Ausrichten von Projektoren)
+    static inline std::atomic<bool> testPattern { false };
     const std::string& stageId () const { return stageIdent; }
     void paint (juce::Graphics&) override;
 
@@ -43,6 +49,10 @@ private:
     std::string stageIdent;
     int stageW = 1920, stageH = 1080;
     juce::Rectangle<int> region;
+    avc::StageOutput output;            // nur Ausgabefenster; Vorschau zeigt die Stage unverzerrt
+    bool hasOutput = false;
+    juce::Image maskImage;
+    std::uint64_t maskVersion = 0;
     bool isMonitor;
     juce::String stageName;
 };

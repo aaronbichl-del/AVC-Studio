@@ -5,6 +5,8 @@
 #include <cmath>
 #include <map>
 
+#include <avc/StageMath.h>
+
 using namespace juce::gl;
 
 namespace avc::media
@@ -32,9 +34,38 @@ uniform float opacity;
 uniform int mode;
 uniform vec4 fx;      // brightness, contrast, saturation, gamma
 uniform vec4 tint;    // rgb multiply, a = invert
+uniform vec4 region;  // Ausgabe: Ausschnitt in Texturkoordinaten (u0, v0, u1, v1)
+uniform vec4 blend;   // Ausgabe: weiche Kanten links, rechts, oben, unten (Anteil des Ausschnitts)
+uniform float blendGamma;
+uniform float maskOn;
+uniform sampler2D mask;
+float edgeRamp (float t)
+{
+    t = clamp (t, 0.0, 1.0);
+    float f = t < 0.5 ? 0.5 * pow (2.0 * t, 2.0) : 1.0 - 0.5 * pow (2.0 * (1.0 - t), 2.0);
+    return pow (f, 1.0 / max (0.1, blendGamma));
+}
 void main()
 {
     vec4 s = texture2D (src, vUv);
+    if (mode == -2)
+    {
+        // Ausgabe auf den Projektor: weiche Kanten und Maske (Mathematik wie avc::edgeBlend)
+        vec2 p = (vUv - region.xy) / max (region.zw - region.xy, vec2 (1e-6));
+        float f = 1.0;
+        if (blend.x > 0.0) f *= edgeRamp (p.x / blend.x);
+        if (blend.y > 0.0) f *= edgeRamp ((1.0 - p.x) / blend.y);
+        if (blend.z > 0.0) f *= edgeRamp ((1.0 - p.y) / blend.z);
+        if (blend.w > 0.0) f *= edgeRamp (p.y / blend.w);
+        vec3 c = s.rgb * f;
+        if (maskOn > 0.5)
+        {
+            vec4 m = texture2D (mask, vec2 (p.x, 1.0 - p.y));
+            c *= dot (m.rgb, vec3 (0.2126, 0.7152, 0.0722)) * m.a;
+        }
+        gl_FragColor = vec4 (c, 1.0);
+        return;
+    }
     if (mode < 0) { gl_FragColor = vec4 (s.rgb, 1.0); return; }
     vec3 col = s.rgb;
     if (tint.a > 0.5) col = vec3 (1.0) - col;
@@ -171,6 +202,28 @@ void main()
         return img;
     }
 
+    // Testbild: Raster alle 100 px, Mittelkreuz, Kreis, Ränder und Name der Stage
+    juce::Image makeTestPattern (int w, int h, const juce::String& name)
+    {
+        juce::Image img (juce::Image::ARGB, w, h, true, juce::SoftwareImageType());
+        juce::Graphics g (img);
+        g.fillAll (juce::Colour (0xff101010));
+        g.setColour (juce::Colour (0xff3a3a3a));
+        for (int x = 0; x <= w; x += 100) g.drawVerticalLine (x, 0.0f, (float) h);
+        for (int y = 0; y <= h; y += 100) g.drawHorizontalLine (y, 0.0f, (float) w);
+        g.setColour (juce::Colour (0xffff8a1f));
+        g.drawRect (0, 0, w, h, 4);
+        g.drawLine ((float) w / 2, 0.0f, (float) w / 2, (float) h, 2.0f);
+        g.drawLine (0.0f, (float) h / 2, (float) w, (float) h / 2, 2.0f);
+        const float rad = 0.45f * (float) std::min (w, h);
+        g.drawEllipse ((float) w / 2 - rad, (float) h / 2 - rad, 2 * rad, 2 * rad, 3.0f);
+        g.setColour (juce::Colours::white);
+        g.setFont (juce::FontOptions ((float) std::max (18, h / 20)));
+        g.drawText (name + "  " + juce::String (w) + juce::String::fromUTF8 (" × ") + juce::String (h), 0, h / 2 + 20, w, h / 10,
+                    juce::Justification::centredTop);
+        return img;
+    }
+
     // juce::Image (vormultipliziertes ARGB) → RGBA ohne Vormultiplikation
     std::vector<std::uint8_t> imageToRgba (const juce::Image& img)
     {
@@ -205,6 +258,8 @@ struct StageView::Gpu
     std::unique_ptr<juce::OpenGLShaderProgram> shader;
     std::unique_ptr<juce::OpenGLShaderProgram::Attribute> aPos, aUv;
     std::unique_ptr<juce::OpenGLShaderProgram::Uniform> uSrc, uBg, uBgSize, uOpacity, uMode, uFx, uTint;
+    std::unique_ptr<juce::OpenGLShaderProgram::Uniform> uRegion, uBlend, uBlendGamma, uMaskOn, uMask;
+    Tex maskTex, patternTex;
     GLuint vbo = 0;
     juce::OpenGLFrameBuffer fb[2];
     int fbW = 0, fbH = 0;
@@ -256,12 +311,17 @@ struct StageView::Gpu
         for (auto& [id, t] : textures)
             if (t.id != 0) glDeleteTextures (1, &t.id);
         textures.clear();
+        if (maskTex.id != 0) glDeleteTextures (1, &maskTex.id);
+        if (patternTex.id != 0) glDeleteTextures (1, &patternTex.id);
+        maskTex = {};
+        patternTex = {};
         if (vbo != 0) glDeleteBuffers (1, &vbo);
         vbo = 0;
         fb[0].release();
         fb[1].release();
         fbW = fbH = 0;
         aPos.reset(); aUv.reset(); uSrc.reset(); uBg.reset(); uBgSize.reset(); uOpacity.reset(); uMode.reset(); uFx.reset(); uTint.reset();
+        uRegion.reset(); uBlend.reset(); uBlendGamma.reset(); uMaskOn.reset(); uMask.reset();
         shader.reset();
     }
 };
@@ -293,6 +353,21 @@ void StageView::setStage (const avc::VideoStage& stage, juce::Rectangle<int> r)
     region = r.isEmpty() ? juce::Rectangle<int> (0, 0, stageW, stageH) : r.getIntersection ({ 0, 0, stageW, stageH });
     if (region.isEmpty()) region = { 0, 0, stageW, stageH };
     stageName = juce::String::fromUTF8 (stage.name.c_str());
+}
+
+void StageView::setOutput (const avc::StageOutput& o)
+{
+    juce::Image img;
+    if (! o.mask.empty())
+    {
+        img = juce::ImageFileFormat::loadFrom (juce::File (juce::String::fromUTF8 (o.mask.c_str())));
+        if (! img.isValid()) DBG ("Maske nicht lesbar: " << o.mask);
+    }
+    const juce::ScopedLock sl (stageLock);
+    output = o;
+    hasOutput = true;
+    maskImage = img.isValid() ? img.convertedToFormat (juce::Image::ARGB) : juce::Image();
+    ++maskVersion;
 }
 
 void StageView::paint (juce::Graphics& g)
@@ -328,6 +403,11 @@ void StageView::newOpenGLContextCreated ()
     gpu->uFx = std::make_unique<juce::OpenGLShaderProgram::Uniform> (*gpu->shader, "fx");
     gpu->uTint = std::make_unique<juce::OpenGLShaderProgram::Uniform> (*gpu->shader, "tint");
     gpu->uMode = std::make_unique<juce::OpenGLShaderProgram::Uniform> (*gpu->shader, "mode");
+    gpu->uRegion = std::make_unique<juce::OpenGLShaderProgram::Uniform> (*gpu->shader, "region");
+    gpu->uBlend = std::make_unique<juce::OpenGLShaderProgram::Uniform> (*gpu->shader, "blend");
+    gpu->uBlendGamma = std::make_unique<juce::OpenGLShaderProgram::Uniform> (*gpu->shader, "blendGamma");
+    gpu->uMaskOn = std::make_unique<juce::OpenGLShaderProgram::Uniform> (*gpu->shader, "maskOn");
+    gpu->uMask = std::make_unique<juce::OpenGLShaderProgram::Uniform> (*gpu->shader, "mask");
     glGenBuffers (1, &gpu->vbo);
     context.setSwapInterval (1);
 }
@@ -351,12 +431,22 @@ void StageView::renderOpenGL ()
     std::string id;
     int W, H;
     juce::Rectangle<int> reg;
+    avc::StageOutput out;
+    bool projector;
+    juce::Image mask;
+    std::uint64_t maskVer;
+    juce::String name;
     {
         const juce::ScopedLock sl (stageLock);
         id = stageIdent;
         W = stageW;
         H = stageH;
         reg = region;
+        out = output;
+        projector = hasOutput && ! isMonitor;
+        mask = maskImage;
+        maskVer = maskVersion;
+        name = stageName;
     }
 
     auto& g = *gpu;
@@ -483,6 +573,82 @@ void StageView::renderOpenGL ()
             ++it;
     }
 
+    // Testbild zum Ausrichten der Projektoren
+    if (testPattern.load())
+    {
+        if (g.patternTex.id == 0 || g.patternTex.w != W || g.patternTex.h != H)
+        {
+            const auto rgba = imageToRgba (makeTestPattern (W, H, name));
+            g.upload (g.patternTex, W, H, rgba.data());
+        }
+        g.fb[g.current].makeCurrentRenderingTarget();
+        glViewport (0, 0, W, H);
+        glDisable (GL_BLEND);
+        glActiveTexture (GL_TEXTURE0);
+        glBindTexture (GL_TEXTURE_2D, g.patternTex.id);
+        glTexParameteri (GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
+        glTexParameteri (GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
+        g.uMode->set (-1);
+        Vertex pat[4];
+        Gpu::fullQuad (pat, 0, 1, 1, 0); // Bildzeile 0 = oben
+        g.draw (pat);
+        g.fb[g.current].releaseAsRenderingTarget();
+    }
+
+    const float u0 = (float) (reg.getX() / (double) W), v0 = (float) (1.0 - reg.getBottom() / (double) H);
+    const float u1 = (float) (reg.getRight() / (double) W), v1 = (float) (1.0 - reg.getY() / (double) H);
+    if (projector)
+    {
+        // Ausgang auf einen Projektor: Maske, weiche Kanten, Eckpunkt-Entzerrung
+        const bool useMask = mask.isValid();
+        if (useMask && g.maskTex.version != maskVer)
+        {
+            const auto rgba = imageToRgba (mask);
+            g.upload (g.maskTex, mask.getWidth(), mask.getHeight(), rgba.data());
+            g.maskTex.version = maskVer;
+        }
+        glActiveTexture (GL_TEXTURE2);
+        glBindTexture (GL_TEXTURE_2D, useMask ? g.maskTex.id : 0);
+        glTexParameteri (GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
+        glTexParameteri (GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
+        g.uMask->set (2);
+        g.uMaskOn->set (useMask ? 1.0f : 0.0f);
+        const double rw = std::max (1, reg.getWidth()), rh = std::max (1, reg.getHeight());
+        g.uRegion->set (u0, v0, u1, v1);
+        g.uBlend->set ((GLfloat) (out.blendLeft / rw), (GLfloat) (out.blendRight / rw), (GLfloat) (out.blendTop / rh), (GLfloat) (out.blendBottom / rh));
+        g.uBlendGamma->set ((GLfloat) out.blendGamma);
+        g.uMode->set (-2);
+        glActiveTexture (GL_TEXTURE0);
+        glBindTexture (GL_TEXTURE_2D, g.fb[g.current].getTextureID());
+        glTexParameteri (GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
+        glTexParameteri (GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
+        Vertex q[4];
+        if (out.cornerPin)
+        {
+            // ganze Fensterfläche; Ecken frei, perspektivisch korrekt über Gewichte q
+            glViewport (0, 0, vw, vh);
+            const auto& c = out.corners;
+            const auto w = avc::quadProjectiveWeights (c);
+            const float us[4] = { u0, u1, u1, u0 }, vs[4] = { v1, v1, v0, v0 };
+            for (int i = 0; i < 4; ++i)
+            {
+                const float x = (float) (c[(size_t) (2 * i)] * 2.0 - 1.0), y = (float) (1.0 - c[(size_t) (2 * i + 1)] * 2.0);
+                // GL interpoliert Attribute/w linear: w = 1/q ergibt die projektive Abbildung
+                const float wq = (float) (1.0 / w[(size_t) i]);
+                q[i] = { x * wq, y * wq, 0.0f, wq, us[i], vs[i] };
+            }
+        }
+        else
+        {
+            const double s = std::min (vw / rw, vh / rh);
+            const int dw = juce::roundToInt (rw * s), dh = juce::roundToInt (rh * s);
+            glViewport ((vw - dw) / 2, (vh - dh) / 2, dw, dh);
+            Gpu::fullQuad (q, u0, v0, u1, v1);
+        }
+        g.draw (q);
+        return;
+    }
+
     // Stage (bzw. Ausschnitt) seitenrichtig in das Fenster einpassen
     glViewport (0, 0, vw, vh);
     const double rw = reg.getWidth(), rh = reg.getHeight();
@@ -494,10 +660,9 @@ void StageView::renderOpenGL ()
     glTexParameteri (GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
     glTexParameteri (GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
     g.uMode->set (-1);
-    Vertex out[4];
-    Gpu::fullQuad (out, (float) (reg.getX() / (double) W), (float) (1.0 - reg.getBottom() / (double) H),
-                   (float) (reg.getRight() / (double) W), (float) (1.0 - reg.getY() / (double) H));
-    g.draw (out);
+    Vertex fit[4];
+    Gpu::fullQuad (fit, u0, v0, u1, v1);
+    g.draw (fit);
 }
 
 // ------------------------------------------------------------------ StageManager
@@ -508,6 +673,7 @@ public:
     OutputWindow (VideoEngine& e, EngineClock& c, const avc::VideoStage& stage, const avc::StageOutput& o, juce::Rectangle<int> screen)
         : view (e, c, stage, juce::Rectangle<int> (o.x, o.y, o.width, o.height), false)
     {
+        view.setOutput (o);
         setOpaque (true);
         addAndMakeVisible (view);
         setMouseCursor (juce::MouseCursor::NoCursor);

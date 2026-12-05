@@ -45,6 +45,13 @@ namespace
         juce::Label info;
     };
 
+    // Zeile mit mehreren Bedienelementen: ordnet sie bei jeder Größenänderung neu an
+    struct LayoutBox : juce::Component
+    {
+        std::function<void (juce::Rectangle<int>)> layout;
+        void resized () override { if (layout) layout (getLocalBounds()); }
+    };
+
     // ----------------------------------------------------------- Patches
     class PatchPage : public juce::Component, private juce::ListBoxModel, private juce::ChangeListener
     {
@@ -329,15 +336,176 @@ namespace
             };
             props.add (sizeProp ("Breite (px)", &VideoStage::width));
             props.add (sizeProp ("Höhe (px)", &VideoStage::height));
+            // Ausgänge der Stage (z. B. zwei Projektoren mit weicher Kante): Auswahl, hinzufügen, entfernen, Testbild
+            {
+                auto row = std::make_unique<LayoutBox>();
+                auto* rr = row.get();
+                for (juce::Component* b : std::initializer_list<juce::Component*> { &outPick, &outAdd, &outRemove, &testPattern }) rr->addAndMakeVisible (*b);
+                outAdd.setButtonText (tr ("+ Ausgang"));
+                outRemove.setButtonText (tr ("− Ausgang"));
+                testPattern.setButtonText (tr ("Testbild"));
+                testPattern.setClickingTogglesState (true);
+                testPattern.setToggleState (media::StageView::testPattern.load(), juce::dontSendNotification);
+                testPattern.onClick = [this] { media::StageView::testPattern = testPattern.getToggleState(); };
+                outPick.onChange = [this] { selectedOutput = std::max (0, outPick.getSelectedItemIndex()); props.reloadAll(); };
+                outAdd.onClick = [this]
+                {
+                    change (tr ("Ausgang hinzufügen"), [] (VideoStage& st) { StageOutput o; o.displayIndex = -1; st.outputs.push_back (o); });
+                    selectedOutput = 1 << 20; // neuer, letzter Ausgang (wird beim Neuladen begrenzt)
+                    props.reloadAll();
+                };
+                outRemove.onClick = [this]
+                {
+                    const int k = selectedOutput;
+                    change (tr ("Ausgang entfernen"), [k] (VideoStage& st) { if (st.outputs.size() > 1 && k < (int) st.outputs.size()) st.outputs.erase (st.outputs.begin() + k); });
+                    selectedOutput = 0;
+                    props.reloadAll();
+                };
+                rr->layout = [this] (juce::Rectangle<int> b)
+                {
+                    outPick.setBounds (b.removeFromLeft (140));
+                    b.removeFromLeft (6);
+                    outAdd.setBounds (b.removeFromLeft (100));
+                    b.removeFromLeft (6);
+                    outRemove.setBounds (b.removeFromLeft (100));
+                    b.removeFromLeft (6);
+                    testPattern.setBounds (b.removeFromLeft (100));
+                };
+                props.add (std::make_unique<CustomProp> (tr ("Ausgang"), std::move (row), 28, [this]
+                {
+                    const int n = withStage<int> ([] (VideoStage& st) { return (int) st.outputs.size(); });
+                    selectedOutput = juce::jlimit (0, std::max (0, n - 1), selectedOutput);
+                    outPick.clear (juce::dontSendNotification);
+                    for (int k = 0; k < n; ++k) outPick.addItem (tr ("Ausgang ") + juce::String (k + 1), k + 1);
+                    outPick.setSelectedItemIndex (selectedOutput, juce::dontSendNotification);
+                    outRemove.setEnabled (n > 1);
+                }));
+            }
             juce::StringArray displays;
             displays.add (tr ("Nur Vorschau (kein Bildschirm)"));
             for (auto& d : media::StageManager::displayNames()) displays.add (d);
             props.add (std::make_unique<ChoiceProp> (tr ("Ausgabe auf"), displays,
-                [this] { return withStage<int> ([] (VideoStage& s) { return s.outputs.empty() ? 0 : s.outputs.front().displayIndex + 1; }); },
-                [this] (int i) { change (tr ("Bildschirm wählen"), [i] (VideoStage& s) { if (s.outputs.empty()) s.outputs.push_back ({}); s.outputs.front().displayIndex = i - 1; }); }));
+                [this] { return withOutput<int> ([] (StageOutput& o) { return o.displayIndex + 1; }); },
+                [this] (int i) { changeOutput (tr ("Bildschirm wählen"), [i] (StageOutput& o) { o.displayIndex = i - 1; }); }));
             props.add (std::make_unique<BoolProp> (tr ("Vollbild"), tr ("ganzen Bildschirm füllen"),
-                [this] { return withStage<bool> ([] (VideoStage& s) { return s.outputs.empty() || s.outputs.front().fullscreen; }); },
-                [this] (bool b) { change (tr ("Vollbild"), [b] (VideoStage& s) { if (s.outputs.empty()) s.outputs.push_back ({}); s.outputs.front().fullscreen = b; }); }));
+                [this] { return withOutput<bool> ([] (StageOutput& o) { return o.fullscreen; }); },
+                [this] (bool b) { changeOutput (tr ("Vollbild"), [b] (StageOutput& o) { o.fullscreen = b; }); }));
+            props.add (std::make_unique<TextProp> (tr ("Ausschnitt (px)"),
+                [this]
+                {
+                    return withOutput<juce::String> ([] (StageOutput& o)
+                    {
+                        if (o.width <= 0 || o.height <= 0) return tr ("ganze Stage");
+                        return juce::String (o.x) + ", " + juce::String (o.y) + ", " + juce::String (o.width) + ", " + juce::String (o.height);
+                    });
+                },
+                [this] (const juce::String& t)
+                {
+                    // „x, y, Breite, Höhe“ der Stage, die dieser Ausgang zeigt; leer = ganze Stage
+                    std::array<int, 4> v { 0, 0, 0, 0 };
+                    const auto txt = t.trim();
+                    if (txt.isNotEmpty() && txt != tr ("ganze Stage"))
+                    {
+                        auto parts = juce::StringArray::fromTokens (txt, ",", "");
+                        if (parts.size() != 4) return false;
+                        for (int k = 0; k < 4; ++k)
+                        {
+                            if (! parts[k].trim().containsOnly ("0123456789")) return false;
+                            v[(size_t) k] = parts[k].trim().getIntValue();
+                        }
+                    }
+                    return changeOutput (tr ("Ausschnitt"), [v] (StageOutput& o) { o.x = v[0]; o.y = v[1]; o.width = v[2]; o.height = v[3]; });
+                }));
+            props.add (std::make_unique<BoolProp> (tr ("Eckpunkte"), tr ("Bild entzerren (Corner Pin)"),
+                [this] { return withOutput<bool> ([] (StageOutput& o) { return o.cornerPin; }); },
+                [this] (bool b) { changeOutput (tr ("Entzerrung"), [b] (StageOutput& o) { o.cornerPin = b; }); }));
+            props.add (std::make_unique<TextProp> (tr ("Ecken (x/y, 0–1)"),
+                [this]
+                {
+                    return withOutput<juce::String> ([] (StageOutput& o)
+                    {
+                        juce::StringArray a;
+                        for (int k = 0; k < 4; ++k)
+                            a.add (juce::String (o.corners[(size_t) (2 * k)], 3) + "/" + juce::String (o.corners[(size_t) (2 * k + 1)], 3));
+                        return a.joinIntoString (", ");
+                    });
+                },
+                [this] (const juce::String& t)
+                {
+                    // oben links, oben rechts, unten rechts, unten links – Anteil der Fensterbreite/-höhe
+                    auto parts = juce::StringArray::fromTokens (t, ",", "");
+                    if (parts.size() != 4) return false;
+                    std::array<double, 8> c {};
+                    for (int k = 0; k < 4; ++k)
+                    {
+                        auto xy = juce::StringArray::fromTokens (parts[k].trim(), "/", "");
+                        if (xy.size() != 2 || ! xy[0].trim().containsOnly ("-+0123456789.") || ! xy[1].trim().containsOnly ("-+0123456789.")) return false;
+                        c[(size_t) (2 * k)] = juce::jlimit (-1.0, 2.0, xy[0].getDoubleValue());
+                        c[(size_t) (2 * k + 1)] = juce::jlimit (-1.0, 2.0, xy[1].getDoubleValue());
+                    }
+                    return changeOutput (tr ("Ecken"), [c] (StageOutput& o) { o.corners = c; o.cornerPin = true; });
+                }));
+            props.add (std::make_unique<TextProp> (tr ("Weiche Kanten (px)"),
+                [this]
+                {
+                    return withOutput<juce::String> ([] (StageOutput& o)
+                    {
+                        return juce::String (o.blendLeft) + ", " + juce::String (o.blendRight) + ", " + juce::String (o.blendTop) + ", " + juce::String (o.blendBottom);
+                    });
+                },
+                [this] (const juce::String& t)
+                {
+                    // links, rechts, oben, unten – Breite der Überblendzone in Stage-Pixeln
+                    auto parts = juce::StringArray::fromTokens (t, ",", "");
+                    if (parts.size() != 4) return false;
+                    std::array<int, 4> v {};
+                    for (int k = 0; k < 4; ++k)
+                    {
+                        if (! parts[k].trim().containsOnly ("0123456789") || parts[k].trim().isEmpty()) return false;
+                        v[(size_t) k] = juce::jlimit (0, 16384, parts[k].trim().getIntValue());
+                    }
+                    return changeOutput (tr ("Weiche Kanten"), [v] (StageOutput& o) { o.blendLeft = v[0]; o.blendRight = v[1]; o.blendTop = v[2]; o.blendBottom = v[3]; });
+                }));
+            props.add (std::make_unique<TextProp> (tr ("Kanten-Gamma"),
+                [this] { return juce::String (withOutput<double> ([] (StageOutput& o) { return o.blendGamma; }), 2); },
+                [this] (const juce::String& t)
+                {
+                    const auto s = t.trim().replaceCharacter (',', '.');
+                    if (s.isEmpty() || ! s.containsOnly ("0123456789.")) return false;
+                    const double v = juce::jlimit (0.5, 4.0, s.getDoubleValue());
+                    return changeOutput (tr ("Kanten-Gamma"), [v] (StageOutput& o) { o.blendGamma = v; });
+                }));
+            {
+                auto row = std::make_unique<LayoutBox>();
+                auto* rr = row.get();
+                rr->layout = [this] (juce::Rectangle<int> b)
+                {
+                    maskClear.setBounds (b.removeFromRight (100));
+                    b.removeFromRight (6);
+                    maskPick.setBounds (b);
+                };
+                rr->addAndMakeVisible (maskPick);
+                rr->addAndMakeVisible (maskClear);
+                maskPick.onClick = [this]
+                {
+                    chooser = std::make_unique<juce::FileChooser> (tr ("Maske wählen (Helligkeit = durchlässig)"), juce::File(), "*.png;*.jpg;*.jpeg;*.tif;*.tiff;*.bmp");
+                    chooser->launchAsync (juce::FileBrowserComponent::openMode | juce::FileBrowserComponent::canSelectFiles, [this] (const juce::FileChooser& fc)
+                    {
+                        const auto f = fc.getResult();
+                        if (f == juce::File()) return;
+                        const auto path = f.getFullPathName().toStdString();
+                        changeOutput (tr ("Maske"), [path] (StageOutput& o) { o.mask = path; });
+                    });
+                };
+                maskClear.setButtonText (tr ("Entfernen"));
+                maskClear.onClick = [this] { changeOutput (tr ("Maske entfernen"), [] (StageOutput& o) { o.mask.clear(); }); };
+                props.add (std::make_unique<CustomProp> (tr ("Maske"), std::move (row), 28, [this]
+                {
+                    const auto m = withOutput<std::string> ([] (StageOutput& o) { return o.mask; });
+                    maskPick.setButtonText (m.empty() ? tr ("Bilddatei wählen …") : juce::File (juce::String::fromUTF8 (m.c_str())).getFileName());
+                    maskClear.setEnabled (! m.empty());
+                }));
+            }
             controller.addChangeListener (this);
             list.selectRow (0);
         }
@@ -352,7 +520,7 @@ namespace
             remove.setBounds (buttons.withTrimmedLeft (6));
             list.setBounds (left.withTrimmedBottom (6));
             r.removeFromLeft (12);
-            props.setBounds (r.removeFromTop (160));
+            props.setBounds (r.removeFromTop (440));
             if (monitor != nullptr) monitor->setBounds (r.reduced (0, 6));
         }
         void paint (juce::Graphics& g) override { g.fillAll (colours::panel); }
@@ -374,6 +542,18 @@ namespace
             controller.edit (label, [r, fn] (Workspace& w) { if (r < (int) w.settings.stages.size()) fn (w.settings.stages[(size_t) r]); });
             controller.applyPatchesAndStages();
             return true;
+        }
+        // gewählter Ausgang der gewählten Stage
+        template <typename T>
+        T withOutput (const std::function<T (StageOutput&)>& fn)
+        {
+            const int k = selectedOutput;
+            return withStage<T> ([&] (VideoStage& st) { return k >= 0 && k < (int) st.outputs.size() ? fn (st.outputs[(size_t) k]) : T {}; });
+        }
+        bool changeOutput (const juce::String& label, const std::function<void (StageOutput&)>& fn)
+        {
+            const int k = selectedOutput;
+            return change (label, [k, fn] (VideoStage& st) { if (k >= 0 && k < (int) st.outputs.size()) fn (st.outputs[(size_t) k]); });
         }
         int getNumRows () override { app::ShowController::Guard g (controller.modelLock()); return (int) controller.workspace().settings.stages.size(); }
         void paintListBoxItem (int row, juce::Graphics& g, int w, int h, bool sel) override
@@ -400,6 +580,10 @@ namespace
         juce::TextButton add, remove;
         PropPage props { 1 };
         std::unique_ptr<juce::Component> monitor;
+        int selectedOutput = 0;
+        juce::ComboBox outPick;
+        juce::TextButton outAdd, outRemove, testPattern, maskPick, maskClear;
+        std::unique_ptr<juce::FileChooser> chooser;
     };
 
     // ----------------------------------------------------------- Workspace

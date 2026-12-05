@@ -7,6 +7,7 @@
 #include "avc/CueTools.h"
 #include "avc/MidiFilePlayback.h"
 #include "avc/Osc.h"
+#include "avc/StageMath.h"
 #include "avc/ObjectAudio.h"
 #include "avc/Timecode.h"
 
@@ -1203,4 +1204,38 @@ TEST_CASE ("Aktionsdauer direkt setzen (Taste D)")
     CHECK (setActionDuration (*n, 4.0));
     CHECK (n->actionDuration() == doctest::Approx (4.0));
     CHECK_FALSE (setActionDuration (*f, -1.0));
+}
+
+TEST_CASE ("Video-Ausgänge: Eckpunkt-Gewichte, weiche Kanten, Speichern")
+{
+    // Rechteck: keine Perspektive → alle Gewichte 1
+    auto q = quadProjectiveWeights ({ 0, 0, 1, 0, 1, 1, 0, 1 });
+    for (double v : q) CHECK (v == doctest::Approx (1.0));
+    // Trapez (oben halb so breit): Diagonalen schneiden sich bei 1/3 → unten doppeltes Gewicht
+    q = quadProjectiveWeights ({ 0.25, 0, 0.75, 0, 1, 1, 0, 1 });
+    CHECK (q[0] == doctest::Approx (q[1]));
+    CHECK (q[2] == doctest::Approx (q[3]));
+    CHECK (q[0] == doctest::Approx (1.0));
+    CHECK (q[2] == doctest::Approx (2.0));
+    // nicht konvex → neutral
+    q = quadProjectiveWeights ({ 0, 0, 1, 0, 0.2, 0.2, 0, 1 });
+    for (double v : q) CHECK (v == doctest::Approx (1.0));
+
+    CHECK (edgeBlend (0.0, 2.2) == doctest::Approx (0.0));
+    CHECK (edgeBlend (1.0, 2.2) == doctest::Approx (1.0));
+    // Ohne Gamma (1): zwei gegenläufige Kanten ergeben überall 1
+    for (double t : { 0.1, 0.3, 0.5, 0.8 })
+        CHECK (edgeBlend (t, 1.0) + edgeBlend (1.0 - t, 1.0) == doctest::Approx (1.0));
+
+    auto w = std::make_unique<Workspace>();
+    auto& o = w->settings.stages.front().outputs.front();
+    o.cornerPin = true;
+    o.corners = { 0.1, 0.0, 0.9, 0.05, 1.0, 1.0, 0.0, 0.95 };
+    o.blendRight = 240;
+    o.blendGamma = 1.8;
+    o.mask = "/tmp/maske.png";
+    auto r = std::make_unique<Workspace> (false);
+    std::string err;
+    REQUIRE (r->fromJson (w->toJson(), err));
+    CHECK (r->settings.stages.front().outputs.front() == o);
 }
