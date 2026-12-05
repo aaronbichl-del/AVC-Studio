@@ -1278,6 +1278,19 @@ void Inspector::buildTiming (PropPage& p, bool video)
             write (tr ("Wiederholungen ändern"), [timingOf, v] (Cue& c) { timingOf (c).playCount = v; }, nullptr);
             return true;
         }));
+    if (! video)
+        p.add (std::make_unique<TextProp> (tr ("Loop-Überblendung"),
+            [this, ctimingOf] { return formatTime (read<double> ([ctimingOf] (const Cue& c) { return ctimingOf (c).loopCrossfade; })); },
+            [this, timingOf] (const juce::String& t)
+            {
+                // Überblendzeit am Loop-Punkt (Cue- und Slice-Schleifen); 0 = harter Sprung
+                double v;
+                if (t.trim().isEmpty()) v = 0.0;
+                else if (! parseTime (t, v) || ! std::isfinite (v) || v < 0) return false;
+                v = std::min (v, 60.0);
+                write (tr ("Loop-Überblendung ändern"), [timingOf, v] (Cue& c) { timingOf (c).loopCrossfade = v; }, nullptr);
+                return true;
+            }));
     p.add (std::make_unique<TextProp> (tr ("Rate"),
         [this, ctimingOf] { return num (read<double> ([ctimingOf] (const Cue& c) { return ctimingOf (c).rate; }), 3); },
         [this, timingOf] (const juce::String& t)

@@ -126,6 +126,7 @@ struct MediaTiming
     std::vector<double> sliceMarkers; // Dateisekunden, aufsteigend
     std::vector<int> sliceCounts;
     double rate = 1.0;
+    double loopCrossfade = 0.0; // Überblendzeit am Loop-Punkt (Dateisekunden; 0 = harter Sprung)
 
     double effectiveEnd () const;
     // Dauer der Aktion in Sekunden (Echtzeit, Rate berücksichtigt); kInfinite bei Endlosschleifen
@@ -176,8 +177,16 @@ public:
     int segmentIndex () const { return seg; }
     int segmentCount () const { return numSegs; }
 
+    // Loop-Crossfade: liegt die Position in der Überblendzone vor einem Rücksprung, liefert dies die
+    // Gegenposition (gleich weit hinter dem Sprungziel) und den Fortschritt g (0 … 1) der Überblendung.
+    bool crossfadeAt (double& otherPos, double& g) const;
+
 private:
+    // Ziel eines Rücksprungs am Ende des aktuellen Abschnitts (Wiederholung oder Cue-Schleife), sonst −1;
+    // fade: wirksame Überblendzeit (höchstens die halbe Länge der beteiligten Abschnitte)
+    double loopTarget (double& fade) const;
     void nextPass ();
+    void nextPassPlain ();
     void enterSegment (int s);
     bool findPlayableFrom (int s);
 
@@ -191,5 +200,6 @@ private:
     bool stopAfterSegment = false;
     bool done = false;
     double pos = 0.0;
+    double xf = 0.0;
 };
 } // namespace avc

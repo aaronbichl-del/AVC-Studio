@@ -1288,3 +1288,52 @@ TEST_CASE ("Licht: Bibliothek, Auto-Patch, Gruppen")
     CHECK (rw->settings.light.definitions == own);
     CHECK (rw->settings.light.fixtures[0].type == "Dimmer RGBW");
 }
+
+TEST_CASE ("Loop-Crossfade: Überblendzone, Rücksprung hinter das Ziel, Dauer")
+{
+    MediaTiming t;
+    t.fileDuration = 10.0;
+    t.playCount = 3;
+    t.loopCrossfade = 1.0;
+    // 3 Durchgänge à 10 s, zwei Rücksprünge à 1 s kürzer
+    CHECK (t.actionDuration() == doctest::Approx (28.0));
+    PlaybackProgram p;
+    p.setup (t);
+    double other, g;
+    p.advance (8.5, [] (double, double) {});
+    CHECK_FALSE (p.crossfadeAt (other, g));
+    p.advance (1.0, [] (double, double) {}); // 9,5 s
+    REQUIRE (p.crossfadeAt (other, g));
+    CHECK (g == doctest::Approx (0.5));
+    CHECK (other == doctest::Approx (0.5));
+    p.advance (0.6, [] (double, double) {}); // über das Ende: weiter bei 1,0 + 0,1
+    CHECK (p.position() == doctest::Approx (1.1));
+    // letzter Durchgang: kein Rücksprung mehr → keine Überblendung
+    p.advance (8.5, [] (double, double) {}); // 9,6 im zweiten Durchgang → Sprung in den dritten
+    p.advance (8.0, [] (double, double) {});
+    CHECK (p.position() == doctest::Approx (8.6));
+    p.advance (1.0, [] (double, double) {}); // 9,6 im letzten Durchgang
+    CHECK_FALSE (p.crossfadeAt (other, g));
+
+    // Slice-Schleife: nur der wiederholte Abschnitt überblendet, Überblendung höchstens halbe Abschnittslänge
+    MediaTiming s;
+    s.fileDuration = 10.0;
+    s.sliceMarkers = { 2.0, 3.0 };
+    s.sliceCounts = { 1, 2, 1 };
+    s.loopCrossfade = 2.0;
+    PlaybackProgram q;
+    q.setup (s);
+    q.advance (2.6, [] (double, double) {}); // Abschnitt 2–3, Zone 2,5–3
+    REQUIRE (q.crossfadeAt (other, g));
+    CHECK (other == doctest::Approx (2.1));
+    CHECK (s.actionDuration() == doctest::Approx (10.5)); // 2 + 1 + (1 − 0,5) + 7
+
+    auto w = std::make_unique<Workspace>();
+    auto c = makeCue (CueType::Audio);
+    c->audio.timing.loopCrossfade = 0.25;
+    w->lists.front()->addChild (std::move (c));
+    auto r = std::make_unique<Workspace> (false);
+    std::string err;
+    REQUIRE (r->fromJson (w->toJson(), err));
+    CHECK (r->lists.front()->children.back()->audio.timing.loopCrossfade == doctest::Approx (0.25));
+}

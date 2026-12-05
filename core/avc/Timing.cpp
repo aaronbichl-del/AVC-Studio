@@ -186,6 +186,24 @@ double MediaTiming::actionDuration () const
     const double end = effectiveEnd();
     if (end <= startTime)
         return 0.0;
+    if (loopCrossfade > 0.0)
+    {
+        // Mit Crossfade wird jeder Durchgang nach einem Rücksprung kürzer: Ablauf durchzählen
+        MediaTiming plain = *this;
+        plain.loopCrossfade = 0.0;
+        const double without = plain.actionDuration();
+        if (! std::isfinite (without)) return without;
+        PlaybackProgram p;
+        p.setup (*this);
+        double total = 0.0;
+        for (int guard = 0; guard < 200000 && ! p.finished(); ++guard)
+        {
+            const double step = p.segmentEnd() - p.position();
+            total += step;
+            p.advance (step, [] (double, double) {});
+        }
+        return total / std::max (rate, 1e-6);
+    }
 
     double one = 0.0;
     bool infinite = false;
@@ -250,8 +268,44 @@ void PlaybackProgram::setup (const MediaTiming& t)
     cuePass = 0;
     stopAfterSegment = false;
     done = false;
+    xf = std::max (0.0, t.loopCrossfade);
     if (! findPlayableFrom (0))
         done = true;
+}
+
+double PlaybackProgram::loopTarget (double& fade) const
+{
+    fade = 0.0;
+    if (stopAfterSegment || done) return -1.0;
+    auto len = [this] (int s) { return segEnd[(size_t) s] - segStart[(size_t) s]; };
+    int target = -1;
+    const int c = segCount[(size_t) seg];
+    if (c < 0 || segPass + 1 < c)
+        target = seg; // Abschnitt wiederholt sich
+    else
+    {
+        for (int i = seg + 1; i < numSegs; ++i)
+            if (segCount[(size_t) i] != 0 && len (i) > 0.0) return -1.0; // geht weiter (kein Rücksprung)
+        if (cueCount < 0 || cuePass + 1 < cueCount)
+            for (int i = 0; i < numSegs; ++i)
+                if (segCount[(size_t) i] != 0 && len (i) > 0.0) { target = i; break; } // ganze Cue von vorn
+    }
+    if (target < 0) return -1.0;
+    fade = std::min ({ xf, 0.5 * len (seg), 0.5 * len (target) });
+    return segStart[(size_t) target];
+}
+
+bool PlaybackProgram::crossfadeAt (double& otherPos, double& g) const
+{
+    if (xf <= 0.0) return false;
+    double fade;
+    const double target = loopTarget (fade);
+    if (target < 0.0 || fade <= 0.0) return false;
+    const double start = segEnd[(size_t) seg] - fade;
+    if (pos < start) return false;
+    g = std::clamp ((pos - start) / fade, 0.0, 1.0);
+    otherPos = target + (pos - start);
+    return true;
 }
 
 bool PlaybackProgram::findPlayableFrom (int s)
@@ -273,6 +327,15 @@ void PlaybackProgram::enterSegment (int s)
 }
 
 void PlaybackProgram::nextPass ()
+{
+    // Rücksprung mit Crossfade: das Stück hinter dem Ziel lief schon in der Überblendung mit → dahinter weiter
+    double fade = 0.0;
+    const double jump = xf > 0.0 ? loopTarget (fade) : -1.0;
+    nextPassPlain();
+    if (jump >= 0.0 && fade > 0.0 && ! done) pos = jump + fade;
+}
+
+void PlaybackProgram::nextPassPlain ()
 {
     ++segPass;
     if (stopAfterSegment)

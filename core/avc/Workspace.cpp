@@ -110,9 +110,11 @@ namespace
 
     json timingToJson (const MediaTiming& t)
     {
-        return { { "fileDuration", t.fileDuration }, { "start", t.startTime }, { "end", t.endTime },
-                 { "playCount", t.playCount }, { "sliceMarkers", t.sliceMarkers }, { "sliceCounts", t.sliceCounts },
-                 { "rate", t.rate } };
+        json j = { { "fileDuration", t.fileDuration }, { "start", t.startTime }, { "end", t.endTime },
+                   { "playCount", t.playCount }, { "sliceMarkers", t.sliceMarkers }, { "sliceCounts", t.sliceCounts },
+                   { "rate", t.rate } };
+        if (t.loopCrossfade > 0.0) j["loopCrossfade"] = t.loopCrossfade;
+        return j;
     }
 
     MediaTiming timingFromJson (const json& j)
@@ -126,6 +128,7 @@ namespace
         t.sliceMarkers = get (j, "sliceMarkers", std::vector<double> {});
         t.sliceCounts = get (j, "sliceCounts", std::vector<int> {});
         t.rate = getNum (j, "rate", 1.0);
+        t.loopCrossfade = std::clamp (getNum (j, "loopCrossfade", 0.0), 0.0, 60.0);
         return t;
     }
 

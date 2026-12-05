@@ -654,3 +654,21 @@ TEST_CASE ("Audio: Zusatzgerät mit eigenem Takt – Ring, Drift-Ausgleich, Rout
     dev->read (o2, 2, 64);
     CHECK (a[10] == doctest::Approx (1.0f).epsilon (1e-3));
 }
+
+TEST_CASE ("Audio: Loop-Crossfade überblendet am Loop-Punkt und kürzt jeden Durchgang")
+{
+    using namespace audiotest;
+    Renderer r (2, 256);
+    auto s = setupFor (makeDc (1.0, 1));
+    s.timing.playCount = 2;
+    s.timing.loopCrossfade = 0.2;
+    REQUIRE (r.engine.start (1, s, 0.0, 0.0));
+    r.renderUntil (2.5);
+    CHECK (r.out.getSample (0, (int) (0.5 * kSr)) == doctest::Approx (1.0f).epsilon (1e-3));
+    // Mitte der Überblendzone (0,8–1,0 s): zwei gleiche Signale gleichleistungs-überblendet = √2
+    CHECK (r.out.getSample (0, (int) (0.9 * kSr)) == doctest::Approx (1.4142f).epsilon (0.01));
+    CHECK (r.out.getSample (0, (int) (1.5 * kSr)) == doctest::Approx (1.0f).epsilon (1e-3));
+    auto end = r.engine.finishedAt (1);
+    REQUIRE (end.has_value());
+    CHECK (*end == doctest::Approx (1.8).epsilon (0.002)); // 2 × 1 s − 0,2 s
+}

@@ -161,6 +161,26 @@ struct AudioEngine::Voice
         const std::int64_t k = idx - cacheStart;
         return k >= 0 && k < cacheLen ? cache[(size_t) c * kCacheFrames + (size_t) k] : 0.0f;
     }
+    // zweites Lesefenster für die Gegenposition beim Loop-Crossfade (sonst würde das erste ständig springen)
+    std::vector<float> cache2;
+    std::int64_t cache2Start = 0;
+    int cache2Len = 0;
+    void ensureCache2 (std::int64_t lo, std::int64_t hi, std::int64_t frames)
+    {
+        if (lo >= cache2Start && hi < cache2Start + cache2Len) return;
+        const std::int64_t start = std::max<std::int64_t> (0, lo - 4);
+        const int n = (int) std::min<std::int64_t> (kCacheFrames, frames - start);
+        std::array<float*, kMaxFileChannels> ptrs {};
+        for (int c = 0; c < inChannels; ++c) ptrs[(size_t) c] = cache2.data() + (size_t) c * kCacheFrames;
+        if (n > 0) reader->read (ptrs.data(), inChannels, start, n);
+        cache2Start = start;
+        cache2Len = std::max (0, n);
+    }
+    float cached2 (int c, std::int64_t idx) const
+    {
+        const std::int64_t k = idx - cache2Start;
+        return k >= 0 && k < cache2Len ? cache2[(size_t) c * kCacheFrames + (size_t) k] : 0.0f;
+    }
 
     // Time-Stretch (Rate mit Tonhöhenerhalt); Objekte werden vom Engine-Thread angelegt
     bool stretchOn = false;
@@ -537,10 +557,14 @@ bool AudioEngine::start (InstanceId id, const VoiceSetup& s, double atTime, doub
     voice.reader = voice.streamed ? s.data->stream.get() : nullptr;
     voice.cacheStart = 0;
     voice.cacheLen = 0;
+    voice.cache2Start = 0;
+    voice.cache2Len = 0;
     if (voice.streamed)
     {
         if (voice.cache.size() < (size_t) kMaxFileChannels * kCacheFrames)
             voice.cache.assign ((size_t) kMaxFileChannels * kCacheFrames, 0.0f);
+        if (s.timing.loopCrossfade > 0.0 && voice.cache2.size() < (size_t) kMaxFileChannels * kCacheFrames)
+            voice.cache2.assign ((size_t) kMaxFileChannels * kCacheFrames, 0.0f);
         // Startbereich vorab einlesen lassen
         const auto first = (std::int64_t) (voice.program.position() * voice.fileRate);
         for (std::int64_t i = first; i < std::min (s.data->numFrames(), first + (std::int64_t) (voice.fileRate * 5)); i += 512)
@@ -1125,6 +1149,23 @@ void AudioEngine::renderVoice (Voice& v, float* const* outputs, int numOutputs, 
         const float* sp = src[c];
         return t == 0.0f ? sp[j1] : hermite (sp[i0], sp[j1], sp[i2], sp[i3], t);
     };
+    // Loop-Crossfade: Sample an der Gegenposition (Dateisekunden), gleichleistungs-überblendet
+    auto readOther = [&v, src, frames] (int c, double filePos)
+    {
+        const double p = filePos * v.fileRate;
+        const int i1 = (int) std::floor (p);
+        const float t = (float) (p - i1);
+        const int i0 = std::max (i1 - 1, 0), i2 = std::min (i1 + 1, frames - 1), i3 = std::min (i1 + 2, frames - 1);
+        const int j1 = std::clamp (i1, 0, frames - 1);
+        if (v.streamed)
+        {
+            if (v.cache2.empty()) return 0.0f;
+            v.ensureCache2 (i0, i3, frames);
+            return hermite (v.cached2 (c, i0), v.cached2 (c, j1), v.cached2 (c, i2), v.cached2 (c, i3), t);
+        }
+        const float* sp = src[c];
+        return hermite (sp[i0], sp[j1], sp[i2], sp[i3], t);
+    };
     if (! live) // Rate-Fades: Rate je Block nachführen
         v.rate = v.stretchOn ? std::clamp (v.rateAuto.valueAt (blockStart), 0.25, 4.0) : std::clamp (v.rateAuto.valueAt (blockStart), 0.03, 33.0);
     const double step = v.rate / sr; // Dateisekunden je Ausgabesample
@@ -1149,8 +1190,12 @@ void AudioEngine::renderVoice (Voice& v, float* const* outputs, int numOutputs, 
             const float t = (float) (p - i1);
             const int i0 = std::max (i1 - 1, 0), i2 = std::min (i1 + 1, frames - 1), i3 = std::min (i1 + 2, frames - 1);
             const int j1 = std::clamp (i1, 0, frames - 1);
+            double op, g;
+            const bool xfade = ! fin && v.program.crossfadeAt (op, g);
+            const float ga = xfade ? std::cos ((float) g * 1.5707963f) : 1.0f, gb = xfade ? std::sin ((float) g * 1.5707963f) : 0.0f;
             for (int c = 0; c < inCh; ++c)
-                v.stretchIn[(size_t) c * (size_t) v.stretchStride + (size_t) k] = fin ? 0.0f : readFrame (c, i0, j1, i2, i3, t);
+                v.stretchIn[(size_t) c * (size_t) v.stretchStride + (size_t) k]
+                    = fin ? 0.0f : (xfade ? readFrame (c, i0, j1, i2, i3, t) * ga + readOther (c, op) * gb : readFrame (c, i0, j1, i2, i3, t));
             if (! fin) v.program.advance (inStep, [] (double, double) {});
         }
         std::array<float*, kMaxFileChannels> ins {}, outs {};
@@ -1246,8 +1291,16 @@ void AudioEngine::renderVoice (Voice& v, float* const* outputs, int numOutputs, 
         const float t = (float) (p - i1);
         const int i0 = std::max (i1 - 1, 0), i2 = std::min (i1 + 1, frames - 1), i3 = std::min (i1 + 2, frames - 1);
         const int j1 = std::clamp (i1, 0, frames - 1);
-        for (int c = 0; c < inCh; ++c)
-            tmp[(size_t) c * (size_t) stride + (size_t) i] = readFrame (c, i0, j1, i2, i3, t) * v.env;
+        double op, g;
+        if (v.program.crossfadeAt (op, g))
+        {
+            const float ga = std::cos ((float) g * 1.5707963f), gb = std::sin ((float) g * 1.5707963f);
+            for (int c = 0; c < inCh; ++c)
+                tmp[(size_t) c * (size_t) stride + (size_t) i] = (readFrame (c, i0, j1, i2, i3, t) * ga + readOther (c, op) * gb) * v.env;
+        }
+        else
+            for (int c = 0; c < inCh; ++c)
+                tmp[(size_t) c * (size_t) stride + (size_t) i] = readFrame (c, i0, j1, i2, i3, t) * v.env;
         if (v.envStep != 0.0f)
         {
             v.env += v.envStep;
