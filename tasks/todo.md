@@ -101,6 +101,7 @@ Show Control
 - [x] Übersteuerungen (Override): MIDI, MSC, SysEx, Netzwerk, Timecode, Art-Net global stummschalten
 - [x] Timecode-Statusfenster
 - [x] Fernbedienung (QLab Remote): als Weboberfläche im lokalen Netz (mit Kennwort)
+- [x] Elgato Stream Deck: eigenes Plugin über OSC (Tasten mit Standby/Cue-Zustand, Drehregler), im Installer; mit Fake-Stream-Deck gegen die App getestet; offen: Test an echter Hardware, Pegel/Geometrie-Drehregler
 - [ ] Zusammenarbeit mehrerer Rechner an einem Workspace
 
 Werkzeuge
