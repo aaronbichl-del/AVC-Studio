@@ -541,7 +541,8 @@ std::string Workspace::resolvePath (const std::string& stored) const
 {
     if (stored.empty()) return stored;
     fs::path p = toPath (stored);
-    if (p.is_absolute() || filePath.empty())
+    // „/pfad“ hat unter Windows keinen Laufwerksbuchstaben, ist aber trotzdem nicht relativ zum Workspace
+    if (p.is_absolute() || p.has_root_directory() || filePath.empty())
         return stored;
     fs::path base = toPath (filePath).parent_path();
     return fromU8 ((base / p).lexically_normal().u8string());
