@@ -99,6 +99,31 @@ namespace
                     for (auto& s : a) names.push_back (s.trim().toStdString());
                     return change (tr ("Ausgangsnamen"), [names] (AudioPatch& p) { p.outputNames = names; });
                 }));
+            props.add (std::make_unique<TextProp> (tr ("Lautsprecher (x/y)"),
+                [this]
+                {
+                    return withPatch<juce::String> ([] (AudioPatch& p)
+                    {
+                        if (p.speakers.empty()) return tr ("Standard");
+                        juce::StringArray a;
+                        for (auto& sp : p.speakers) a.add (juce::String (sp.x, 2) + "/" + juce::String (sp.y, 2));
+                        return a.joinIntoString (", ");
+                    });
+                },
+                [this] (const juce::String& t)
+                {
+                    // „-1/1, 1/1, 1/-1, -1/-1“ – Position je Cue-Ausgang im Raum (−1 … 1, y = 1 vorn); leer = Standard
+                    std::vector<SpeakerPos> spk;
+                    const auto v = t.trim();
+                    if (v.isNotEmpty() && v != tr ("Standard"))
+                        for (auto part : juce::StringArray::fromTokens (v, ",", ""))
+                        {
+                            auto xy = juce::StringArray::fromTokens (part.trim(), "/", "");
+                            if (xy.size() != 2 || ! xy[0].trim().containsOnly ("-+0123456789.") || ! xy[1].trim().containsOnly ("-+0123456789.")) return false;
+                            spk.push_back ({ juce::jlimit (-1.0, 1.0, xy[0].getDoubleValue()), juce::jlimit (-1.0, 1.0, xy[1].getDoubleValue()) });
+                        }
+                    return change (tr ("Lautsprecher"), [spk] (AudioPatch& p) { p.speakers = spk; });
+                }));
             hint.setText (tr ("Routing: Zeilen = Cue-Ausgänge, Spalten = Kanäle des Audiogeräts. Klick schaltet 0 dB / aus."), juce::dontSendNotification);
             hint.setColour (juce::Label::textColourId, colours::textDim);
             addAndMakeVisible (hint);

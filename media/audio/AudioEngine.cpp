@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 #include "AudioEngine.h"
 
+#include <avc/ObjectAudio.h>
 #include <avc/Timecode.h>
 
 #include <algorithm>
@@ -55,6 +56,7 @@ struct AudioEngine::RtPatches
         int numRoutes = 0;
         float master = 1.0f;
         std::array<Route, kMaxRoutes> routes {};
+        std::array<double, kMaxCueOutputs> spkX {}, spkY {}; // Lautsprecher für Objekt-Audio
     };
     int count = 0;
     std::array<Patch, kMaxPatches> patches {};
@@ -96,6 +98,32 @@ struct AudioEngine::Voice
         AutomatedValue value;
     };
     std::array<XRamp, kMaxCrosspointRamps> xramps;
+    // Objekt-Audio
+    struct Object
+    {
+        AutomatedValue x, y;
+        std::uint32_t channels = 0; // Bitmaske der Dateikanäle
+    };
+    int numObjects = 0;
+    std::array<Object, kMaxAudioObjects> objects;
+    double objectSpread = 0.0;
+    float trim = 1.0f;
+    std::array<std::array<float, kMaxCueOutputs>, kMaxFileChannels> objGain0 {}, objGain1 {};
+
+    // Pegel Dateikanal → Cue-Ausgang aus den Objektpositionen zur Zeit t (Audio-Thread, ohne Allokation)
+    void objectMatrix (double t, const double* spkX, const double* spkY, std::array<std::array<float, kMaxCueOutputs>, kMaxFileChannels>& m) const
+    {
+        for (int c = 0; c < inChannels; ++c) std::fill_n (m[(size_t) c].begin(), cueOutputs, 0.0f);
+        std::array<float, kMaxCueOutputs> g {};
+        for (int k = 0; k < numObjects; ++k)
+        {
+            const auto& o = objects[(size_t) k];
+            objectPanGains (std::clamp (o.x.valueAt (t), -1.0, 1.0), std::clamp (o.y.valueAt (t), -1.0, 1.0), objectSpread, spkX, spkY, cueOutputs, g.data());
+            for (int c = 0; c < inChannels; ++c)
+                if ((o.channels >> c) & 1u)
+                    for (int out = 0; out < cueOutputs; ++out) m[(size_t) c][(size_t) out] += g[(size_t) out] * trim;
+        }
+    }
     double startTime = 0.0;
     bool fadeInAtStart = false;
     bool isMic = false;
@@ -103,7 +131,6 @@ struct AudioEngine::Voice
     LtcEncoder ltc;
     std::int64_t ltcRemaining = -1; // Samples bis zum Ende (-1 = endlos)
     std::array<int, kMaxFileChannels> micInputs {};
-    // Time-Stretch (Rate mit Tonhöhenerhalt); Objekte werden vom Engine-Thread angelegt
     // Streaming
     int index = 0;
     bool streamed = false;
@@ -130,6 +157,7 @@ struct AudioEngine::Voice
         return k >= 0 && k < cacheLen ? cache[(size_t) c * kCacheFrames + (size_t) k] : 0.0f;
     }
 
+    // Time-Stretch (Rate mit Tonhöhenerhalt); Objekte werden vom Engine-Thread angelegt
     bool stretchOn = false;
     std::unique_ptr<signalsmith::stretch::SignalsmithStretch<float>> stretch;
     std::vector<float> stretchIn;  // kMaxFileChannels × (maxBlock × 4 + 8)
@@ -214,6 +242,12 @@ void AudioEngine::setPatches (const std::vector<AudioPatch>& patches)
         auto& p = t->patches[(size_t) i];
         p.cueOutputs = std::clamp (src.cueOutputs, 1, kMaxCueOutputs);
         p.master = gainOfDb (src.masterDb);
+        for (int o = 0; o < p.cueOutputs; ++o)
+        {
+            const auto sp = speakerPosition (src, o);
+            p.spkX[(size_t) o] = sp.x;
+            p.spkY[(size_t) o] = sp.y;
+        }
         if (src.routes.empty())
         {
             p.numRoutes = p.cueOutputs;
@@ -357,6 +391,18 @@ bool AudioEngine::start (InstanceId id, const VoiceSetup& s, double atTime, doub
         voice.stretchIn.assign ((size_t) kMaxFileChannels * (size_t) voice.stretchStride, 0.0f);
         voice.stretchCarry = 0.0;
     }
+    voice.numObjects = std::min ((int) s.objects.size(), kMaxAudioObjects);
+    voice.objectSpread = s.objectSpread;
+    voice.trim = gainOfDb (s.trimDb);
+    for (int k = 0; k < voice.numObjects; ++k)
+    {
+        auto& o = voice.objects[(size_t) k];
+        o.x.reset (s.objects[(size_t) k].x);
+        o.y.reset (s.objects[(size_t) k].y);
+        o.channels = 0;
+        for (int ch : s.objects[(size_t) k].channels)
+            if (ch >= 0 && ch < std::min (voice.inChannels, 32)) o.channels |= 1u << ch;
+    }
     voice.program.setup (t);
     if (offset > 0.0)
         voice.program.seek (offset * voice.rate);
@@ -419,6 +465,7 @@ bool AudioEngine::startMic (InstanceId id, const MicSetup& m, double atTime)
     Voice& voice = *voices[(size_t) v];
     voice.id = id;
     voice.isMic = true;
+    voice.numObjects = 0;
     voice.isLtc = false;
     voice.stretchOn = false;
     voice.streamed = false;
@@ -467,6 +514,7 @@ bool AudioEngine::startLtc (InstanceId id, const LtcSetup& l, double atTime)
     voice.id = id;
     voice.isMic = false;
     voice.isLtc = true;
+    voice.numObjects = 0;
     voice.stretchOn = false;
     voice.streamed = false;
     voice.data = nullptr;
@@ -539,7 +587,7 @@ void AudioEngine::resume (InstanceId id, double atTime)
 
 void AudioEngine::automate (InstanceId id, const ParamRamp& ramp)
 {
-    if (! ramp.param.isLevel())
+    if (! ramp.param.isAudio())
         return;
     const int v = findVoice (id);
     if (v < 0) return;
@@ -584,6 +632,12 @@ void AudioEngine::updateLevels (InstanceId id, const VoiceSetup& s)
     send ({ ParamId::Kind::MainLevel }, s.mainDb);
     for (int o = 0; o < voice.cueOutputs; ++o)
         send ({ ParamId::Kind::OutputLevel, o }, o < (int) s.outputDb.size() ? s.outputDb[(size_t) o] : 0.0);
+    // Objektpositionen (Anzahl und Kanäle gelten ab dem nächsten Start)
+    for (int k = 0; k < std::min ((int) s.objects.size(), voice.numObjects); ++k)
+    {
+        send ({ ParamId::Kind::ObjectX, k }, s.objects[(size_t) k].x);
+        send ({ ParamId::Kind::ObjectY, k }, s.objects[(size_t) k].y);
+    }
 
     // neue statische Matrix berechnen und Unterschiede senden
     Voice tmp;
@@ -726,6 +780,8 @@ void AudioEngine::applyCommand (const Command& c)
                 v.main.applyRamp (r);
             else if (r.param.kind == ParamId::Kind::OutputLevel && r.param.a >= 0 && r.param.a < kMaxCueOutputs)
                 v.outs[(size_t) r.param.a].applyRamp (r);
+            else if (r.param.isObject() && r.param.a >= 0 && r.param.a < v.numObjects)
+                (r.param.kind == ParamId::Kind::ObjectX ? v.objects[(size_t) r.param.a].x : v.objects[(size_t) r.param.a].y).applyRamp (r);
             else if (r.param.kind == ParamId::Kind::Crosspoint && r.param.a >= 0 && r.param.a < kMaxFileChannels
                      && r.param.b >= 0 && r.param.b < kMaxCueOutputs)
             {
@@ -1051,6 +1107,12 @@ void AudioEngine::renderVoice (Voice& v, float* const* outputs, int numOutputs, 
         const double t1 = blockStart + e / sr;
         const float main0 = gainOfDb (v.main.valueAt (t0)) * patch.master;
         const float main1 = gainOfDb (v.main.valueAt (t1)) * patch.master;
+        const bool objects = v.numObjects > 0;
+        if (objects)
+        {
+            v.objectMatrix (t0, patch.spkX.data(), patch.spkY.data(), v.objGain0);
+            v.objectMatrix (t1, patch.spkX.data(), patch.spkY.data(), v.objGain1);
+        }
         for (int r = 0; r < patch.numRoutes; ++r)
         {
             const auto& route = patch.routes[(size_t) r];
@@ -1061,8 +1123,10 @@ void AudioEngine::renderVoice (Voice& v, float* const* outputs, int numOutputs, 
             float* dst = outputs[route.device] + s0;
             for (int c = 0; c < inCh; ++c)
             {
-                const float g0 = v.crosspointGain (c, route.cueOutput, t0) * out0 * main0 * route.gain;
-                const float g1 = v.crosspointGain (c, route.cueOutput, t1) * out1 * main1 * route.gain;
+                const float x0 = objects ? v.objGain0[(size_t) c][(size_t) route.cueOutput] : v.crosspointGain (c, route.cueOutput, t0);
+                const float x1 = objects ? v.objGain1[(size_t) c][(size_t) route.cueOutput] : v.crosspointGain (c, route.cueOutput, t1);
+                const float g0 = x0 * out0 * main0 * route.gain;
+                const float g1 = x1 * out1 * main1 * route.gain;
                 if (g0 == 0.0f && g1 == 0.0f)
                     continue;
                 const float* in = tmp + (size_t) c * (size_t) stride + (size_t) s0;

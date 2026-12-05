@@ -455,3 +455,27 @@ TEST_CASE ("Audio: Timecode-Cue mit LTC erzeugt lesbaren Timecode auf dem gewäh
     CHECK (frames.front() == 3600 * 25);
     for (size_t k = 1; k < frames.size(); ++k) CHECK (frames[k] == frames[k - 1] + 1);
 }
+
+TEST_CASE ("Audio: Objekt-Audio verteilt nach Position und folgt Fades")
+{
+    using namespace audiotest;
+    Renderer r (2, 256);
+    auto s = setupFor (makeDc (3.0, 1));
+    s.objects = { { "Mono", -1.0, 1.0, { 0 } } };
+    REQUIRE (r.engine.start (1, s, 0.0, 0.0));
+    ParamRamp ramp;
+    ramp.param = { ParamId::Kind::ObjectX, 0 };
+    ramp.to = 1.0;
+    ramp.startTime = 1.0;
+    ramp.duration = 1.0;
+    ramp.curve = FadeCurve::Linear;
+    r.engine.automate (1, ramp);
+    r.renderUntil (2.9);
+    auto at = [&] (int ch, double t) { return r.out.getSample (ch, (int) (t * kSr)); };
+    CHECK (at (0, 0.5) > 0.98f);  // links
+    CHECK (at (1, 0.5) < 0.16f);
+    CHECK (at (0, 1.5) == doctest::Approx (at (1, 1.5)).epsilon (0.02)); // Mitte
+    CHECK (at (0, 1.5) * at (0, 1.5) + at (1, 1.5) * at (1, 1.5) == doctest::Approx (1.0f).epsilon (0.01));
+    CHECK (at (1, 2.5) > 0.98f);  // rechts
+    CHECK (at (0, 2.5) < 0.16f);
+}

@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 #include "AppHost.h"
 
+#include <avc/ObjectAudio.h>
+
 #include "ShowControl.h"
 
 #include <juce_core/juce_core.h>
@@ -155,6 +157,11 @@ media::VoiceSetup AppHost::audioSetup (const Cue& c) const
         s.crosspoints = c.audio.crosspoints;
         s.trimDb = c.audio.trimDb;
         s.preservePitch = c.audio.preservePitch;
+        if (c.audio.objectAudio)
+        {
+            s.objects = c.audio.objects.empty() ? defaultObjects (std::max (1, c.audio.fileChannels)) : c.audio.objects;
+            s.objectSpread = c.audio.objectSpread;
+        }
     }
     else
     {
@@ -320,7 +327,7 @@ void AppHost::resume (InstanceId id, double at)
 
 void AppHost::automate (InstanceId id, const ParamRamp& r)
 {
-    if (r.param.isLevel())
+    if (r.param.isAudio())
         audio.automate (id, r);
     else
         video.automate (id, r);

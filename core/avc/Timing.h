@@ -27,12 +27,15 @@ struct ParamId
         TranslateX, TranslateY, // Pixel
         ScaleX, ScaleY,         // Faktor
         RotateX, RotateY, RotateZ, // Grad
-        Rate         // Abspielgeschwindigkeit
+        Rate,        // Abspielgeschwindigkeit
+        ObjectX, ObjectY // Objekt-Audio: Position im Raum (−1 … 1), a = Objekt
     };
     Kind kind = Kind::MainLevel;
     int a = 0, b = 0;
 
     bool isLevel () const { return kind == Kind::MainLevel || kind == Kind::OutputLevel || kind == Kind::Crosspoint; }
+    bool isObject () const { return kind == Kind::ObjectX || kind == Kind::ObjectY; }
+    bool isAudio () const { return isLevel() || isObject(); }
     bool operator== (const ParamId& o) const { return kind == o.kind && a == o.a && b == o.b; }
 };
 

@@ -17,6 +17,12 @@ struct PatchRoute
     double db = 0.0;
 };
 
+// Lautsprecherposition für Objekt-Audio (Raum −1 … 1, y = 1 vorn)
+struct SpeakerPos
+{
+    double x = 0.0, y = 0.0;
+};
+
 // Audio-Output-Patch: verteilt Cue-Ausgänge auf Kanäle des Audiogeräts
 struct AudioPatch
 {
@@ -26,6 +32,7 @@ struct AudioPatch
     std::vector<PatchRoute> routes;       // leer = Ausgang n → Gerätekanal n
     std::vector<std::string> outputNames; // Namen der Cue-Ausgänge
     double masterDb = 0.0;
+    std::vector<SpeakerPos> speakers;     // je Cue-Ausgang; fehlend = Standardaufstellung
 };
 
 struct StageOutput

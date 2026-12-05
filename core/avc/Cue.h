@@ -27,6 +27,14 @@ struct Crosspoint
     double db = 0.0;
 };
 
+// Objekt-Audio: eine Klangquelle im Raum (x, y in −1 … 1; y = 1 vorn), gespeist aus Dateikanälen
+struct AudioObject
+{
+    std::string name;
+    double x = 0.0, y = 0.0;
+    std::vector<int> channels; // Dateikanäle (0-basiert)
+};
+
 struct AudioParams
 {
     std::string file;          // Pfad (absolut im Speicher, relativ in der Datei)
@@ -37,6 +45,10 @@ struct AudioParams
     std::vector<Crosspoint> crosspoints; // leer = Standardrouting (Kanal n → Ausgang n, Mono auf 1+2)
     double trimDb = 0.0;
     bool preservePitch = false;
+    // Objekt-Audio statt Matrix: Pegel je Ausgang aus Objekt- und Lautsprecherpositionen
+    bool objectAudio = false;
+    std::vector<AudioObject> objects;
+    double objectSpread = 0.0;  // 0 = punktförmig … 1 = breit
     int fileChannels = 0;      // vom Host eingetragen, nur Anzeige
     double fileSampleRate = 0.0;
 

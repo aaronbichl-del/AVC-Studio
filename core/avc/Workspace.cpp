@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 #include "Workspace.h"
 
+#include "ObjectAudio.h"
+
 #include <nlohmann/json.hpp>
 
 #include <algorithm>
@@ -92,13 +94,15 @@ namespace
             case ParamId::Kind::RotateY: return "rotateY";
             case ParamId::Kind::RotateZ: return "rotateZ";
             case ParamId::Kind::Rate: return "rate";
+            case ParamId::Kind::ObjectX: return "objectX";
+            case ParamId::Kind::ObjectY: return "objectY";
         }
         return "main";
     }
 
     bool paramKindFrom (const std::string& s, ParamId::Kind& k)
     {
-        for (int i = 0; i <= (int) ParamId::Kind::Rate; ++i)
+        for (int i = 0; i <= (int) ParamId::Kind::ObjectY; ++i)
             if (s == paramKindName ((ParamId::Kind) i)) { k = (ParamId::Kind) i; return true; }
         return false;
     }
@@ -181,6 +185,14 @@ namespace
                                { "main", num (a.mainDb) }, { "outputs", outs }, { "crosspoints", xp },
                                { "trim", a.trimDb }, { "preservePitch", a.preservePitch },
                                { "channels", a.fileChannels }, { "sampleRate", a.fileSampleRate } };
+                if (a.objectAudio || ! a.objects.empty())
+                {
+                    json objs = json::array();
+                    for (auto& o : a.objects) objs.push_back ({ { "name", o.name }, { "x", o.x }, { "y", o.y }, { "channels", o.channels } });
+                    j["audio"]["objectAudio"] = a.objectAudio;
+                    j["audio"]["objects"] = objs;
+                    j["audio"]["spread"] = a.objectSpread;
+                }
                 break;
             }
             case CueType::Video:
@@ -338,6 +350,18 @@ namespace
                     a.crosspoints.push_back ({ p[0].get<int>(), p[1].get<int>(), levelValue (p[2]) });
             a.trimDb = getNum (o, "trim", 0.0);
             a.preservePitch = get (o, "preservePitch", false);
+            a.objectAudio = get (o, "objectAudio", false);
+            a.objectSpread = std::clamp (getNum (o, "spread", 0.0), 0.0, 1.0);
+            for (auto& oj : o.value ("objects", json::array()))
+            {
+                if (! oj.is_object() || (int) a.objects.size() >= kMaxAudioObjects) continue;
+                AudioObject ob;
+                ob.name = get<std::string> (oj, "name", "");
+                ob.x = std::clamp (getNum (oj, "x", 0.0), -1.0, 1.0);
+                ob.y = std::clamp (getNum (oj, "y", 0.0), -1.0, 1.0);
+                ob.channels = get (oj, "channels", std::vector<int> {});
+                a.objects.push_back (ob);
+            }
             a.fileChannels = get (o, "channels", 0);
             a.fileSampleRate = getNum (o, "sampleRate", 0.0);
         }
@@ -700,6 +724,12 @@ std::string Workspace::toJson (bool pretty) const
         for (auto& r : p.routes) routes.push_back ({ r.cueOutput, r.deviceOutput, num (r.db) });
         patches.push_back ({ { "id", p.id }, { "name", p.name }, { "cueOutputs", p.cueOutputs },
                              { "routes", routes }, { "outputNames", p.outputNames }, { "master", num (p.masterDb) } });
+        if (! p.speakers.empty())
+        {
+            json spk = json::array();
+            for (auto& sp : p.speakers) spk.push_back ({ sp.x, sp.y });
+            patches.back()["speakers"] = spk;
+        }
     }
     json stages = json::array();
     for (auto& s : settings.stages)
@@ -770,6 +800,9 @@ bool Workspace::fromJson (const std::string& text, std::string& error)
                 p.routes.push_back ({ r[0].get<int>(), r[1].get<int>(), levelValue (r[2]) });
         p.outputNames = get (pj, "outputNames", std::vector<std::string> {});
         p.masterDb = pj.contains ("master") ? levelValue (pj["master"]) : 0.0;
+        for (auto& sp : pj.value ("speakers", json::array()))
+            if (sp.is_array() && sp.size() == 2 && sp[0].is_number() && sp[1].is_number())
+                p.speakers.push_back ({ std::clamp (sp[0].get<double>(), -1.0, 1.0), std::clamp (sp[1].get<double>(), -1.0, 1.0) });
         s.patches.push_back (p);
     }
     for (auto& stj : sj.value ("stages", json::array()))

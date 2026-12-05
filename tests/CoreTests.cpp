@@ -4,6 +4,7 @@
 #include <doctest/doctest.h>
 
 #include "avc/Engine.h"
+#include "avc/ObjectAudio.h"
 #include "avc/Timecode.h"
 
 #include <cstdio>
@@ -712,4 +713,60 @@ TEST_CASE ("LTC: erzeugtes Signal wird bei allen Bildraten wieder erkannt")
             CHECK (errors == 0);
             CHECK (frames >= (int) (timecodeFps (f) * 2.0) - 2);
         }
+}
+
+// ===================================================================== Objekt-Audio
+
+TEST_CASE ("Objekt-Audio: Pegelverteilung folgt der Position, Leistung bleibt gleich")
+{
+    const double sx[] = { -1.0, 1.0 }, sy[] = { 1.0, 1.0 };
+    float g[2];
+    objectPanGains (0.0, 1.0, 0.0, sx, sy, 2, g);
+    CHECK (g[0] == doctest::Approx (g[1]));
+    CHECK (g[0] * g[0] + g[1] * g[1] == doctest::Approx (1.0f));
+    objectPanGains (-1.0, 1.0, 0.0, sx, sy, 2, g);
+    CHECK (g[0] > 0.99f);
+    CHECK (g[1] < 0.15f);
+    // Breite: mehr Anteil auf dem fernen Lautsprecher
+    float wide[2];
+    objectPanGains (-1.0, 1.0, 1.0, sx, sy, 2, wide);
+    CHECK (wide[1] > g[1] * 3.0f);
+    CHECK (wide[0] * wide[0] + wide[1] * wide[1] == doctest::Approx (1.0f));
+
+    // Standardaufstellung: Stereo vorn, 4 Ausgänge im Kreis
+    CHECK (defaultSpeakerPosition (0, 2).x == -1.0);
+    CHECK (defaultSpeakerPosition (1, 2).x == 1.0);
+    auto rearRight = defaultSpeakerPosition (2, 4);
+    CHECK (rearRight.x == doctest::Approx (0.7071).epsilon (1e-3));
+    CHECK (rearRight.y == doctest::Approx (-0.7071).epsilon (1e-3));
+    CHECK (defaultObjects (2).size() == 2);
+    CHECK (defaultObjects (2)[1].channels == std::vector<int> { 1 });
+}
+
+TEST_CASE ("Objekt-Audio: Objekte und Lautsprecher werden gespeichert und geladen")
+{
+    auto ws = std::make_unique<Workspace>();
+    AudioPatch p;
+    p.cueOutputs = 4;
+    p.speakers = { { -1, 1 }, { 1, 1 }, { 1, -1 }, { -1, -1 } };
+    ws->settings.patches = { p };
+    auto c = std::make_unique<Cue>();
+    c->type = CueType::Audio;
+    c->audio.objectAudio = true;
+    c->audio.objectSpread = 0.25;
+    c->audio.objects = { { "Regen", -0.5, 0.25, { 0, 1 } } };
+    auto* list = ws->lists.front().get();
+    list->addChild (std::move (c));
+    auto ws2 = std::make_unique<Workspace>();
+    std::string err;
+    REQUIRE (ws2->fromJson (ws->toJson (false), err));
+    const auto& a = ws2->lists.front()->children.front()->audio;
+    CHECK (a.objectAudio);
+    CHECK (a.objectSpread == 0.25);
+    REQUIRE (a.objects.size() == 1);
+    CHECK (a.objects[0].name == "Regen");
+    CHECK (a.objects[0].x == -0.5);
+    CHECK (a.objects[0].channels == std::vector<int> { 0, 1 });
+    CHECK (ws2->settings.patches.front().speakers.size() == 4);
+    CHECK (ws2->settings.patches.front().speakers[2].y == -1.0);
 }

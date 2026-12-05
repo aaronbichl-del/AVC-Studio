@@ -27,6 +27,7 @@ add_library(avc_core STATIC
     core/avc/Engine.cpp core/avc/Engine.h
     core/avc/LightCommand.cpp core/avc/LightCommand.h
     core/avc/Timecode.cpp core/avc/Timecode.h
+    core/avc/ObjectAudio.cpp core/avc/ObjectAudio.h
     core/avc/UndoStack.h)
 target_include_directories(avc_core PUBLIC core third_party)
 

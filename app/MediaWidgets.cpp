@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 #include "MediaWidgets.h"
 
+#include <avc/ObjectAudio.h>
+
 namespace avc::ui
 {
 // ===================================================================== Pegelmatrix
@@ -178,6 +180,116 @@ void LevelsMatrix::mouseDoubleClick (const juce::MouseEvent& e)
     editor->onReturnKey = [done] { done (true); };
     editor->onFocusLost = [done] { done (true); };
     editor->onEscapeKey = [done] { done (false); };
+}
+
+// ===================================================================== Objekt-Audio (Raum)
+
+RoomView::RoomView (Inspector& i) : inspector (i) {}
+
+void RoomView::reload ()
+{
+    app::ShowController::Guard g (inspector.controller.modelLock());
+    const Cue* c = inspector.controller.workspace().find (inspector.cueId);
+    if (c == nullptr) return;
+    const AudioPatch* p = inspector.controller.workspace().findPatch (c->audio.patch);
+    speakers.clear();
+    speakerNames.clear();
+    const int n = p != nullptr ? p->cueOutputs : 2;
+    for (int o = 0; o < n; ++o)
+    {
+        speakers.push_back (p != nullptr ? speakerPosition (*p, o) : defaultSpeakerPosition (o, n));
+        speakerNames.push_back (p != nullptr && o < (int) p->outputNames.size() && ! p->outputNames[(size_t) o].empty()
+                                    ? p->outputNames[(size_t) o] : std::to_string (o + 1));
+    }
+    objects = c->audio.objects.empty() ? defaultObjects (std::max (1, c->audio.fileChannels)) : c->audio.objects;
+    spread = c->audio.objectSpread;
+    repaint();
+}
+
+juce::Rectangle<float> RoomView::room () const
+{
+    const float side = (float) std::min (getWidth(), getHeight()) - 24.0f;
+    return getLocalBounds().toFloat().withSizeKeepingCentre (side, side);
+}
+
+juce::Point<float> RoomView::toScreen (double x, double y) const
+{
+    const auto r = room();
+    return { r.getCentreX() + (float) x * r.getWidth() * 0.5f, r.getCentreY() - (float) y * r.getHeight() * 0.5f };
+}
+
+void RoomView::paint (juce::Graphics& g)
+{
+    const auto r = room();
+    g.setColour (colours::panelLight);
+    g.fillRoundedRectangle (r, 6.0f);
+    g.setColour (colours::outline);
+    g.drawRoundedRectangle (r, 6.0f, 1.0f);
+    g.drawLine (r.getCentreX(), r.getY(), r.getCentreX(), r.getBottom(), 0.5f);
+    g.drawLine (r.getX(), r.getCentreY(), r.getRight(), r.getCentreY(), 0.5f);
+    g.setColour (colours::textDim);
+    g.setFont (uiFont (11.0f));
+    g.drawText (tr ("Vorn / Bühne"), r.withHeight (16.0f).translated (0, 2), juce::Justification::centred);
+
+    for (size_t k = 0; k < speakers.size(); ++k)
+    {
+        const auto p = toScreen (speakers[k].x, speakers[k].y);
+        g.setColour (colours::textDim);
+        g.fillRect (juce::Rectangle<float> (14.0f, 14.0f).withCentre (p));
+        g.setColour (colours::background);
+        g.setFont (monoFont (10.0f));
+        g.drawText (juce::String::fromUTF8 (speakerNames[k].c_str()).substring (0, 2), juce::Rectangle<float> (14.0f, 14.0f).withCentre (p), juce::Justification::centred);
+    }
+    for (size_t k = 0; k < objects.size(); ++k)
+    {
+        const auto p = toScreen (objects[k].x, objects[k].y);
+        const float halo = 10.0f + (float) spread * r.getWidth() * 0.25f;
+        g.setColour (colours::accent.withAlpha (0.18f));
+        g.fillEllipse (juce::Rectangle<float> (halo * 2.0f, halo * 2.0f).withCentre (p));
+        g.setColour ((int) k == dragging ? colours::running : colours::accent);
+        g.fillEllipse (juce::Rectangle<float> (16.0f, 16.0f).withCentre (p));
+        g.setColour (colours::text);
+        g.setFont (uiFont (12.0f));
+        const auto name = objects[k].name.empty() ? tr ("Objekt ") + juce::String ((int) k + 1) : juce::String::fromUTF8 (objects[k].name.c_str());
+        g.drawText (name, juce::Rectangle<float> (120.0f, 16.0f).withPosition (p.x + 11.0f, p.y - 8.0f), juce::Justification::centredLeft);
+    }
+}
+
+void RoomView::mouseDown (const juce::MouseEvent& e)
+{
+    dragging = -1;
+    float best = 14.0f;
+    for (size_t k = 0; k < objects.size(); ++k)
+    {
+        const float d = toScreen (objects[k].x, objects[k].y).getDistanceFrom (e.position);
+        if (d < best) { best = d; dragging = (int) k; }
+    }
+    repaint();
+}
+
+void RoomView::mouseDrag (const juce::MouseEvent& e)
+{
+    if (dragging >= 0 && ! inspector.controller.showMode)
+        moveObject (dragging, e.position);
+}
+
+void RoomView::mouseUp (const juce::MouseEvent&)
+{
+    dragging = -1;
+    repaint();
+}
+
+void RoomView::moveObject (int index, juce::Point<float> pos)
+{
+    const auto r = room();
+    const double x = juce::jlimit (-1.0, 1.0, (double) ((pos.x - r.getCentreX()) / (r.getWidth() * 0.5f)));
+    const double y = juce::jlimit (-1.0, 1.0, (double) ((r.getCentreY() - pos.y) / (r.getHeight() * 0.5f)));
+    objects[(size_t) index].x = x;
+    objects[(size_t) index].y = y;
+    repaint();
+    const auto all = objects;
+    // Während des Ziehens ein Rückgängig-Schritt (gleicher Merge-Schlüssel)
+    inspector.write (tr ("Objekt verschieben"), [all] (Cue& c) { c.audio.objects = all; }, this, false);
 }
 
 // ===================================================================== Wellenform

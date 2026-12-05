@@ -45,6 +45,30 @@ private:
     static constexpr int kCellW = 58, kCellH = 24, kLabelW = 70;
 };
 
+// Objekt-Audio: Raum von oben mit Lautsprechern und verschiebbaren Klangobjekten
+class RoomView : public juce::Component
+{
+public:
+    explicit RoomView (Inspector& inspector);
+    void reload ();
+    void paint (juce::Graphics&) override;
+    void mouseDown (const juce::MouseEvent&) override;
+    void mouseDrag (const juce::MouseEvent&) override;
+    void mouseUp (const juce::MouseEvent&) override;
+
+private:
+    juce::Rectangle<float> room () const;
+    juce::Point<float> toScreen (double x, double y) const;
+    void moveObject (int index, juce::Point<float> screen);
+
+    Inspector& inspector;
+    std::vector<SpeakerPos> speakers;
+    std::vector<std::string> speakerNames;
+    std::vector<AudioObject> objects;
+    double spread = 0.0;
+    int dragging = -1;
+};
+
 // Wellenform mit Start/Ende, Slices und Abspielposition
 class WaveformView : public juce::Component, private juce::Timer
 {

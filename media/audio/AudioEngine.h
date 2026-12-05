@@ -38,6 +38,9 @@ struct VoiceSetup
     std::vector<Crosspoint> crosspoints; // leer = Standardrouting
     double trimDb = 0.0;
     bool preservePitch = false; // Rate ändert nur das Tempo (Time-Stretch)
+    // Objekt-Audio: ersetzt die Matrix, wenn nicht leer
+    std::vector<AudioObject> objects;
+    double objectSpread = 0.0;
 };
 
 // Live-Eingang (Mic-Cue)

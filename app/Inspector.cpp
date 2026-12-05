@@ -6,6 +6,7 @@
 #include "ShowControl.h"
 
 #include <avc/LightCommand.h>
+#include <avc/ObjectAudio.h>
 #include <video/CameraSource.h>
 
 namespace avc::ui
@@ -791,6 +792,85 @@ void Inspector::buildAudio ()
         [this] (const juce::String& t) { double v; if (! parseDb (t, v) || ! std::isfinite (v)) return false; write (tr ("Trim ändern"), [v] (Cue& c) { c.audio.trimDb = v; }, nullptr); return true; }));
 
     buildTiming (*addPage (tr ("Zeit & Loops"), 2), false);
+    buildObjects (*addPage (tr ("Objekt-Audio"), 2));
+}
+
+void Inspector::buildObjects (PropPage& p)
+{
+    p.add (std::make_unique<BoolProp> (tr ("Objekt-Audio"), tr ("Pegel aus Positionen im Raum statt Matrix"),
+        [this] { return read<bool> ([] (const Cue& c) { return c.audio.objectAudio; }); },
+        [this] (bool b)
+        {
+            write (tr ("Objekt-Audio"), [b] (Cue& c)
+            {
+                c.audio.objectAudio = b;
+                if (b && c.audio.objects.empty()) c.audio.objects = defaultObjects (std::max (1, c.audio.fileChannels));
+            }, nullptr);
+        }));
+    p.add (std::make_unique<TextProp> (tr ("Breite (0…1)"),
+        [this] { return num (read<double> ([] (const Cue& c) { return c.audio.objectSpread; }), 2); },
+        [this] (const juce::String& t)
+        {
+            double v;
+            if (! parseNumber (t, v)) return false;
+            v = juce::jlimit (0.0, 1.0, v);
+            write (tr ("Breite ändern"), [v] (Cue& c) { c.audio.objectSpread = v; }, nullptr);
+            return true;
+        }));
+    // „Regen: 1 2; Wind: 3“ – Name und Dateikanäle je Objekt; Positionen bleiben erhalten
+    p.add (std::make_unique<TextProp> (tr ("Objekte"),
+        [this]
+        {
+            return read<juce::String> ([] (const Cue& c)
+            {
+                const auto objs = c.audio.objects.empty() ? defaultObjects (std::max (1, c.audio.fileChannels)) : c.audio.objects;
+                juce::StringArray parts;
+                for (auto& o : objs)
+                {
+                    juce::StringArray ch;
+                    for (int k : o.channels) ch.add (juce::String (k + 1));
+                    parts.add (juce::String::fromUTF8 (o.name.c_str()) + ": " + ch.joinIntoString (" "));
+                }
+                return parts.joinIntoString ("; ");
+            });
+        },
+        [this] (const juce::String& t)
+        {
+            std::vector<AudioObject> parsed;
+            for (auto part : juce::StringArray::fromTokens (t, ";", ""))
+            {
+                part = part.trim();
+                if (part.isEmpty()) continue;
+                AudioObject o;
+                o.name = part.upToFirstOccurrenceOf (":", false, false).trim().toStdString();
+                for (auto k : juce::StringArray::fromTokens (part.fromFirstOccurrenceOf (":", false, false), " ,", ""))
+                {
+                    if (k.isEmpty()) continue;
+                    if (! k.containsOnly ("0123456789") || k.getIntValue() < 1) return false;
+                    o.channels.push_back (k.getIntValue() - 1);
+                }
+                if (o.channels.empty() || (int) parsed.size() >= kMaxAudioObjects) return false;
+                parsed.push_back (o);
+            }
+            if (parsed.empty()) return false;
+            write (tr ("Objekte ändern"), [parsed] (Cue& c) mutable
+            {
+                const auto old = c.audio.objects.empty() ? defaultObjects (std::max (1, c.audio.fileChannels)) : c.audio.objects;
+                for (size_t k = 0; k < parsed.size(); ++k)
+                    if (k < old.size()) { parsed[k].x = old[k].x; parsed[k].y = old[k].y; }
+                    else { parsed[k].x = 0.0; parsed[k].y = 0.0; }
+                c.audio.objects = parsed;
+            }, nullptr);
+            return true;
+        }));
+    auto hint = std::make_unique<juce::Label> (juce::String(), tr ("Objekte im Raum ziehen. Lautsprecherpositionen stehen im Audio-Patch (Einstellungen). Fade-Cues können Positionen überblenden."));
+    hint->setColour (juce::Label::textColourId, colours::textDim);
+    hint->setMinimumHorizontalScale (1.0f);
+    p.add (std::make_unique<CustomProp> (juce::String(), std::move (hint), 40));
+    p.columnBreak();
+    auto room = std::make_unique<RoomView> (*this);
+    auto* rv = room.get();
+    p.add (std::make_unique<CustomProp> (juce::String(), std::move (room), 300, [rv] { rv->reload(); }));
 }
 
 void Inspector::buildVideo (bool camera)
@@ -1216,15 +1296,20 @@ void Inspector::buildFade (PropPage& p)
     };
     p.add (std::make_unique<CustomProp> (tr ("Vorlage"), std::move (fadeOut)));
 
-    // Anzahl der Ausgänge aus dem Patch des Ziels
+    // Anzahl der Ausgänge aus dem Patch des Ziels, Objekte bei Objekt-Audio
     int outputs = 2;
+    std::vector<AudioObject> objects;
     {
         app::ShowController::Guard g (controller.modelLock());
         auto& w = controller.workspace();
         if (const Cue* c = w.find (cueId))
             if (const Cue* t = w.find (controller.engine().effectiveTarget (*c)))
+            {
                 if (const AudioPatch* pa = w.findPatch (t->type == CueType::Video ? t->video.patch : t->audio.patch))
                     outputs = pa->cueOutputs;
+                if (t->type == CueType::Audio && t->audio.objectAudio)
+                    objects = t->audio.objects.empty() ? defaultObjects (std::max (1, t->audio.fileChannels)) : t->audio.objects;
+            }
     }
     p.columnBreak();
     auto addParam = [&] (const juce::String& label, ParamId id, bool level, double def)
@@ -1236,6 +1321,12 @@ void Inspector::buildFade (PropPage& p)
     addParam (tr ("Hauptpegel"), { ParamId::Kind::MainLevel }, true, kSilentDb);
     for (int o = 0; o < std::min (outputs, 16); ++o)
         addParam (tr ("Ausgang ") + juce::String (o + 1), { ParamId::Kind::OutputLevel, o }, true, 0.0);
+    for (int k = 0; k < (int) objects.size(); ++k)
+    {
+        const auto name = objects[(size_t) k].name.empty() ? tr ("Objekt ") + juce::String (k + 1) : juce::String::fromUTF8 (objects[(size_t) k].name.c_str());
+        addParam (name + " X", { ParamId::Kind::ObjectX, k }, false, objects[(size_t) k].x);
+        addParam (name + " Y", { ParamId::Kind::ObjectY, k }, false, objects[(size_t) k].y);
+    }
     addParam (tr ("Deckkraft"), { ParamId::Kind::Opacity }, false, 0.0);
     addParam (tr ("Position X"), { ParamId::Kind::TranslateX }, false, 0.0);
     addParam (tr ("Position Y"), { ParamId::Kind::TranslateY }, false, 0.0);

@@ -47,6 +47,7 @@ private:
 
     void buildBasics (PropPage&);
     void buildAudio ();
+    void buildObjects (PropPage&);
     void buildVideo (bool camera);
     void buildCameraSource (PropPage&);
     void buildText (PropPage&);
