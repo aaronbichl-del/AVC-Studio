@@ -35,6 +35,7 @@ struct VoiceSetup
     std::vector<double> outputDb;
     std::vector<Crosspoint> crosspoints; // leer = Standardrouting
     double trimDb = 0.0;
+    bool preservePitch = false; // Rate ändert nur das Tempo (Time-Stretch)
 };
 
 // Live-Eingang (Mic-Cue)

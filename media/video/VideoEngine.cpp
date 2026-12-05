@@ -33,6 +33,7 @@ struct VideoEngine::Instance
     avc::Geometry geometry;
     int layer = 500;
     avc::BlendMode blend = avc::BlendMode::Normal;
+    avc::VideoEffects effects;
     bool smooth = true;
     std::shared_ptr<const avc::TextParams> text;
     std::uint64_t textVersion = 0;
@@ -277,6 +278,7 @@ void VideoEngine::start (avc::InstanceId id, const avc::Cue& cue, double atTime,
         in->fixedDuration = in->still ? v.imageDuration : avc::kInfinite;
         in->layer = v.layer;
         in->blend = v.blend;
+        in->effects = v.effects;
         in->smooth = v.smooth;
         in->stage = v.stage;
         in->mediaW = dec->width();
@@ -393,6 +395,7 @@ void VideoEngine::cueEdited (avc::InstanceId id, const avc::Cue& cue)
     {
         in.layer = cue.video.layer;
         in.blend = cue.video.blend;
+        in.effects = cue.video.effects;
         in.smooth = cue.video.smooth;
         in.holdAtEnd = cue.video.holdAtEnd;
         in.setBase (cue.video.geometry, cue.video.opacity, false, now);
@@ -465,6 +468,7 @@ std::vector<VideoEngine::Layer> VideoEngine::layersFor (const std::string& stage
         l.startOrder = in.startOrder;
         l.stage = in.stage;
         l.blend = in.blend;
+        l.effects = in.effects;
         l.smooth = in.smooth;
         l.opacity = std::clamp (in.opacity.valueAt (time), 0.0, 1.0);
         l.geometry = in.geometry;

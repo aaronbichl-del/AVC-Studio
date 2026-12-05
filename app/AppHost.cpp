@@ -145,6 +145,7 @@ media::VoiceSetup AppHost::audioSetup (const Cue& c) const
         s.outputDb = c.audio.outputDb;
         s.crosspoints = c.audio.crosspoints;
         s.trimDb = c.audio.trimDb;
+        s.preservePitch = c.audio.preservePitch;
     }
     else
     {

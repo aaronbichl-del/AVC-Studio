@@ -824,6 +824,34 @@ void Inspector::buildVideo ()
 
     buildGeometry (*addPage (tr ("Geometrie")), false);
     buildTiming (*addPage (tr ("Zeit & Loops")), true);
+    auto& fx = *addPage (tr ("Effekte"));
+    auto fxNum = [this, &fx] (const char* label, double VideoEffects::*field, double lo, double hi)
+    {
+        fx.add (std::make_unique<TextProp> (tr (label),
+            [this, field] { return num (read<double> ([field] (const Cue& c) { return c.video.effects.*field; }), 2); },
+            [this, field, lo, hi, label] (const juce::String& t)
+            {
+                double v;
+                if (! parseNumber (t, v)) return false;
+                v = juce::jlimit (lo, hi, v);
+                write (tr (label), [field, v] (Cue& c) { c.video.effects.*field = v; }, nullptr);
+                return true;
+            }));
+    };
+    fxNum ("Helligkeit (−1…1)", &VideoEffects::brightness, -1.0, 1.0);
+    fxNum ("Kontrast (0…2)", &VideoEffects::contrast, 0.0, 2.0);
+    fxNum ("Sättigung (0…2)", &VideoEffects::saturation, 0.0, 2.0);
+    fxNum ("Gamma", &VideoEffects::gamma, 0.2, 5.0);
+    fx.columnBreak();
+    fx.add (std::make_unique<BoolProp> (tr ("Invertieren"), juce::String(),
+        [this] { return read<bool> ([] (const Cue& c) { return c.video.effects.invert; }); },
+        [this] (bool b) { write (tr ("Invertieren"), [b] (Cue& c) { c.video.effects.invert = b; }, nullptr); }));
+    fx.add (std::make_unique<TextProp> (tr ("Einfärben (#RRGGBB)"),
+        [this] { return colourHex (read<Color> ([] (const Cue& c) { return c.video.effects.tint; })).substring (0, 7); },
+        [this] (const juce::String& t) { Color c2; if (! parseHex (t, c2)) return false; c2.a = 255; write (tr ("Einfärben"), [c2] (Cue& c) { c.video.effects.tint = c2; }, nullptr); return true; }));
+    auto reset = std::make_unique<juce::TextButton> (tr ("Effekte zurücksetzen"));
+    reset->onClick = [this] { write (tr ("Effekte zurücksetzen"), [] (Cue& c) { c.video.effects = VideoEffects {}; }, nullptr); };
+    fx.add (std::make_unique<CustomProp> (juce::String(), std::move (reset)));
 }
 
 void Inspector::buildTiming (PropPage& p, bool video)
@@ -926,6 +954,10 @@ void Inspector::buildTiming (PropPage& p, bool video)
             }, nullptr);
             return true;
         }));
+    if (! video)
+        p.add (std::make_unique<BoolProp> (tr ("Tonhöhe"), tr ("bei Rate ≠ 1 erhalten (Time-Stretch)"),
+            [this] { return read<bool> ([] (const Cue& c) { return c.audio.preservePitch; }); },
+            [this] (bool b) { write (tr ("Tonhöhe erhalten"), [b] (Cue& c) { c.audio.preservePitch = b; }, nullptr); }));
     if (video)
     {
         p.add (std::make_unique<BoolProp> (tr ("Am Ende"), tr ("Letztes Bild halten"),

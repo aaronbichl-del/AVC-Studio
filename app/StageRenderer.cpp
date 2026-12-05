@@ -30,10 +30,19 @@ uniform sampler2D bg;
 uniform vec2 bgSize;
 uniform float opacity;
 uniform int mode;
+uniform vec4 fx;      // brightness, contrast, saturation, gamma
+uniform vec4 tint;    // rgb multiply, a = invert
 void main()
 {
     vec4 s = texture2D (src, vUv);
     if (mode < 0) { gl_FragColor = vec4 (s.rgb, 1.0); return; }
+    vec3 col = s.rgb;
+    if (tint.a > 0.5) col = vec3 (1.0) - col;
+    col = (col - 0.5) * fx.y + 0.5 + fx.x;
+    float luma = dot (col, vec3 (0.2126, 0.7152, 0.0722));
+    col = mix (vec3 (luma), col, fx.z);
+    col = pow (clamp (col, 0.0, 1.0), vec3 (1.0 / fx.w));
+    s.rgb = col * tint.rgb;
     float a = s.a * opacity;
     if (mode == 0) { gl_FragColor = vec4 (s.rgb * a, a); return; }
     vec3 b = texture2D (bg, gl_FragCoord.xy / bgSize).rgb;
@@ -195,7 +204,7 @@ struct StageView::Gpu
 
     std::unique_ptr<juce::OpenGLShaderProgram> shader;
     std::unique_ptr<juce::OpenGLShaderProgram::Attribute> aPos, aUv;
-    std::unique_ptr<juce::OpenGLShaderProgram::Uniform> uSrc, uBg, uBgSize, uOpacity, uMode;
+    std::unique_ptr<juce::OpenGLShaderProgram::Uniform> uSrc, uBg, uBgSize, uOpacity, uMode, uFx, uTint;
     GLuint vbo = 0;
     juce::OpenGLFrameBuffer fb[2];
     int fbW = 0, fbH = 0;
@@ -252,7 +261,7 @@ struct StageView::Gpu
         fb[0].release();
         fb[1].release();
         fbW = fbH = 0;
-        aPos.reset(); aUv.reset(); uSrc.reset(); uBg.reset(); uBgSize.reset(); uOpacity.reset(); uMode.reset();
+        aPos.reset(); aUv.reset(); uSrc.reset(); uBg.reset(); uBgSize.reset(); uOpacity.reset(); uMode.reset(); uFx.reset(); uTint.reset();
         shader.reset();
     }
 };
@@ -316,6 +325,8 @@ void StageView::newOpenGLContextCreated ()
     gpu->uBg = std::make_unique<juce::OpenGLShaderProgram::Uniform> (*gpu->shader, "bg");
     gpu->uBgSize = std::make_unique<juce::OpenGLShaderProgram::Uniform> (*gpu->shader, "bgSize");
     gpu->uOpacity = std::make_unique<juce::OpenGLShaderProgram::Uniform> (*gpu->shader, "opacity");
+    gpu->uFx = std::make_unique<juce::OpenGLShaderProgram::Uniform> (*gpu->shader, "fx");
+    gpu->uTint = std::make_unique<juce::OpenGLShaderProgram::Uniform> (*gpu->shader, "tint");
     gpu->uMode = std::make_unique<juce::OpenGLShaderProgram::Uniform> (*gpu->shader, "mode");
     glGenBuffers (1, &gpu->vbo);
     context.setSwapInterval (1);
@@ -418,6 +429,11 @@ void StageView::renderOpenGL ()
         glTexParameteri (GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, filter);
         glTexParameteri (GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, filter);
         g.uOpacity->set ((GLfloat) l.opacity);
+        {
+            const auto& e = l.effects;
+            g.uFx->set ((GLfloat) e.brightness, (GLfloat) e.contrast, (GLfloat) e.saturation, (GLfloat) std::max (0.2, e.gamma));
+            g.uTint->set (e.tint.r / 255.0f, e.tint.g / 255.0f, e.tint.b / 255.0f, e.invert ? 1.0f : 0.0f);
+        }
 
         const int mode = blendIndex (l.blend);
         if (mode == 0)

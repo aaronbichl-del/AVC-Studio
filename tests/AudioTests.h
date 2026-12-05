@@ -366,3 +366,24 @@ TEST_CASE ("Audio: Dateicache liest WAV, meldet fehlende Dateien")
     CHECK (err == "Datei fehlt");
     dir.deleteRecursively();
 }
+
+TEST_CASE ("Audio: Rate mit Tonhöhenerhalt halbiert die Dauer, die Frequenz bleibt")
+{
+    using namespace audiotest;
+    Renderer r (2, 512);
+    auto s = setupFor (makeTone (2.0, 1, kSr, 0.5f, 440.0));
+    s.timing.rate = 2.0;
+    s.preservePitch = true;
+    r.engine.start (1, s, 0.0, 0.0);
+    r.renderUntil (1.5);
+    auto end = r.engine.finishedAt (1);
+    REQUIRE (end.has_value());
+    CHECK (*end == doctest::Approx (1.0).epsilon (0.03));
+    // Nulldurchgänge zwischen 0,3 s und 0,7 s zählen → Frequenz
+    int crossings = 0;
+    for (int i = (int) (0.3 * kSr); i < (int) (0.7 * kSr); ++i)
+        if ((r.out.getSample (0, i - 1) < 0.0f) != (r.out.getSample (0, i) < 0.0f)) ++crossings;
+    const double freq = crossings / 2.0 / 0.4;
+    MESSAGE ("Frequenz nach Time-Stretch: " << freq << " Hz");
+    CHECK (freq == doctest::Approx (440.0).epsilon (0.03));
+}

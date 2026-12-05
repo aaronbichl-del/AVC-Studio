@@ -42,6 +42,7 @@ public:
         avc::Geometry geometry;                       // mit angewandter Automation
         double opacity = 1.0;
         avc::BlendMode blend = avc::BlendMode::Normal;
+        avc::VideoEffects effects;
         bool smooth = true;
         int mediaWidth = 0, mediaHeight = 0;
     };

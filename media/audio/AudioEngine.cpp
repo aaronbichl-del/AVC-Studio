@@ -4,6 +4,22 @@
 #include <algorithm>
 #include <cmath>
 
+#if defined(_MSC_VER)
+ #pragma warning (push)
+ #pragma warning (disable: 4244 4267 4100 4456 4458 4127 4305)
+#elif defined(__GNUC__)
+ #pragma GCC diagnostic push
+ #pragma GCC diagnostic ignored "-Wshadow"
+ #pragma GCC diagnostic ignored "-Wunused-parameter"
+ #pragma GCC diagnostic ignored "-Wconversion"
+#endif
+#include <signalsmith/signalsmith-stretch.h>
+#if defined(_MSC_VER)
+ #pragma warning (pop)
+#elif defined(__GNUC__)
+ #pragma GCC diagnostic pop
+#endif
+
 namespace avc::media
 {
 namespace
@@ -81,6 +97,12 @@ struct AudioEngine::Voice
     bool fadeInAtStart = false;
     bool isMic = false;
     std::array<int, kMaxFileChannels> micInputs {};
+    // Time-Stretch (Rate mit Tonhöhenerhalt); Objekte werden vom Engine-Thread angelegt
+    bool stretchOn = false;
+    std::unique_ptr<signalsmith::stretch::SignalsmithStretch<float>> stretch;
+    std::vector<float> stretchIn;  // kMaxFileChannels × (maxBlock × 4 + 8)
+    int stretchStride = 0;
+    double stretchCarry = 0.0;
 
     // nur Audio-Thread
     State state = State::Idle;
@@ -280,6 +302,18 @@ bool AudioEngine::start (InstanceId id, const VoiceSetup& s, double atTime, doub
     if (t.fileDuration <= 0.0) t.fileDuration = s.data->duration();
     if (t.fileDuration > s.data->duration()) t.fileDuration = s.data->duration();
     voice.rate = std::clamp (t.rate, 0.03, 33.0);
+    voice.stretchOn = s.preservePitch && std::abs (voice.rate - 1.0) > 1e-6;
+    if (voice.stretchOn)
+    {
+        voice.rate = std::clamp (voice.rate, 0.25, 4.0);
+        if (voice.stretch == nullptr)
+            voice.stretch = std::make_unique<signalsmith::stretch::SignalsmithStretch<float>>();
+        voice.stretch->presetCheaper (std::min (s.data->numChannels(), kMaxFileChannels), (float) sr);
+        voice.stretch->reset();
+        voice.stretchStride = maxBlock * 4 + 8;
+        voice.stretchIn.assign ((size_t) kMaxFileChannels * (size_t) voice.stretchStride, 0.0f);
+        voice.stretchCarry = 0.0;
+    }
     voice.program.setup (t);
     if (offset > 0.0)
         voice.program.seek (offset * voice.rate);
@@ -326,6 +360,7 @@ bool AudioEngine::startMic (InstanceId id, const MicSetup& m, double atTime)
     Voice& voice = *voices[(size_t) v];
     voice.id = id;
     voice.isMic = true;
+    voice.stretchOn = false;
     voice.data = nullptr;
     voice.inChannels = std::min ((int) m.inputs.size(), kMaxFileChannels);
     for (int i = 0; i < voice.inChannels; ++i) voice.micInputs[(size_t) i] = m.inputs[(size_t) i];
@@ -732,6 +767,60 @@ void AudioEngine::renderVoice (Voice& v, float* const* outputs, int numOutputs, 
 
     int e = s0;
     bool done = false, paused = false;
+    if (v.stretchOn && s0 < numSamples)
+    {
+        // Eingang mit Tempo 1 lesen (Samplerate gewandelt), dann auf die Ausgabelänge strecken
+        const int nOut = numSamples - s0;
+        const double wanted = nOut * v.rate + v.stretchCarry;
+        const int nIn = std::clamp ((int) std::floor (wanted), 0, v.stretchStride - 8);
+        v.stretchCarry = wanted - nIn;
+        const double inStep = 1.0 / sr;
+        for (int k = 0; k < nIn; ++k)
+        {
+            const bool fin = v.program.finished();
+            const double p = v.program.position() * v.fileRate;
+            const int i1 = (int) std::floor (p);
+            const float t = (float) (p - i1);
+            const int i0 = std::max (i1 - 1, 0), i2 = std::min (i1 + 1, frames - 1), i3 = std::min (i1 + 2, frames - 1);
+            const int j1 = std::clamp (i1, 0, frames - 1);
+            for (int c = 0; c < inCh; ++c)
+                v.stretchIn[(size_t) c * (size_t) v.stretchStride + (size_t) k] = fin ? 0.0f : (t == 0.0f ? src[c][j1] : hermite (src[c][i0], src[c][j1], src[c][i2], src[c][i3], t));
+            if (! fin) v.program.advance (inStep, [] (double, double) {});
+        }
+        std::array<float*, kMaxFileChannels> ins {}, outs {};
+        for (int c = 0; c < inCh; ++c)
+        {
+            ins[(size_t) c] = v.stretchIn.data() + (size_t) c * (size_t) v.stretchStride;
+            outs[(size_t) c] = tmp + (size_t) c * (size_t) stride + (size_t) s0;
+        }
+        v.stretch->process (ins.data(), nIn, outs.data(), nOut);
+        for (int i = s0; i < numSamples; ++i)
+        {
+            if (! v.stopping && i >= stopIdx) { v.stopping = true; v.envStep = -1.0f / kDeclickSamples; }
+            if (! v.pausing && ! v.stopping && i >= pauseIdx) { v.pausing = true; v.envStep = -1.0f / kDeclickSamples; }
+            for (int c = 0; c < inCh; ++c)
+                tmp[(size_t) c * (size_t) stride + (size_t) i] *= v.env;
+            e = i + 1;
+            if (v.envStep != 0.0f)
+            {
+                v.env += v.envStep;
+                if (v.env >= 1.0f) { v.env = 1.0f; v.envStep = 0.0f; }
+                if (v.env <= 0.0f)
+                {
+                    v.env = 0.0f;
+                    v.envStep = 0.0f;
+                    if (v.stopping) { done = true; break; }
+                    if (v.pausing) { paused = true; break; }
+                }
+            }
+        }
+        if (! done && ! paused && v.program.finished())
+        {
+            done = true;
+            v.stopTime = std::min (v.stopTime, blockEnd);
+        }
+    }
+    else
     for (int i = s0; i < numSamples; ++i)
     {
         if (! v.stopping && i >= stopIdx)

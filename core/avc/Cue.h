@@ -54,6 +54,18 @@ struct Geometry
     double cropLeft = 0.0, cropRight = 0.0, cropTop = 0.0, cropBottom = 0.0;
 };
 
+// Farbkorrektur und Effekte für Video-Cues
+struct VideoEffects
+{
+    double brightness = 0.0; // −1 … 1
+    double contrast = 1.0;   // 0 … 2
+    double saturation = 1.0; // 0 … 2 (0 = schwarzweiß)
+    double gamma = 1.0;      // 0,2 … 5
+    bool invert = false;
+    Color tint { 255, 255, 255, 255 }; // Farbe multiplizieren
+    bool isNeutral () const { return brightness == 0.0 && contrast == 1.0 && saturation == 1.0 && gamma == 1.0 && ! invert && tint == Color { 255, 255, 255, 255 }; }
+};
+
 struct VideoParams
 {
     std::string file;
@@ -64,6 +76,7 @@ struct VideoParams
     double opacity = 1.0;
     int layer = 500;        // 0 = unten … 1000 = oben
     BlendMode blend = BlendMode::Normal;
+    VideoEffects effects;
     bool holdAtEnd = false;
     bool smooth = true;
     double imageDuration = kInfinite; // nur für Standbilder

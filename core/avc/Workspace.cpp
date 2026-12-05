@@ -191,6 +191,9 @@ namespace
                 j["video"] = { { "file", storePath (v.file) }, { "stage", v.stage }, { "patch", v.patch },
                                { "timing", timingToJson (v.timing) }, { "geometry", geometryToJson (v.geometry) },
                                { "opacity", v.opacity }, { "layer", v.layer }, { "blend", enumName (v.blend) },
+                               { "effects", { { "brightness", v.effects.brightness }, { "contrast", v.effects.contrast },
+                                              { "saturation", v.effects.saturation }, { "gamma", v.effects.gamma },
+                                              { "invert", v.effects.invert }, { "tint", colorToJson (v.effects.tint) } } },
                                { "holdAtEnd", v.holdAtEnd }, { "smooth", v.smooth }, { "imageDuration", num (v.imageDuration) },
                                { "main", num (v.mainDb) }, { "outputs", outs },
                                { "width", v.videoWidth }, { "height", v.videoHeight }, { "still", v.isStill } };
@@ -345,6 +348,15 @@ namespace
             v.opacity = std::clamp (getNum (o, "opacity", 1.0), 0.0, 1.0);
             v.layer = std::clamp (get (o, "layer", 500), 0, 1000);
             v.blend = getEnum (o, "blend", BlendMode::Normal);
+            if (auto fx = o.find ("effects"); fx != o.end() && fx->is_object())
+            {
+                v.effects.brightness = std::clamp (getNum (*fx, "brightness", 0.0), -1.0, 1.0);
+                v.effects.contrast = std::clamp (getNum (*fx, "contrast", 1.0), 0.0, 2.0);
+                v.effects.saturation = std::clamp (getNum (*fx, "saturation", 1.0), 0.0, 2.0);
+                v.effects.gamma = std::clamp (getNum (*fx, "gamma", 1.0), 0.2, 5.0);
+                v.effects.invert = get (*fx, "invert", false);
+                v.effects.tint = colorFromJson (fx->value ("tint", json()), v.effects.tint);
+            }
             v.holdAtEnd = get (o, "holdAtEnd", false);
             v.smooth = get (o, "smooth", true);
             v.imageDuration = getNum (o, "imageDuration", kInfinite);

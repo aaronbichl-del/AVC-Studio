@@ -37,6 +37,23 @@ und unterstützt ASIO-Audiogeräte.
 - Text-Cues (Schrift, Größe, Farbe, Hintergrund, Ausrichtung)
 - Audio ist die Master-Uhr: Bild und Ton laufen synchron
 
+**Show Control**
+- OSC-Empfang auf Port 53000 mit QLab-kompatiblen Befehlen (`/go`, `/stop`, `/panic`, `/cue/5/start`, `/playhead/next` …)
+- Netzwerk-Cues (OSC oder UDP an beliebige Ziele), MIDI-Cues (Noten, CC, Programmwechsel, SysEx, MIDI Show Control)
+- MIDI-Auslöser je Cue, MSC-Empfang (GO, STOP, RESUME, RESET)
+- Timecode-Cues erzeugen MTC; empfangener MTC löst Cues zu festen Zeiten aus
+- Script-Cues in JavaScript (`avc.go()`, `avc.start("5")`, `avc.osc(…)` …)
+
+**Licht**
+- Art-Net und sACN (E1.31), Licht-Patch mit Scheinwerfern und Parametern
+- Licht-Cues mit Befehlszeile (`1-4 @ 50`, `Front blau = 100`, `alle @ 0`), Fadezeit und Kurve
+- Licht-Dashboard mit Fadern, Werte als Licht-Cue speichern
+
+**Weitere Cues und Funktionen**
+- Mic-Cues: Live-Eingänge über Matrix und Patch
+- Rate mit Tonhöhenerhalt (Time-Stretch), Ein-/Ausblenden direkt im Audio- und Video-Cue
+- Video-Effekte: Helligkeit, Kontrast, Sättigung, Gamma, Invertieren, Einfärben
+
 **Betriebssicherheit**
 - Automatische Sicherung alle 30 Sekunden, Wiederherstellung nach einem Absturz
 - Speichern über eine temporäre Datei plus `.bak`-Sicherung
