@@ -47,7 +47,7 @@ Kern-Grundsatz: Der Audio-Takt ist die Master-Uhr. Cue-Starts werden sampelgenau
 - [x] Gerätewahl ASIO/WASAPI, bis 64 Ausgänge, Output-Patches mit Kanalnamen
 - [x] Audio-Cue: WAV/AIFF/FLAC/MP3/AAC, Start-/Endzeit, Play-Count, Endlosschleife, Slices, Devamp
 - [x] Matrix-Mixer (Dateikanäle × Cue-Ausgänge), Main-Level, Gangs, Trim
-- [ ] Rate mit/ohne Tonhöhenerhalt, integrierte Fade-Hüllkurve
+- [x] Rate mit/ohne Tonhöhenerhalt, integrierte Fade-Hüllkurve
 - [x] Vorladen (Pre-Roll) für verzögerungsfreien Start, Vorhören (Audition) auf eigenem Patch
 
 ### M3 – Oberfläche
