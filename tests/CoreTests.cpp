@@ -1407,4 +1407,17 @@ TEST_CASE ("Backup-Spiegelung und einfache Oberfläche werden gespeichert")
     CHECK (r->settings.control.backupHost == "10.0.0.7");
     CHECK (r->settings.control.backupPort == 53001);
     CHECK (r->settings.startSimple);
+    CHECK (r->settings.control.backupSync);
+    CHECK_FALSE (r->settings.control.backupReceive);
+
+    // Übertragener Workspace: die Backup-Rolle des empfangenden Rechners bleibt erhalten
+    ControlSettings local;
+    local.backupReceive = true;
+    local.backupEnabled = false;
+    r->settings.control.oscPort = 54000;
+    r->settings.control.keepBackupRole (local);
+    CHECK (r->settings.control.backupReceive);
+    CHECK_FALSE (r->settings.control.backupEnabled);
+    CHECK (r->settings.control.backupHost == local.backupHost);
+    CHECK (r->settings.control.oscPort == 54000);
 }

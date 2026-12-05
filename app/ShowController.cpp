@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 #include "ShowController.h"
+#include "WorkspaceSync.h"
 #include "ExtraAudioDevices.h"
 
 #include <avc/CueTools.h>
@@ -107,6 +108,9 @@ ShowController::ShowController()
 
 ShowController::~ShowController()
 {
+    *alive = false;
+    syncReceiver.reset();
+    syncSender.reset();
     cancelPendingUpdate();
     stopTimer();
     tickThread.reset();
@@ -226,6 +230,7 @@ void ShowController::applyPatchesAndStages ()
         if (showControl != nullptr)
             showControl->configure (ws.settings);
     }
+    configureSync();
     updateExtraDevices (false); // Geräte öffnen kann dauern: außerhalb der Sperre
 }
 
@@ -294,6 +299,8 @@ void ShowController::panicCue (const CueId& id)
 void ShowController::markDirty ()
 {
     dirty = true;
+    ++changeCounter; // Workspace-Abgleich: Änderung zum Backup schicken
+    lastChangeMs = juce::Time::getMillisecondCounter();
 }
 
 void ShowController::edit (const juce::String& label, const std::function<void (Workspace&)>& fn, const void* mergeKey)
@@ -584,6 +591,7 @@ juce::String ShowController::title () const
 void ShowController::timerCallback ()
 {
     checkWallClock();
+    publishSync();
     if (showControl != nullptr)
     {
         showControl->tick();
@@ -813,6 +821,103 @@ void ShowController::addMediaFiles (const juce::StringArray& paths, Cue* insertA
 }
 
 // ----------------------------------------------------------------- Protokoll
+
+// ===================================================================== Workspace-Abgleich
+
+void ShowController::configureSync ()
+{
+    ControlSettings c;
+    {
+        Guard g (lock);
+        c = ws.settings.control;
+    }
+    // Senden: Hauptrechner mit eingeschalteter Backup-Spiegelung; Ziel ist der OSC-Port des Backups + 1
+    const bool send = c.backupEnabled && c.backupSync && ! c.backupReceive && ! c.backupHost.empty();
+    if (send && syncSender == nullptr)
+    {
+        syncSender = std::make_unique<WorkspaceSender>();
+        syncSender->log = [this] (const juce::String& t) { log (t); };
+        syncedCounter = 0; // ganzen Stand schicken
+    }
+    if (syncSender != nullptr)
+        syncSender->setTarget (send ? c.backupHost : std::string(), send ? c.backupPort + 1 : 0);
+    // Empfangen: dieser Rechner ist Backup; lauscht auf dem eigenen OSC-Port + 1
+    const int port = c.backupReceive ? c.oscPort + 1 : 0;
+    if (port > 0 && syncReceiver == nullptr)
+    {
+        syncReceiver = std::make_unique<WorkspaceReceiver>();
+        syncReceiver->log = [this] (const juce::String& t) { log (t); };
+        syncReceiver->onWorkspace = [this, alive = std::weak_ptr<bool> (alive)] (std::string json)
+        {
+            juce::MessageManager::callAsync ([this, alive, json = std::move (json)]
+            {
+                if (auto a = alive.lock(); a == nullptr || ! *a) return;
+                juce::String error;
+                if (! applyRemoteWorkspace (json, error))
+                    log (tr ("Workspace vom Hauptrechner nicht übernommen: ") + error);
+            });
+        };
+    }
+    if (syncReceiver != nullptr)
+        syncReceiver->listen (port);
+}
+
+void ShowController::publishSync ()
+{
+    if (syncSender == nullptr || syncedCounter == changeCounter) return;
+    // kurz warten, bis eine Folge von Änderungen (Tippen, Ziehen) zur Ruhe kommt
+    if (juce::Time::getMillisecondCounter() - lastChangeMs < 300 && syncedCounter != 0) return;
+    std::string json;
+    {
+        Guard g (lock);
+        json = ws.toJson (false);
+    }
+    syncedCounter = changeCounter;
+    syncSender->publish (std::move (json));
+}
+
+bool ShowController::applyRemoteWorkspace (const std::string& json, juce::String& error)
+{
+    Workspace received (false);
+    // Medienpfade kommen relativ zum Workspace-Ordner des Hauptrechners: auf dem Backup relativ zum eigenen
+    // Workspace auflösen (gleiche Ordnerstruktur auf beiden Rechnern)
+    {
+        Guard g (lock);
+        received.filePath = ws.filePath;
+    }
+    if (received.filePath.empty())
+        log (tr ("Workspace-Abgleich: Backup-Workspace bitte zuerst speichern – sonst lassen sich relative Medienpfade nicht auflösen"));
+    std::string err;
+    if (! received.fromJson (json, err))
+    {
+        error = juce::String::fromUTF8 (err.c_str());
+        return false;
+    }
+    {
+        Guard g (lock);
+        received.settings.control.keepBackupRole (ws.settings.control);
+        received.settings.control.oscPort = ws.settings.control.oscPort; // Empfangsport bleibt
+        received.filePath = ws.filePath;
+        undoStack.push (ws.toJson (false), tr ("Workspace vom Hauptrechner").toStdString());
+        ws = std::move (received);
+        ws.forEach ([this] (Cue& c) { appHost->refreshMediaInfo (c); });
+        refreshLightLevels (ws);
+        afterWorkspaceReplaced(); // laufende Cues laufen weiter
+        ws.forEach ([this] (Cue& c)
+        {
+            if (isMediaCue (c.type) && cueEngine->isActive (c))
+                cueEngine->cueEdited (c);
+        });
+        dirty = true;
+    }
+    // Backup sichert den Stand sofort in seine eigene Datei (überlebt einen Neustart)
+    juce::String saveError;
+    if (! currentFile().getFullPathName().isEmpty())
+        save (saveError);
+    log (tr ("Workspace vom Hauptrechner übernommen"));
+    sendSynchronousChangeMessage();
+    return true;
+}
 
 void ShowController::log (const juce::String& text)
 {

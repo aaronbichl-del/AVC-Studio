@@ -135,6 +135,14 @@ struct ControlSettings
     bool backupEnabled = false;
     std::string backupHost = "192.168.1.2";
     int backupPort = 53000;
+    bool backupSync = true;        // Workspace bei jeder Änderung an den Backup-Rechner übertragen (TCP, OSC-Port + 1)
+    bool backupReceive = false;    // dieser Rechner ist Backup: Workspace vom Hauptrechner übernehmen
+    // Backup-Rolle gehört zum Rechner, nicht zum übertragenen Workspace
+    void keepBackupRole (const ControlSettings& local)
+    {
+        backupEnabled = local.backupEnabled; backupHost = local.backupHost; backupPort = local.backupPort;
+        backupSync = local.backupSync; backupReceive = local.backupReceive;
+    }
 };
 
 // Kennwortschutz (wie QLab-Passcodes): Show-Modus verlassen, Bearbeiten und Einstellungen nur mit Kennwort

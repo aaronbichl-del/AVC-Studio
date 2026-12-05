@@ -122,7 +122,7 @@ Reihenfolge: kleine Lücken zuerst, je Punkt Test + CI-Prüfung, dann Download-O
 - [x] F Licht-Bibliothek (22 eingebaute + eigene Gerätetypen), Licht-Gruppen in der Befehlszeile, Auto-Patch mit Anzahl (Universumswechsel)
 - [x] G Mehrere Audiogeräte gleichzeitig: Audiogerät je Patch, Drift-Ausgleich (PI-Regler, Resampling), getestet mit simuliertem Takt; offen: Test mit echten Geräten unter Windows
 - [x] H NDI senden (je Stage, Video-Stages → NDI-Ausgang) und empfangen (Kamera-Cue, Gerät „ndi:Name“); Laufzeit wird dynamisch geladen; mit NDI-Attrappe geprüft, offen: Test mit echter NDI-Laufzeit unter Windows, NDI-Ton
-- [ ] I Zusammenarbeit mehrerer Rechner (Workspace über Netzwerk teilen)
+- [x] I Workspace-Abgleich mit dem Backup-Rechner: jede Änderung geht per TCP (OSC-Port + 1) an den Backup, der sie ohne Anhalten laufender Cues übernimmt, in seine Datei sichert und seine Backup-Rolle behält; nach Verbindungsabbruch wird der Stand erneut geschickt – Tests (Rahmen, TCP, Neustart) und Live-Probe geprüft. Gemeinsames Bearbeiten an mehreren Rechnern gleichzeitig bleibt offen.
 - [ ] J Lasttest (50 Audio-Cues, 4 × 1080p-Video) unter Linux
 - [ ] K Stream Deck: Drehregler für Pegel und Geometrie
 - [ ] L Bedienung und Aufbau so nah an QLab 5 wie rechtlich möglich (Fensteraufbau, Tastenkürzel, Spalten, Inspector-Reiter, Abläufe; keine Namen, Logos, Symbole oder Grafiken von Figure 53)
@@ -133,7 +133,7 @@ Reihenfolge: kleine Lücken zuerst, je Punkt Test + CI-Prüfung, dann Download-O
   - [x] Netzwerk-Patches einzeln ein-/ausschalten (Häkchen; OSC /networkPatch/<Name>/enabled; Script avc.setNetworkPatch; MIDI über Script-Cue) – live geprüft
   - [x] Playhead in Playlist-Gruppen halten (Gruppe → „Playhead halten“)
   - [x] Während der Wiedergabe zu Slice-Markern springen (Alt+→/←, OSC /cue/<n>/nextSlice, previousSlice, sliceJump; Audio und Video)
-  - [x] Einfache Bedienoberfläche (Fenster → Einfache Bedienung, Strg+Umschalt+E; Workspace kann so starten; Vollansicht mit Kennwort) und Backup-Spiegelung aller Bedienbefehle per OSC (Show Control → Backup-Rechner) – live geprüft; Workspace-Abgleich folgt mit Block I
+  - [x] Einfache Bedienoberfläche (Fenster → Einfache Bedienung, Strg+Umschalt+E; Workspace kann so starten; Vollansicht mit Kennwort) und Backup-Spiegelung aller Bedienbefehle per OSC (Show Control → Backup-Rechner) – live geprüft; Workspace-Abgleich siehe Block I
 
 ## Spätere Stufen
 

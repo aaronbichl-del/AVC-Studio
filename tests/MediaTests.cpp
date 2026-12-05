@@ -8,6 +8,7 @@
 #include "AudioTests.h"
 #include "VideoTests.h"
 #include "LightTests.h"
+#include "SyncTests.h"
 
 int main (int argc, char** argv)
 {

@@ -156,7 +156,7 @@ endif()
 
 if(AVC_BUILD_TESTS AND AVC_BUILD_MEDIA_TESTS)
     juce_add_console_app(avc_media_tests PRODUCT_NAME "avc_media_tests")
-    target_sources(avc_media_tests PRIVATE tests/MediaTests.cpp ${AVC_MEDIA_SOURCES})
+    target_sources(avc_media_tests PRIVATE tests/MediaTests.cpp app/WorkspaceSync.cpp ${AVC_MEDIA_SOURCES})
     target_include_directories(avc_media_tests PRIVATE media)
     target_compile_definitions(avc_media_tests PRIVATE ${AVC_JUCE_DEFS} AVC_NO_GUI=1)
     target_link_libraries(avc_media_tests PRIVATE

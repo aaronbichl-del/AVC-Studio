@@ -924,7 +924,8 @@ std::string Workspace::toJson (bool pretty) const
                                        { "ltcFormat", enumName (ctl.ltcFormat) }, { "mscBroadcast", ctl.mscBroadcast },
                                        { "mscBroadcastDevice", ctl.mscBroadcastDevice }, { "mscBroadcastFormat", ctl.mscBroadcastFormat },
                                        { "remote", ctl.remoteEnabled }, { "remotePort", ctl.remotePort }, { "remotePin", ctl.remotePin },
-                                       { "backup", ctl.backupEnabled }, { "backupHost", ctl.backupHost }, { "backupPort", ctl.backupPort } } } } },
+                                       { "backup", ctl.backupEnabled }, { "backupHost", ctl.backupHost }, { "backupPort", ctl.backupPort },
+                                       { "backupSync", ctl.backupSync }, { "backupReceive", ctl.backupReceive } } } } },
         { "lists", lj }
     };
     return root.dump (pretty ? 2 : -1);
@@ -1072,6 +1073,8 @@ bool Workspace::fromJson (const std::string& text, std::string& error)
         s.control.backupEnabled = get (cj, "backup", false);
         s.control.backupHost = get<std::string> (cj, "backupHost", "192.168.1.2");
         s.control.backupPort = std::clamp (get (cj, "backupPort", 53000), 1, 65535);
+        s.control.backupSync = get (cj, "backupSync", true);
+        s.control.backupReceive = get (cj, "backupReceive", false);
         s.control.midiInput = get<std::string> (cj, "midiInput", "");
         s.control.midiOutput = get<std::string> (cj, "midiOutput", "");
         s.control.mscReceive = get (cj, "mscReceive", true);

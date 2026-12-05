@@ -811,6 +811,10 @@ namespace
                     change ("Backup-Adresse", [h, port] (ControlSettings& s) { s.backupHost = h; s.backupPort = port; });
                     return true;
                 }));
+            props.add (std::make_unique<BoolProp> (tr ("Workspace abgleichen"), tr ("Jede Änderung an den Backup-Rechner übertragen (TCP, Port + 1)"),
+                [get] { return get().backupSync; }, [change] (bool b) { change ("Workspace abgleichen", [b] (ControlSettings& s) { s.backupSync = b; }); }));
+            props.add (std::make_unique<BoolProp> (tr ("Dieser Rechner ist Backup"), tr ("Workspace vom Hauptrechner übernehmen (OSC-Port + 1)"),
+                [get] { return get().backupReceive; }, [change] (bool b) { change ("Backup-Rolle", [b] (ControlSettings& s) { s.backupReceive = b; }); }));
             props.add (std::make_unique<BoolProp> (tr ("Timecode"), tr ("MTC/LTC empfangen und Timecode-Auslöser auswerten"),
                 [get] { return get().timecodeEnabled; }, [change] (bool b) { change ("Timecode", [b] (ControlSettings& s) { s.timecodeEnabled = b; }); }));
             props.add (std::make_unique<TextProp> (tr ("LTC-Eingang"),

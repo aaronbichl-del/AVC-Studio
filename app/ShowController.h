@@ -20,6 +20,8 @@
 namespace avc::app
 {
 class ExtraAudioDevices;
+class WorkspaceSender;
+class WorkspaceReceiver;
 class ShowControl;
 
 class PluginLibrary;
@@ -159,6 +161,16 @@ private:
     std::shared_ptr<PluginChain> masterChain;
     std::map<std::string, std::shared_ptr<PluginChain>> patchChains; // Effekte je Patch
     std::unique_ptr<ExtraAudioDevices> extraDevices;
+    // Workspace-Abgleich mit dem Backup-Rechner
+    std::unique_ptr<WorkspaceSender> syncSender;
+    std::unique_ptr<WorkspaceReceiver> syncReceiver;
+    std::uint64_t changeCounter = 1, syncedCounter = 0;
+    juce::uint32 lastChangeMs = 0;
+    void configureSync ();
+    void publishSync ();
+    std::shared_ptr<bool> alive = std::make_shared<bool> (true); // für Rückrufe aus Empfangsthreads
+    // Vom Hauptrechner übertragenen Workspace übernehmen, ohne laufende Cues anzuhalten
+    bool applyRemoteWorkspace (const std::string& json, juce::String& error);
     void mirror (const juce::String& oscText);           // Backup-Rechner spiegeln
     void mirrorCue (const CueId& id, const char* action);                  // Zusatzgeräte je Patch
     juce::AudioDeviceManager deviceManager;
