@@ -17,3 +17,12 @@
 - Wunsch des Nutzers: Oberfläche in Dunkelgrau mit Orange als Akzent (kein Blau). GO-Knopf, Auswahl, Schalter und Reiter orange;
   Signalfarben nur für Zustände (Pre-Wait gelb, Pause blau, Panik/Fehler rot, Pegelanzeige grün–gelb–rot).
 - Regel: Neue Oberflächenteile nur mit Farben aus `colours::` in Theme.h gestalten; vor dem Zeigen per Bildschirmfoto prüfen.
+
+## MSVC: keine Lambdas in Lambdas in Lambdas (0.3)
+- Fehler: `std::find_if` mit Lambda innerhalb eines `write (…, [](Cue&){ … })`-Lambdas, das selbst in einem Lambda steht,
+  baute unter GCC, aber MSVC brach mit C2440 ab – die CI war drei Commits lang rot, ohne dass es auffiel.
+- Regel: Tief verschachtelte Lambdas durch einfache Schleifen ersetzen; nach jedem Push den CI-Lauf prüfen, nicht erst am Ende.
+
+## switch: neuen case nie zwischen zusammengefasste cases setzen (0.3)
+- Fehler: `case CueType::MidiFile:` landete zwischen `case Video:` und `case Camera:` – Video-Cues wurden als MIDI-Datei gespeichert.
+- Regel: Vor dem Einfügen eines case den Block davor und danach lesen; der JSON-Rundlauf-Test hat es gefunden.

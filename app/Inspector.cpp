@@ -1458,9 +1458,11 @@ void Inspector::buildFade (PropPage& p)
         {
             for (auto& v : values)
             {
-                auto it = std::find_if (c.fade.targets.begin(), c.fade.targets.end(), [&v] (const FadeTarget& x) { return x.param == v.param; });
-                if (it != c.fade.targets.end()) it->value = v.value;
-                else c.fade.targets.push_back (v);
+                // ohne verschachteltes Lambda (MSVC)
+                bool found = false;
+                for (auto& x : c.fade.targets)
+                    if (x.param == v.param) { x.value = v.value; found = true; }
+                if (! found) c.fade.targets.push_back (v);
             }
         }, nullptr, false);
     };
