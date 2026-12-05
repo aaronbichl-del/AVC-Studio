@@ -28,6 +28,8 @@ und unterstützt ASIO-Audiogeräte.
 - Rate 0,03–33 mit hochwertiger Samplerate-Wandlung
 - Knackfreies Stoppen und Pausieren, Vorhören über einen eigenen Patch
 - WAV, AIFF, FLAC, MP3, Ogg sowie über FFmpeg M4A/AAC und die Tonspur von Videodateien
+- Lange WAV-/AIFF-Dateien (ab 2 Minuten) werden von der Platte gestreamt statt in den Arbeitsspeicher geladen
+- Objekt-Audio: Klangobjekte im Raum platzieren (ziehen), Lautsprecherpositionen je Patch, Positionen per Fade bewegen
 
 **Video**
 - Stages mit fester Auflösung, Ausgabe als Vollbild auf beliebigen Bildschirmen
@@ -35,13 +37,14 @@ und unterstützt ASIO-Audiogeräte.
 - Einpassen/Ausfüllen/Strecken oder freie Geometrie (Position, Skalierung, 3D-Rotation, Anker, Beschnitt)
 - 1001 Ebenen, Deckkraft, Blend-Modi, „letztes Bild halten“
 - Text-Cues (Schrift, Größe, Farbe, Hintergrund, Ausrichtung)
+- Kamera-Cues: Live-Bild von Webcams und Capture-Karten (DirectShow) mit Geometrie, Effekten und Fades; Testbild
 - Audio ist die Master-Uhr: Bild und Ton laufen synchron
 
 **Show Control**
 - OSC-Empfang auf Port 53000 mit QLab-kompatiblen Befehlen (`/go`, `/stop`, `/panic`, `/cue/5/start`, `/playhead/next` …)
 - Netzwerk-Cues (OSC oder UDP an beliebige Ziele), MIDI-Cues (Noten, CC, Programmwechsel, SysEx, MIDI Show Control)
 - MIDI-Auslöser je Cue, MSC-Empfang (GO, STOP, RESUME, RESET)
-- Timecode-Cues erzeugen MTC; empfangener MTC löst Cues zu festen Zeiten aus
+- Timecode-Cues erzeugen MTC oder LTC (über einen Audio-Ausgang); empfangener MTC oder LTC (Geräteeingang) löst Cues zu festen Zeiten aus, Drop-Frame inklusive
 - Script-Cues in JavaScript (`avc.go()`, `avc.start("5")`, `avc.osc(…)` …)
 
 **Licht**

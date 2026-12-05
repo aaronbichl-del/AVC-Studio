@@ -74,6 +74,19 @@ Kern-Grundsatz: Der Audio-Takt ist die Master-Uhr. Cue-Starts werden sampelgenau
 - [x] CI-Build erzeugt installierbares Setup
 - [ ] Abnahme-Checkliste am Windows-Rechner (Starts, Fades, Panic, Video auf 2. Bildschirm)
 
+## Stufen 2–4 („alles, was noch fehlt“)
+
+- [x] Show Control: OSC (QLab-Befehle, Port 53000), MIDI/MSC, MTC senden/empfangen, Network-/MIDI-/Script-Cues
+- [x] Licht: Art-Net/sACN, Patch, Licht-Cues mit Befehlszeilen, Dashboard
+- [x] Mic-Cues (Live-Eingänge über Matrix)
+- [x] Time-Stretch (Rate mit Tonhöhenerhalt), integrierte Ein-/Ausblendungen, Video-Effekte
+- [x] Streaming langer WAV/AIFF-Dateien (Speicherabbild, Vorauslesen, kein RAM-Verbrauch)
+- [x] LTC: Timecode-Cues senden LTC über einen Audio-Ausgang; LTC-Empfang an einem Geräteeingang; echtes Drop-Frame
+- [x] Kamera-Cues: Live-Bild (DirectShow), geteilte Geräte, Geometrie/Effekte/Fades wie Video, Testbild
+- [x] Objekt-Audio: Klangobjekte im Raum, Lautsprecherpositionen je Patch, Positions-Fades, Raumansicht zum Ziehen
+- [ ] NDI (braucht das proprietäre NDI-SDK; Entscheidung des Nutzers)
+- [ ] Mehrere Audiogeräte gleichzeitig (ASIO erlaubt nur einen Treiber je Programm; Weg über Aggregat-Treiber)
+
 ## Spätere Stufen
 
 - Stufe 2: Show Control – OSC (QLab-kompatibles Wörterbuch), MIDI/MSC, Timecode (LTC/MTC), Network-/MIDI-Cues, Fernsteuerung
@@ -93,3 +106,12 @@ Kern-Grundsatz: Der Audio-Takt ist die Master-Uhr. Cue-Starts werden sampelgenau
   - Nur ein Audiogerät gleichzeitig.
   - Lasttest und Abnahme am echten Windows-Rechner (ASIO-Gerät, zweiter Bildschirm, GPU) stehen aus.
 
+
+## Review (Stand 05.12.2026, Stufen 2–4)
+
+- Lokal (Linux, ASan): Kern 29 Testfälle / 1485 Prüfungen, Medien 26 Testfälle / 403 Prüfungen grün.
+  Neu geprüft: LTC-Rundlauf bei 24/25/29,97df/30 fps und 44,1/48/96 kHz, LTC aus der AudioEngine,
+  Streaming mit Sprung zurück (Slices), Kamera über lavfi-Testbild, Objekt-Audio mit Positions-Fade.
+- Oberfläche per Bildschirmfoto: LTC-Cue (Pegel am gewählten Ausgang), Kamera-Cue auf der Stage-Ausgabe, Raumansicht.
+- Windows-CI grün bis „Kamera-Cues“; Objekt-Audio lief zuletzt.
+- Offen: NDI, mehrere Audiogeräte, Lasttest und Abnahme am echten Windows-Rechner (ASIO, Kamera, zweiter Bildschirm).
