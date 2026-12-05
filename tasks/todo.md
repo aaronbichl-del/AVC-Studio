@@ -111,6 +111,21 @@ Werkzeuge
 - [x] Workspace-Vorlagen
 - [ ] Licht-Bibliothek (Gerätedefinitionen mit Parametern), Auto-Patch
 
+## Vollausbau „alles, was QLab hat“ (05.12.2026, Auftrag: „es muss perfekt werden“)
+
+Reihenfolge: kleine Lücken zuerst, je Punkt Test + CI-Prüfung, dann Download-Ordner aktualisieren.
+- [x] A Cue-Vorlagen (Standardwerte je Cue-Typ), Kennwortschutz (Passcodes für Bearbeiten/Show-Modus/Einstellungen), Playhead folgt Auswahl, Auto-Load (Playhead-Kopplung und Vorladen gab es schon)
+- [ ] B Netzwerk-Cues: OSC-Fades (Zahlwert über Zeit mit Kurve), TCP, QLab-Nachrichten; MIDI-Cues: Fades für Controller/Pitch-Bend
+- [ ] C Fade-Kurven frei zeichnen, Rate-Fades für Video, Fades von Effektparametern (VST3)
+- [ ] D Effekte je Patch-Ausgang
+- [ ] E Video-Ausgänge: Eckpunkt-Entzerrung (Corner Pin), Kantenüberblendung (Edge Blend), Masken
+- [ ] F Licht-Bibliothek (Gerätedefinitionen), Licht-Gruppen, Auto-Patch
+- [ ] G Mehrere Audiogeräte gleichzeitig (Zusatzgeräte mit Drift-Ausgleich)
+- [ ] H NDI senden (Stage) und empfangen (als Kamera), NDI-Laufzeit wird zur Laufzeit geladen
+- [ ] I Zusammenarbeit mehrerer Rechner (Workspace über Netzwerk teilen)
+- [ ] J Lasttest (50 Audio-Cues, 4 × 1080p-Video) unter Linux
+- [ ] K Stream Deck: Drehregler für Pegel und Geometrie
+
 ## Spätere Stufen
 
 - Stufe 2: Show Control – OSC (QLab-kompatibles Wörterbuch), MIDI/MSC, Timecode (LTC/MTC), Network-/MIDI-Cues, Fernsteuerung

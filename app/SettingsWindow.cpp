@@ -4,6 +4,7 @@
 
 #include "LightViews.h"
 #include "Props.h"
+#include "ToolWindows.h"
 #include "ShowControl.h"
 
 #include <juce_audio_utils/juce_audio_utils.h>
@@ -373,9 +374,10 @@ namespace
     };
 
     // ----------------------------------------------------------- Workspace
-    class WorkspacePage : public juce::Component
+    class WorkspacePage : public juce::Component, private juce::ChangeListener
     {
     public:
+        ~WorkspacePage () override { controller.removeChangeListener (this); }
         explicit WorkspacePage (app::ShowController& c) : controller (c)
         {
             addAndMakeVisible (props);
@@ -412,12 +414,42 @@ namespace
                 {
                     controller.edit (tr ("Vorhör-Patch"), [i] (Workspace& w) { w.settings.auditionPatch = i == 0 ? std::string() : w.settings.patches[(size_t) i - 1].id; });
                 }));
+
+            // Kennwortschutz
+            auto lockButton = std::make_unique<juce::TextButton>();
+            auto* lb = lockButton.get();
+            lb->onClick = [this] { showSetPasscodeDialog (controller); };
+            props.add (std::make_unique<CustomProp> (tr ("Kennwortschutz"), std::move (lockButton), 28, [this, lb]
+            {
+                app::ShowController::Guard g (controller.modelLock());
+                lb->setButtonText (controller.workspace().settings.lock.isLocked() ? tr ("Aktiv – Kennwort ändern oder entfernen …")
+                                                                                     : tr ("Aus – Kennwort festlegen …"));
+            }));
+            props.add (std::make_unique<BoolProp> (tr ("Einstellungen"), tr ("nur mit Kennwort öffnen"),
+                [this] { app::ShowController::Guard g (controller.modelLock()); return controller.workspace().settings.lock.protectSettings; },
+                [this] (bool v) { controller.edit (tr ("Einstellungen schützen"), [v] (Workspace& w) { w.settings.lock.protectSettings = v; }); }));
+
+            // Cue-Vorlagen
+            auto tmplButton = std::make_unique<juce::TextButton> (tr ("Alle Vorlagen entfernen"));
+            auto* tb = tmplButton.get();
+            tb->onClick = [this] { controller.edit (tr ("Cue-Vorlagen entfernen"), [] (Workspace& w) { w.settings.cueTemplates.clear(); }); };
+            props.add (std::make_unique<CustomProp> (tr ("Cue-Vorlagen"), std::move (tmplButton), 28, [this, tb]
+            {
+                app::ShowController::Guard g (controller.modelLock());
+                juce::StringArray names;
+                for (auto& [type, text] : controller.workspace().settings.cueTemplates)
+                    names.add (juce::String::fromUTF8 (displayName (type)));
+                tb->setButtonText (names.isEmpty() ? tr ("keine (Werkzeuge → Auswahl als Vorlage)") : names.joinIntoString (", ") + tr ("  – entfernen"));
+                tb->setEnabled (! names.isEmpty());
+            }));
+            controller.addChangeListener (this);
             props.reloadAll();
         }
         void resized () override { props.setBounds (getLocalBounds().reduced (10).withHeight (props.requiredHeight())); }
         void paint (juce::Graphics& g) override { g.fillAll (colours::panel); }
 
     private:
+        void changeListenerCallback (juce::ChangeBroadcaster*) override { props.reloadAll(); }
         app::ShowController& controller;
         PropPage props { 1 };
     };

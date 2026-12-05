@@ -5,6 +5,7 @@
 #include "Cue.h"
 
 #include <functional>
+#include <map>
 #include <string>
 #include <vector>
 
@@ -100,8 +101,18 @@ struct ControlSettings
     std::string remotePin;         // leer = ohne Kennwort
 };
 
+// Kennwortschutz (wie QLab-Passcodes): Show-Modus verlassen, Bearbeiten und Einstellungen nur mit Kennwort
+struct LockSettings
+{
+    std::string passcodeHash;     // leer = kein Schutz
+    bool protectSettings = true;  // Einstellungen nur mit Kennwort
+    bool isLocked () const { return ! passcodeHash.empty(); }
+};
+
 struct WorkspaceSettings
 {
+    std::map<CueType, std::string> cueTemplates; // Vorlage je Cue-Typ (ein Cue im Format „avc-studio-cues“)
+    LockSettings lock;
     std::vector<EffectSlot> masterEffects; // Effekte auf allen Geräteausgängen
     std::vector<AudioPatch> patches;
     std::vector<VideoStage> stages;
@@ -144,6 +155,15 @@ public:
     const Fixture* findFixture (const std::string& idOrName) const;
 
     Cue* addList (CueType type = CueType::CueList);
+
+    // Cue-Vorlagen: neuer Cue mit den Werten der Vorlage (neue Kennung, ohne Nummer und Kinder)
+    std::unique_ptr<Cue> makeFromTemplate (CueType type) const;
+    void setTemplate (const Cue& c);
+    bool hasTemplate (CueType type) const { return settings.cueTemplates.count (type) != 0; }
+
+    // Kennwortschutz
+    static std::string hashPasscode (const std::string& code);
+    bool checkPasscode (const std::string& code) const;
 
     // JSON (UTF-8). Medienpfade werden relativ zum Workspace-Ordner gespeichert, wenn möglich.
     std::string toJson (bool pretty = true) const;

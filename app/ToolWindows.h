@@ -30,4 +30,9 @@ public:
 
 // Auswahl der Eigenschaftsgruppen für „Cue-Eigenschaften einfügen“; ruft done (Bitmaske) bei OK
 void showPastePropertiesDialog (juce::Component* parent, std::function<void (unsigned groups)> done);
+
+// Kennwortschutz: ruft onOk sofort, wenn der Workspace nicht geschützt ist, sonst nach richtiger Eingabe
+void askPasscode (app::ShowController& controller, const juce::String& why, std::function<void()> onOk);
+// Neues Kennwort festlegen (zweimal eingeben); leer = Schutz entfernen
+void showSetPasscodeDialog (app::ShowController& controller);
 } // namespace avc::ui

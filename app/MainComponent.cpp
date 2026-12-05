@@ -24,7 +24,7 @@ namespace cmd
         playGo = 0x4000, playPanic, playStopAll, playPauseAll, playResumeAll, playStartSelected, playStopSelected, playAudition,
         playLoadToTime, playheadUp, playheadDown, playPauseSelected,
         viewSettings = 0x5000, viewStatus, viewOutputs, viewShowMode, viewFollowPlayhead, viewDashboard,
-        toolsLauncher = 0x6000, toolsRevertFade, toolsRecord, toolsJumpToTarget, toolsHighlightRelated, viewOverrides, viewTimecode, toolsStreamDeck
+        toolsLauncher = 0x6000, toolsRevertFade, toolsRecord, toolsJumpToTarget, toolsHighlightRelated, viewOverrides, viewTimecode, toolsStreamDeck, toolsMakeTemplate, toolsClearTemplate
     };
 
     CueType typeFor (juce::CommandID id)
@@ -200,6 +200,8 @@ void MainComponent::applyShotOptions ()
     // AVC_SHOT_CMD=0x2010,0x6000 führt Befehle aus (z. B. Fenster öffnen)
     for (auto& id : juce::StringArray::fromTokens (env ("AVC_SHOT_CMD"), ",", ""))
         commands.invokeDirectly (id.trim().getHexValue32(), false);
+    if (env ("AVC_SHOT_SETTINGS").isNotEmpty() && settingsWindow != nullptr) // Reiter der Einstellungen
+        settingsWindow->content().showTab (env ("AVC_SHOT_SETTINGS").getIntValue());
     for (auto& n : juce::StringArray::fromTokens (env ("AVC_SHOT_START"), ",", ""))
     {
         CueId id;
@@ -336,7 +338,7 @@ void MainComponent::getAllCommands (juce::Array<juce::CommandID>& c)
 {
     using namespace cmd;
     c.addArray ({ fileNew, fileOpen, fileSave, fileSaveAs, fileSaveTemplate, editFind, editPasteProps,
-                  toolsLauncher, toolsRevertFade, toolsRecord, toolsJumpToTarget, toolsHighlightRelated, viewDashboard, viewOverrides, viewTimecode, toolsStreamDeck,
+                  toolsLauncher, toolsRevertFade, toolsRecord, toolsJumpToTarget, toolsHighlightRelated, viewDashboard, viewOverrides, viewTimecode, toolsStreamDeck, toolsMakeTemplate, toolsClearTemplate,
                   editUndo, editRedo, editCut, editCopy, editPaste, editDuplicate, editDelete, editSelectAll, editRenumber, editGroup, editRename,
                   cueAudio, cueVideo, cueText, cueFade, cueGroup, cueMemo, cueWait, cueStart, cueStop, cuePause, cueLoad, cueReset,
                   cueGoTo, cueTarget, cueArm, cueDisarm, cueDevamp, newList, newCart,
@@ -378,6 +380,14 @@ void MainComponent::getCommandInfo (juce::CommandID id, juce::ApplicationCommand
         case viewOverrides: set ("Übersteuerungen …", "Fenster"); info.setTicked (controller.control().overrides.any()); break;
         case viewTimecode: set ("Timecode-Status", "Fenster"); break;
         case toolsStreamDeck: set ("Stream-Deck-Plugin installieren …", "Werkzeuge"); break;
+        case toolsMakeTemplate: set ("Auswahl als Vorlage für neue Cues dieses Typs", "Werkzeuge", edit && sel); break;
+        case toolsClearTemplate:
+        {
+            bool has = false;
+            { app::ShowController::Guard g (controller.modelLock()); if (const Cue* c = controller.workspace().find (selection.primary())) has = controller.workspace().hasTemplate (c->type); }
+            set ("Vorlage dieses Cue-Typs entfernen", "Werkzeuge", edit && has);
+            break;
+        }
 
         case editUndo: set ("Rückgängig", "Bearbeiten", edit); info.shortName = tr ("Rückgängig: ") + controller.undoLabel(); info.addDefaultKeypress ('z', ctrl); break;
         case editRedo: set ("Wiederholen", "Bearbeiten", edit); info.addDefaultKeypress ('y', ctrl); info.addDefaultKeypress ('z', ctrl | shift); break;
@@ -492,6 +502,20 @@ bool MainComponent::perform (const InvocationInfo& info)
                     tr ("Die Plugin-Datei „AVC-Studio.streamDeckPlugin“ wurde nicht gefunden. Sie liegt im Installationsordner bzw. auf der Download-Seite."));
             break;
         }
+        case toolsMakeTemplate:
+        case toolsClearTemplate:
+        {
+            const CueId id = selection.primary();
+            const bool make = info.commandID == toolsMakeTemplate;
+            controller.edit (make ? tr ("Cue-Vorlage festlegen") : tr ("Cue-Vorlage entfernen"), [id, make] (Workspace& w)
+            {
+                const Cue* c = w.find (id);
+                if (c == nullptr || c->type == CueType::CueList || c->type == CueType::CueCart) return;
+                if (make) w.setTemplate (*c);
+                else w.settings.cueTemplates.erase (c->type);
+            });
+            break;
+        }
         case viewOverrides:
             if (overridesWindow == nullptr) overridesWindow = std::make_unique<OverridesWindow> (controller);
             overridesWindow->setVisible (true);
@@ -571,17 +595,38 @@ bool MainComponent::perform (const InvocationInfo& info)
         case playheadDown: movePlayhead (1); break;
 
         case viewSettings:
-            if (settingsWindow == nullptr) settingsWindow = std::make_unique<SettingsWindow> (controller);
-            settingsWindow->setVisible (true);
-            settingsWindow->toFront (true);
+        {
+            bool ask;
+            {
+                app::ShowController::Guard g (controller.modelLock());
+                ask = controller.workspace().settings.lock.protectSettings;
+            }
+            auto open = [this]
+            {
+                if (settingsWindow == nullptr) settingsWindow = std::make_unique<SettingsWindow> (controller);
+                settingsWindow->setVisible (true);
+                settingsWindow->toFront (true);
+            };
+            if (ask) askPasscode (controller, tr ("Die Einstellungen sind geschützt."), open);
+            else open();
             break;
+        }
         case viewStatus:
             if (statusWindow == nullptr) statusWindow = std::make_unique<StatusWindow> (controller);
             statusWindow->setVisible (true);
             statusWindow->toFront (true);
             break;
         case viewOutputs: controller.stages().setOutputsVisible (! controller.stages().areOutputsVisible()); break;
-        case viewShowMode: controller.showMode = ! controller.showMode; break;
+        case viewShowMode:
+            if (! controller.showMode) controller.showMode = true;
+            else
+                askPasscode (controller, tr ("Show-Modus verlassen"), [this]
+                {
+                    controller.showMode = false;
+                    commands.commandStatusChanged();
+                    controller.sendChangeMessage();
+                });
+            break;
         case viewFollowPlayhead: selection.followPlayhead = ! selection.followPlayhead; break;
         case viewDashboard:
             if (dashboardWindow == nullptr) dashboardWindow = std::make_unique<LightDashboardWindow> (controller);
@@ -654,7 +699,7 @@ juce::PopupMenu MainComponent::getMenuForIndex (int index, const juce::String&)
             m.addSeparator(); add (playheadUp); add (playheadDown);
             break;
         case 4:
-            add (toolsLauncher); m.addSeparator(); add (toolsRecord); add (toolsRevertFade); m.addSeparator(); add (toolsJumpToTarget); add (toolsHighlightRelated); m.addSeparator(); add (toolsStreamDeck);
+            add (toolsLauncher); m.addSeparator(); add (toolsRecord); add (toolsRevertFade); m.addSeparator(); add (toolsJumpToTarget); add (toolsHighlightRelated); m.addSeparator(); add (toolsMakeTemplate); add (toolsClearTemplate); m.addSeparator(); add (toolsStreamDeck);
             break;
         case 5: add (viewSettings); add (viewStatus); add (viewDashboard); add (viewOverrides); add (viewTimecode); m.addSeparator(); add (viewOutputs); add (viewShowMode); add (viewFollowPlayhead); break;
         default: break;
@@ -701,6 +746,15 @@ std::vector<CueId> MainComponent::topLevelSelection () const
     return out;
 }
 
+namespace
+{
+    // Patch-Feld eines neuen Cues füllen, wenn es leer ist oder auf nichts Gültiges zeigt
+    void fill (std::string& field, const std::string& id, bool valid)
+    {
+        if (field.empty() || ! valid) field = id;
+    }
+}
+
 void MainComponent::newCue (CueType type)
 {
     const CueId after = selection.primary();
@@ -711,29 +765,43 @@ void MainComponent::newCue (CueType type)
         Cue* sel = w.find (after);
         Cue* list = w.find (listId);
         if (list == nullptr) return;
-        auto c = makeCue (type);
+        const bool fromTemplate = w.hasTemplate (type);
+        auto c = w.makeFromTemplate (type);
         c->number = list->type == CueType::CueCart ? std::string() : w.nextNumber (sel);
         if (c->number.empty() && list->type == CueType::CueCart) c->number = w.nextNumber (nullptr);
-        if (! w.settings.patches.empty()) { c->audio.patch = w.settings.patches.front().id; c->video.patch = w.settings.patches.front().id; }
-        if (! w.settings.stages.empty()) { c->video.stage = w.settings.stages.front().id; c->text.stage = w.settings.stages.front().id; }
-        if (! w.settings.patches.empty()) { c->mic.patch = w.settings.patches.front().id; c->timecode.patch = w.settings.patches.front().id; }
-        if (type == CueType::Camera) c->video.patch.clear(); // Kamera ohne Ton
-        if (! w.settings.networkPatches.empty()) c->network.patch = w.settings.networkPatches.front().id;
-        if (type == CueType::Light && ! w.settings.light.fixtures.empty())
+        // Standard-Patches nur, wo die Vorlage nichts (Gültiges) vorgibt
+        if (! w.settings.patches.empty())
+        {
+            const auto& p = w.settings.patches.front().id;
+            fill (c->audio.patch, p, w.findPatch (c->audio.patch) != nullptr);
+            fill (c->mic.patch, p, w.findPatch (c->mic.patch) != nullptr);
+            fill (c->timecode.patch, p, w.findPatch (c->timecode.patch) != nullptr);
+            if (! fromTemplate || ! c->video.patch.empty()) fill (c->video.patch, p, w.findPatch (c->video.patch) != nullptr);
+        }
+        if (! w.settings.stages.empty())
+        {
+            const auto& st = w.settings.stages.front().id;
+            fill (c->video.stage, st, w.findStage (c->video.stage) != nullptr);
+            fill (c->text.stage, st, w.findStage (c->text.stage) != nullptr);
+        }
+        if (type == CueType::Camera && ! fromTemplate) c->video.patch.clear(); // Kamera ohne Ton
+        if (! w.settings.networkPatches.empty())
+            fill (c->network.patch, w.settings.networkPatches.front().id, w.findNetworkPatch (c->network.patch) != nullptr);
+        if (! fromTemplate && type == CueType::Light && ! w.settings.light.fixtures.empty())
         {
             c->light.command = w.settings.light.fixtures.front().name + " @ 100";
             c->light.levels = parseLightCommand (c->light.command, w.settings.light.fixtures).levels;
         }
         if (needsCueTarget (type) && sel != nullptr)
             c->target = sel->id;
-        if (type == CueType::Fade)
+        if (type == CueType::Fade && ! fromTemplate)
         {
             c->fade.duration = w.settings.defaultFadeDuration;
             c->fade.targets.push_back ({ { ParamId::Kind::MainLevel }, kSilentDb });
             c->fade.targets.push_back ({ { ParamId::Kind::Opacity }, 0.0 });
             c->fade.stopTargetWhenDone = true;
         }
-        if (type == CueType::Memo) c->name = "Memo";
+        if (type == CueType::Memo && ! fromTemplate) c->name = "Memo";
         if (list->type == CueType::CueCart)
         {
             // erster freier Platz im Cart

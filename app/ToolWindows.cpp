@@ -316,4 +316,58 @@ void showPastePropertiesDialog (juce::Component* parent, std::function<void (uns
     o.resizable = false;
     o.launchAsync();
 }
+void askPasscode (app::ShowController& controller, const juce::String& why, std::function<void()> onOk)
+{
+    {
+        app::ShowController::Guard g (controller.modelLock());
+        if (! controller.workspace().settings.lock.isLocked()) { onOk(); return; }
+    }
+    auto* w = new juce::AlertWindow (tr ("Kennwort"), why, juce::MessageBoxIconType::NoIcon);
+    w->addTextEditor ("code", {}, tr ("Kennwort"), true);
+    w->addButton ("OK", 1, juce::KeyPress (juce::KeyPress::returnKey));
+    w->addButton (tr ("Abbrechen"), 0, juce::KeyPress (juce::KeyPress::escapeKey));
+    w->enterModalState (true, juce::ModalCallbackFunction::create ([&controller, w, why, onOk] (int res)
+    {
+        if (res != 1) return;
+        bool ok;
+        {
+            app::ShowController::Guard g (controller.modelLock());
+            ok = controller.workspace().checkPasscode (w->getTextEditorContents ("code").toStdString());
+        }
+        if (ok) onOk();
+        else
+        {
+            controller.log (tr ("Falsches Kennwort eingegeben"));
+            juce::AlertWindow::showMessageBoxAsync (juce::MessageBoxIconType::WarningIcon, tr ("Kennwort"), tr ("Das Kennwort ist falsch."));
+        }
+    }), true);
+}
+
+void showSetPasscodeDialog (app::ShowController& controller)
+{
+    askPasscode (controller, tr ("Bisheriges Kennwort eingeben"), [&controller]
+    {
+        auto* w = new juce::AlertWindow (tr ("Kennwort festlegen"),
+                                         tr ("Mit Kennwort öffnet der Workspace im Show-Modus; Verlassen des Show-Modus und (wählbar) die Einstellungen "
+                                             "verlangen das Kennwort. Leer lassen = Schutz entfernen."),
+                                         juce::MessageBoxIconType::NoIcon);
+        w->addTextEditor ("a", {}, tr ("Neues Kennwort"), true);
+        w->addTextEditor ("b", {}, tr ("Wiederholen"), true);
+        w->addButton ("OK", 1, juce::KeyPress (juce::KeyPress::returnKey));
+        w->addButton (tr ("Abbrechen"), 0, juce::KeyPress (juce::KeyPress::escapeKey));
+        w->enterModalState (true, juce::ModalCallbackFunction::create ([&controller, w] (int res)
+        {
+            if (res != 1) return;
+            const auto a = w->getTextEditorContents ("a"), b = w->getTextEditorContents ("b");
+            if (a != b)
+            {
+                juce::AlertWindow::showMessageBoxAsync (juce::MessageBoxIconType::WarningIcon, tr ("Kennwort"), tr ("Die beiden Eingaben stimmen nicht überein."));
+                return;
+            }
+            const std::string hash = a.isEmpty() ? std::string() : Workspace::hashPasscode (a.toStdString());
+            controller.edit (a.isEmpty() ? tr ("Kennwortschutz entfernen") : tr ("Kennwort festlegen"),
+                             [hash] (Workspace& ws) { ws.settings.lock.passcodeHash = hash; });
+        }), true);
+    });
+}
 } // namespace avc::ui

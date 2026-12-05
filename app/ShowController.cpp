@@ -451,6 +451,8 @@ bool ShowController::open (const juce::File& f, juce::String& error, bool asTemp
         dirty = false;
         if (asTemplate)
             ws.filePath.clear(); // als neuer, unbenannter Workspace
+        if (ws.settings.lock.isLocked())
+            showMode = true;     // geschützte Workspaces öffnen im Show-Modus
         afterWorkspaceReplaced();
     }
     applyAudioDevice();
@@ -686,7 +688,7 @@ void ShowController::addMediaFiles (const juce::StringArray& paths, Cue* insertA
             else if (videoExt.contains (ext)) type = CueType::Video;
             else if (ext == "mid" || ext == "midi" || ext == "smf") type = CueType::MidiFile;
             else continue;
-            auto c = makeCue (type);
+            auto c = w.makeFromTemplate (type);
             c->number = w.nextNumber (prev);
             if (type == CueType::Audio)
             {

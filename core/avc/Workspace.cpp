@@ -766,6 +766,53 @@ std::string Workspace::storePath (const std::string& absolute) const
     return relStr;
 }
 
+std::unique_ptr<Cue> Workspace::makeFromTemplate (CueType type) const
+{
+    auto it = settings.cueTemplates.find (type);
+    if (it != settings.cueTemplates.end())
+    {
+        auto cues = cuesFromJson (it->second, true);
+        if (cues.size() == 1 && cues.front()->type == type)
+        {
+            auto c = std::move (cues.front());
+            c->number.clear();
+            c->children.clear();
+            c->target.clear();
+            return c;
+        }
+    }
+    return makeCue (type);
+}
+
+void Workspace::setTemplate (const Cue& c)
+{
+    // Kinder, Nummer und Ziel gehören nicht zur Vorlage
+    auto copy = c.clone (false);
+    copy->children.clear();
+    copy->number.clear();
+    copy->target.clear();
+    settings.cueTemplates[c.type] = cuesToJson ({ copy.get() });
+}
+
+std::string Workspace::hashPasscode (const std::string& code)
+{
+    // FNV-1a (64 Bit) mit festem Salz – ein Bedienschutz, keine Verschlüsselung
+    std::uint64_t h = 1469598103934665603ull;
+    for (char ch : std::string ("avc-studio:") + code)
+    {
+        h ^= (std::uint8_t) ch;
+        h *= 1099511628211ull;
+    }
+    char buf[17];
+    std::snprintf (buf, sizeof buf, "%016llx", (unsigned long long) h);
+    return buf;
+}
+
+bool Workspace::checkPasscode (const std::string& code) const
+{
+    return ! settings.lock.isLocked() || hashPasscode (code) == settings.lock.passcodeHash;
+}
+
 std::string Workspace::toJson (bool pretty) const
 {
     PathFn store = [this] (const std::string& s) { return storePath (s); };
@@ -801,6 +848,12 @@ std::string Workspace::toJson (bool pretty) const
     const auto& ctl = settings.control;
     json lj = json::array();
     for (auto& l : lists) lj.push_back (cueToJson (*l, store));
+    json templates = json::object();
+    for (auto& [type, text] : settings.cueTemplates)
+    {
+        json t = json::parse (text, nullptr, false);
+        if (! t.is_discarded()) templates[enumName (type)] = t;
+    }
 
     json root = {
         { "format", kFormat }, { "version", kFormatVersion },
@@ -811,6 +864,8 @@ std::string Workspace::toJson (bool pretty) const
                         { "sampleRate", settings.sampleRate }, { "bufferSize", settings.bufferSize },
                         { "deviceOutputs", settings.deviceOutputs }, { "deviceInputs", settings.deviceInputs },
                         { "networkPatches", nps }, { "masterEffects", effectsToJson (settings.masterEffects) },
+                        { "templates", templates },
+                        { "lock", { { "passcode", settings.lock.passcodeHash }, { "protectSettings", settings.lock.protectSettings } } },
                         { "light", { { "artnet", settings.light.artnet }, { "sacn", settings.light.sacn },
                                      { "artnetHost", settings.light.artnetHost }, { "fixtures", fixtures } } },
                         { "control", { { "osc", ctl.oscEnabled }, { "oscPort", ctl.oscPort }, { "midiInput", ctl.midiInput },
@@ -915,6 +970,17 @@ bool Workspace::fromJson (const std::string& text, std::string& error)
         }
     }
     if (sj.contains ("masterEffects")) s.masterEffects = effectsFromJson (sj["masterEffects"]);
+    if (auto tj = sj.value ("templates", json::object()); tj.is_object())
+        for (auto& [key, t] : tj.items())
+        {
+            CueType type;
+            if (parseEnum (key, type) && t.is_object()) s.cueTemplates[type] = t.dump();
+        }
+    if (auto kj = sj.value ("lock", json::object()); kj.is_object())
+    {
+        s.lock.passcodeHash = get<std::string> (kj, "passcode", "");
+        s.lock.protectSettings = get (kj, "protectSettings", true);
+    }
     if (auto cj = sj.value ("control", json::object()); cj.is_object())
     {
         s.control.oscEnabled = get (cj, "osc", true);

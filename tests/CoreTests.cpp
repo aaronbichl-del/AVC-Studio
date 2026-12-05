@@ -1017,3 +1017,39 @@ TEST_CASE ("MIDI-Datei: Tempo, Durchläufe, Pause und Einstieg mitten in der Dat
     r.stop (100.0);
     CHECK (r.run (100.0, [] (size_t) {}));
 }
+
+TEST_CASE ("Cue-Vorlagen und Kennwortschutz überleben das Speichern")
+{
+    auto w = std::make_unique<Workspace>();
+    auto tmpl = makeCue (CueType::Audio);
+    tmpl->number = "7";
+    tmpl->preWait = 1.5;
+    tmpl->audio.mainDb = -6.0;
+    tmpl->color = { 255, 128, 0, 255 };
+    w->setTemplate (*tmpl);
+    CHECK (w->hasTemplate (CueType::Audio));
+    CHECK_FALSE (w->hasTemplate (CueType::Video));
+
+    auto c = w->makeFromTemplate (CueType::Audio);
+    CHECK (c->type == CueType::Audio);
+    CHECK (c->number.empty());
+    CHECK (c->id != tmpl->id);
+    CHECK (c->preWait == doctest::Approx (1.5));
+    CHECK (c->audio.mainDb == doctest::Approx (-6.0));
+    CHECK (w->makeFromTemplate (CueType::Video)->preWait == 0.0);
+
+    w->settings.lock.passcodeHash = Workspace::hashPasscode ("1234");
+    w->settings.lock.protectSettings = false;
+    CHECK (w->checkPasscode ("1234"));
+    CHECK_FALSE (w->checkPasscode ("4321"));
+
+    auto r = std::make_unique<Workspace> (false);
+    std::string err;
+    REQUIRE (r->fromJson (w->toJson(), err));
+    CHECK (r->checkPasscode ("1234"));
+    CHECK_FALSE (r->checkPasscode (""));
+    CHECK_FALSE (r->settings.lock.protectSettings);
+    CHECK (r->makeFromTemplate (CueType::Audio)->audio.mainDb == doctest::Approx (-6.0));
+    CHECK (r->makeFromTemplate (CueType::Audio)->color == Color { 255, 128, 0, 255 });
+    CHECK (std::make_unique<Workspace>()->checkPasscode ("")); // ohne Schutz immer offen
+}
