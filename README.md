@@ -45,6 +45,10 @@ und unterstützt ASIO-Audiogeräte.
 - Netzwerk-Cues (OSC oder UDP an beliebige Ziele), MIDI-Cues (Noten, CC, Programmwechsel, SysEx, MIDI Show Control)
 - MIDI-Auslöser je Cue, MSC-Empfang (GO, STOP, RESUME, RESET)
 - Timecode-Cues erzeugen MTC oder LTC (über einen Audio-Ausgang); empfangener MTC oder LTC (Geräteeingang) löst Cues zu festen Zeiten aus, Drop-Frame inklusive
+- OSC-Antworten und Abfragen wie QLab (`/reply`, `/cueLists`, `/runningCues`, `/listen`-Updates), MSC-Broadcast
+- Übersteuerungen (MIDI, MSC, SysEx, Netzwerk, Timecode, Art-Net) und Timecode-Statusfenster
+- Fernbedienung im Browser (Tablet/Handy im selben Netz, optional mit Kennwort)
+- MIDI-Datei-Cues (Standard-MIDI-Dateien mit Tempo und Durchläufen)
 - Script-Cues in JavaScript (`avc.go()`, `avc.start("5")`, `avc.osc(…)` …)
 
 **Licht**
@@ -58,6 +62,9 @@ und unterstützt ASIO-Audiogeräte.
 - Video-Effekte: Helligkeit, Kontrast, Sättigung, Gamma, Invertieren, Einfärben
 
 **Betriebssicherheit**
+- Werkzeuge: Suchen/Ersetzen, Launcher (Strg+K), Cue-Eigenschaften einfügen, Fade zurücknehmen, Werte vom Ziel,
+  Uhrzeit-Auslöser, Cue-Folge aufnehmen, Workspace-Vorlagen, verwandte Cues hervorheben
+- VST3-Effekte je Audio-Cue und auf allen Geräteausgängen; parametrische Fade-Kurven, 2D-Pfad-Fades, Rate-Fades
 - Automatische Sicherung alle 30 Sekunden, Wiederherstellung nach einem Absturz
 - Speichern über eine temporäre Datei plus `.bak`-Sicherung
 - Statusfenster mit allen Problemen (fehlende Dateien, fehlende Ziele) und Protokoll

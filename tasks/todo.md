@@ -90,24 +90,24 @@ Kern-Grundsatz: Der Audio-Takt ist die Master-Uhr. Cue-Starts werden sampelgenau
 ## Abgleich mit dem QLab-5-Handbuch (05.12.2026) – fehlt noch
 
 Cue-Typen und Wiedergabe
-- [ ] MIDI-File-Cue (Standard-MIDI-Datei abspielen)
-- [ ] Audio-Effekte (VST3) je Cue, je Cue-Ausgang und je Geräteausgang; Fades über Effektzustände
-- [ ] Fade-Kurven: eigene/parametrische Kurve; 2D-Pfad-Fades (Video-Geometrie, Objekt-Audio), Rate-Fades
-- [ ] „Fade-Aktion zurücknehmen“, „Parameter vom Ziel übernehmen“
-- [ ] Uhrzeit-Auslöser (Wall Clock) je Cue
+- [x] MIDI-File-Cue (Standard-MIDI-Datei abspielen)
+- [x] Audio-Effekte (VST3) je Audio-Cue und auf allen Geräteausgängen; offen: Effekte je Patch-Ausgang, Fades über Effektzustände
+- [x] Fade-Kurven: parametrische Kurve; 2D-Pfad-Fades (Video-Position, Objekt-Audio), Rate-Fades für Audio; offen: frei gezeichnete Kurve, Rate-Fades für Video
+- [x] „Fade-Aktion zurücknehmen“, „Parameter vom Ziel übernehmen“
+- [x] Uhrzeit-Auslöser (Wall Clock) je Cue
 
 Show Control
-- [ ] OSC-Antworten und Abfragen (/reply, /listen, /ignore), Show-Control-Broadcast (OSC und MSC)
-- [ ] Übersteuerungen (Override): MIDI, MSC, SysEx, Netzwerk, Timecode, Art-Net global stummschalten
-- [ ] Timecode-Statusfenster
-- [ ] Fernbedienung (QLab Remote): als Weboberfläche im lokalen Netz
+- [x] OSC-Antworten und Abfragen (/reply, /listen, /ignore), Show-Control-Broadcast (OSC und MSC)
+- [x] Übersteuerungen (Override): MIDI, MSC, SysEx, Netzwerk, Timecode, Art-Net global stummschalten
+- [x] Timecode-Statusfenster
+- [x] Fernbedienung (QLab Remote): als Weboberfläche im lokalen Netz (mit Kennwort)
 - [ ] Zusammenarbeit mehrerer Rechner an einem Workspace
 
 Werkzeuge
-- [ ] Suchen (und Ersetzen) in der Cue-Liste, Launcher (Cue per Nummer anspringen)
-- [ ] Cue-Eigenschaften einfügen (Auswahl, welche Eigenschaften)
-- [ ] Cue-Folge aufnehmen (Record Cue Sequence), verwandte Cues hervorheben, Ziel-Cues anspringen
-- [ ] Workspace-Vorlagen
+- [x] Suchen (und Ersetzen) in der Cue-Liste, Launcher (Cue per Nummer anspringen)
+- [x] Cue-Eigenschaften einfügen (Auswahl, welche Eigenschaften)
+- [x] Cue-Folge aufnehmen (Record Cue Sequence), verwandte Cues hervorheben, Ziel-Cues anspringen
+- [x] Workspace-Vorlagen
 - [ ] Licht-Bibliothek (Gerätedefinitionen mit Parametern), Auto-Patch
 
 ## Spätere Stufen
@@ -138,3 +138,11 @@ Werkzeuge
 - Oberfläche per Bildschirmfoto: LTC-Cue (Pegel am gewählten Ausgang), Kamera-Cue auf der Stage-Ausgabe, Raumansicht.
 - Windows-CI grün bis „Kamera-Cues“; Objekt-Audio lief zuletzt.
 - Offen: NDI, mehrere Audiogeräte, Lasttest und Abnahme am echten Windows-Rechner (ASIO, Kamera, zweiter Bildschirm).
+
+## Review (05.12.2026, Werkzeuge, Show Control, Audio/Video-Ausbau)
+
+- Kern 37 Testfälle / 1569 Prüfungen, Medien 28 Testfälle / 417 Prüfungen grün (Linux, ASan).
+- Live geprüft: OSC-Abfragen mit /reply, /listen-Updates, Browser-Fernbedienung (Kennwort, GO), VST3-Hosting mit
+  selbst gebautem Test-Plugin (Zustand, Umgehen, 4 Kanäle), MIDI-Datei-Länge, Oberflächen per Bildschirmfoto.
+- Startbildschirm 5 s mit animiertem Logo; neues Programmsymbol.
+- Offen: Zusammenarbeit mehrerer Rechner, Licht-Bibliothek, NDI, mehrere Audiogeräte, Abnahme am Windows-Rechner.
