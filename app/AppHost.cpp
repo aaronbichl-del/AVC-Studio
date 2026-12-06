@@ -271,7 +271,7 @@ void AppHost::start (InstanceId id, const Cue& c, double atTime, double offset)
     }
     if (c.type == CueType::Light)
     {
-        if (dmx != nullptr) dmx->start (id, c, atTime);
+        if (dmx != nullptr) dmx->start (id, c, atTime, offset);
         return;
     }
     if (c.type == CueType::Video || c.type == CueType::Text || c.type == CueType::Camera)

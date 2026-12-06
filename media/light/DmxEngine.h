@@ -43,7 +43,8 @@ public:
 
     // ---- Steuerung (Engine-Thread)
     std::string brokenReason (const Cue& cue) const;
-    void start (InstanceId id, const Cue& cue, double atTime);
+    // offset: so weit ist der Fade schon fortgeschritten („Laden auf Zeit“, Proben ab hier)
+    void start (InstanceId id, const Cue& cue, double atTime, double offset = 0.0);
     void stop (InstanceId id, double at);     // friert die aktuellen Werte ein
     void pause (InstanceId id, double at);
     void resume (InstanceId id, double at);

@@ -2,6 +2,8 @@
 #include "ShowController.h"
 #include "WorkspaceSync.h"
 
+#include <avc/Rehearsal.h>
+
 #include <mutex>
 #include "ExtraAudioDevices.h"
 
@@ -735,6 +737,29 @@ void ShowController::stopCue (const CueId& id)
     cueEngine->stopCue (id, now());
     mirrorCue (id, "stop");
     showEvent (tr ("Cue stoppen"), id);
+}
+
+void ShowController::rehearseFrom (const CueId& id)
+{
+    Guard g (lock);
+    const Cue* cue = ws.find (id);
+    const Cue* list = cue != nullptr ? ws.listOf (cue) : nullptr;
+    if (cue == nullptr || list == nullptr) return;
+    const auto plan = rehearsalPlan (ws, id);
+    const double t = now();
+    cueEngine->stopAll (t);
+    stopAudition();
+    dmxEngine.blackout (t, 0.0); // Licht von null aus aufbauen, wie „Gehe zu Cue“ am Lichtpult
+    for (auto& step : plan)
+    {
+        if (step.loadAt >= 0.0) cueEngine->loadCue (step.cue, step.loadAt);
+        cueEngine->startCueWithoutContinue (step.cue, t); // Folge-Cues nicht erneut auslösen
+    }
+    cueEngine->setPlayhead (list->id, id);
+    mirror ("/playhead \"" + juce::String (id) + "\"");
+    showEvent (tr ("Proben ab hier"), id);
+    log (tr ("Proben ab Cue ") + juce::String::fromUTF8 ((cue->number.empty() ? cue->displayName() : cue->number).c_str()) + ": "
+         + juce::String ((int) plan.size()) + tr (" Cues nachgezogen"));
 }
 
 void ShowController::jumpToSlice (const CueId& id, int slice, bool relative)

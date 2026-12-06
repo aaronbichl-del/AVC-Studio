@@ -146,6 +146,12 @@ TEST_CASE ("Licht: Fade, LTP-Übernahme, Stopp friert ein, Pause, Blackout, DMX-
     CHECK (dmx.levelAt ("fx3", "intensity", 42.0) == doctest::Approx (0));
     CHECK (dmx.activeCount() == 0);
     CHECK (dmx.universesInUse() == std::vector<int> { 0, 1 });
+
+    // Laden auf Zeit / Proben ab hier: Versatz ≥ Fadezeit = sofort am Ziel, halber Versatz = halber Weg
+    dmx.start (4, lightCue ("1 @ 60", 4.0), 50.0, 5.0);
+    CHECK (dmx.levelAt ("fx1", "intensity", 50.0) == doctest::Approx (60));
+    dmx.start (5, lightCue ("2 @ 100", 4.0), 60.0, 2.0);
+    CHECK (dmx.levelAt ("fx2", "intensity", 60.0) == doctest::Approx (50).epsilon (0.02));
 }
 
 TEST_CASE ("Licht: Art-Net- und sACN-Pakete haben den richtigen Aufbau")

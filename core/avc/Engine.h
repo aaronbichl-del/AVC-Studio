@@ -79,6 +79,8 @@ public:
     void playheadPrevious (const CueId& listId);
 
     void startCue (const CueId& id, double now);   // wie Start-Cue / Klick im Cart
+    // ohne Auto-Continue/-Follow (Zustand nachziehen beim Proben ab hier)
+    void startCueWithoutContinue (const CueId& id, double now);
     void stopCue (const CueId& id, double now);
     void pauseCue (const CueId& id, double now);
     void resumeCue (const CueId& id, double now);

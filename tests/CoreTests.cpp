@@ -9,6 +9,7 @@
 #include "avc/CueEdit.h"
 #include "avc/CueSheet.h"
 #include "avc/Loudness.h"
+#include "avc/Rehearsal.h"
 #include "avc/MidiFilePlayback.h"
 #include "avc/Osc.h"
 #include "avc/StageMath.h"
@@ -1645,4 +1646,56 @@ TEST_CASE ("Lautheit nach BS.1770: EBU-Referenz (Stereo-Sinus 1 kHz, −23 dBFS 
     }
     CHECK (m.integrated() == doctest::Approx (withSilence).epsilon (1e-9));
     CHECK (m.peakDb() == doctest::Approx (-20.0).epsilon (0.001));
+}
+
+TEST_CASE ("Proben ab hier: Licht trackt, Loops laufen, gestoppte nicht, Fades sofort am Ziel")
+{
+    auto r = std::make_unique<Rig>();
+    auto& L = r->list;
+    auto* l1 = add (L, CueType::Light, "1"); l1->light.fadeTime = 3.0;
+    auto* loopA = addAudio (L, "2", 10.0); loopA->audio.timing.playCount = -1;
+    auto* fadeA = add (L, CueType::Fade, "3"); fadeA->target = loopA->id; fadeA->fade.duration = 5.0;
+    fadeA->fade.targets.push_back ({ ParamId { ParamId::Kind::MainLevel }, -10.0 });
+    addAudio (L, "4", 8.0);                                   // endlich: ist vorbei
+    auto* loopB = addAudio (L, "5", 10.0); loopB->audio.timing.playCount = -1;
+    auto* stopB = add (L, CueType::Stop, "6"); stopB->target = loopB->id;
+    auto* fadeB = add (L, CueType::Fade, "6.5"); fadeB->target = loopB->id; fadeB->fade.duration = 2.0; // Ziel schon gestoppt
+    fadeB->fade.targets.push_back ({ ParamId { ParamId::Kind::MainLevel }, -20.0 });
+    auto* l2 = add (L, CueType::Light, "7"); l2->light.fadeTime = 2.0;
+    auto* from = add (L, CueType::Memo, "8");
+    add (L, CueType::Light, "9");                             // nach der Stelle: nicht dabei
+
+    const auto plan = rehearsalPlan (r->ws, from->id);
+    std::vector<std::string> numbers;
+    for (auto& s : plan) numbers.push_back (r->ws.find (s.cue)->number);
+    CHECK (numbers == std::vector<std::string> { "1", "2", "3", "7" });
+    CHECK (plan[0].loadAt >= 3.0);
+    CHECK (plan[1].loadAt < 0.0);
+
+    // ausführen wie die App: laden, starten – Fade ist sofort am Ziel
+    loopA->continueMode = ContinueMode::AutoContinue; // darf Cue 3 nicht ein zweites Mal starten
+    loopA->postWait = 1.0;
+    r->now = 100.0;
+    for (auto& s : plan)
+    {
+        if (s.loadAt >= 0.0) r->e().loadCue (s.cue, s.loadAt);
+        r->e().startCueWithoutContinue (s.cue, r->now);
+    }
+    r->e().tick (105.0);
+    const auto* a = r->host.first ("2");
+    REQUIRE (a != nullptr);
+    CHECK (a->offset == 0.0);
+    REQUIRE (a->ramps.size() == 1);
+    CHECK (a->ramps[0].to == -10.0);
+    CHECK (a->ramps[0].startTime + a->ramps[0].duration <= r->now + 1e-9); // Rampe schon vorbei
+    CHECK (r->host.first ("5") == nullptr);
+    CHECK (r->host.first ("4") == nullptr);
+    const auto* light = r->host.first ("7");
+    REQUIRE (light != nullptr);
+    CHECK (light->offset >= 2.0); // Licht startet hinter seiner Fadezeit
+    CHECK (r->host.started ("2").size() == 1);
+    CHECK (r->host.first ("2")->ramps.size() == 1); // Fade 3 wurde nicht durch Auto-Continue wiederholt
+
+    // Stelle am Anfang: nichts zu tun
+    CHECK (rehearsalPlan (r->ws, l1->id).empty());
 }

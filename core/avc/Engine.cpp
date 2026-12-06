@@ -153,6 +153,15 @@ void Engine::startCue (const CueId& id, double now)
     tick (now);
 }
 
+void Engine::startCueWithoutContinue (const CueId& id, double now)
+{
+    Cue* c = resolve (id);
+    if (c == nullptr || c->type == CueType::CueList) return;
+    startsThisTick = 0;
+    if (Instance* in = startInstance (*c, now, 0)) in->continueDone = true;
+    tick (now);
+}
+
 void Engine::stopCue (const CueId& id, double now)
 {
     if (Cue* c = resolve (id))
@@ -586,6 +595,8 @@ void Engine::applyFade (Instance& in, double at)
     Cue& c = *in.cue;
     Cue* target = resolve (effectiveTarget (c));
     if (target == nullptr) return;
+    // „Laden auf Zeit“: der Fade ist schon so weit fortgeschritten (Rampe begann in der Vergangenheit)
+    const double rampStart = at - std::max (0.0, in.offset - c.preWait);
     std::vector<Instance*> v;
     collectUnder (*target, v);
     for (auto* x : v)
@@ -600,7 +611,7 @@ void Engine::applyFade (Instance& in, double at)
             r.param = t.param;
             r.to = t.value;
             r.relative = c.fade.relative;
-            r.startTime = at;
+            r.startTime = rampStart;
             r.duration = c.fade.duration;
             c.fade.applyCurve (r);
             host.automate (x->id, r);
@@ -615,7 +626,7 @@ void Engine::applyFade (Instance& in, double at)
             for (auto* r : { &rx, &ry })
             {
                 r->relative = c.fade.relative;
-                r->startTime = at;
+                r->startTime = rampStart;
                 r->duration = c.fade.duration;
                 c.fade.applyCurve (*r);
                 host.automate (x->id, *r);

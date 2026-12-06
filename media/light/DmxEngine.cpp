@@ -150,9 +150,10 @@ std::string DmxEngine::brokenReason (const Cue& cue) const
     return {};
 }
 
-void DmxEngine::start (InstanceId id, const Cue& cue, double atTime)
+void DmxEngine::start (InstanceId id, const Cue& cue, double atTime, double offset)
 {
     std::lock_guard<std::mutex> g (lock);
+    atTime -= std::max (0.0, offset); // Fade begann entsprechend früher
     Instance in;
     in.levels = cue.light.levels;
     if (in.levels.empty() && ! cue.light.command.empty())

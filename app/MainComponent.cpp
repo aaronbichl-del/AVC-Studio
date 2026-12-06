@@ -33,7 +33,7 @@ namespace cmd
         qEditNumber = 0x7000, qEditName, qEditNotes, qEditTarget, qEditPreWait, qEditAction, qEditPostWait, qCycleContinue, qFlag,
         qDeleteNumbers, qMoveUp, qMoveDown, qLoadSelected, qSelectNext, qSelectPrev, qPlayheadNextSeq, qPlayheadPrevSeq,
         qExpandAll, qCollapseAll, qEditMode, qShowModeOn, qSelectCue, qPlayheadToCue, qLevelsFromTarget, qGeometryFromTarget,
-        qToggleInspector, qToggleSidebar, qPanicSelected, qSliceNext, qSlicePrev, qSimpleMode, qColumns, qPreflight, qShowLogs, qExportSheet, qRehearsalNote, qRehearsalNotes, qLoudness
+        qToggleInspector, qToggleSidebar, qPanicSelected, qSliceNext, qSlicePrev, qSimpleMode, qColumns, qPreflight, qShowLogs, qExportSheet, qRehearsalNote, qRehearsalNotes, qLoudness, qRehearseFrom
     };
 
     CueType typeFor (juce::CommandID id)
@@ -407,7 +407,7 @@ void MainComponent::getAllCommands (juce::Array<juce::CommandID>& c)
                   qEditNumber, qEditName, qEditNotes, qEditTarget, qEditPreWait, qEditAction, qEditPostWait, qCycleContinue, qFlag,
                   qDeleteNumbers, qMoveUp, qMoveDown, qLoadSelected, qSelectNext, qSelectPrev, qPlayheadNextSeq, qPlayheadPrevSeq,
                   qExpandAll, qCollapseAll, qEditMode, qShowModeOn, qSelectCue, qPlayheadToCue, qLevelsFromTarget, qGeometryFromTarget,
-                  qToggleInspector, qToggleSidebar, qPanicSelected, qSliceNext, qSlicePrev, qSimpleMode, qColumns, qPreflight, qShowLogs, qExportSheet, qRehearsalNote, qRehearsalNotes, qLoudness });
+                  qToggleInspector, qToggleSidebar, qPanicSelected, qSliceNext, qSlicePrev, qSimpleMode, qColumns, qPreflight, qShowLogs, qExportSheet, qRehearsalNote, qRehearsalNotes, qLoudness, qRehearseFrom });
 }
 
 void MainComponent::getCommandInfo (juce::CommandID id, juce::ApplicationCommandInfo& info)
@@ -552,6 +552,7 @@ void MainComponent::getCommandInfo (juce::CommandID id, juce::ApplicationCommand
         case qColumns: set ("Spalten…", "Fenster"); break;
         case qShowLogs: set ("Show-Protokolle öffnen", "Datei"); break;
         case qLoudness: set ("Lautheit angleichen (LUFS) …", "Werkzeuge", edit); break;
+        case qRehearseFrom: set ("Ab hier proben (Zustand herstellen)", "Wiedergabe", sel); info.addDefaultKeypress ('g', ctrl | shift); break;
         case qRehearsalNote: set ("Probennotiz zum laufenden Cue …", "Werkzeuge"); info.addDefaultKeypress ('n', ctrl | shift); break;
         case qRehearsalNotes: set ("Probennotizen", "Fenster"); info.addDefaultKeypress ('m', ctrl | shift); break;
         case qExportSheet: set ("Cue-Liste exportieren (PDF/CSV) …", "Datei"); info.addDefaultKeypress ('p', ctrl); break;
@@ -786,6 +787,9 @@ bool MainComponent::perform (const InvocationInfo& info)
         }
         case qRehearsalNote: askRehearsalNote (controller, selection.list); break;
         case qLoudness: runLoudnessMatch (controller, topLevelSelection()); break;
+        case qRehearseFrom:
+            if (! selection.primary().empty()) controller.rehearseFrom (selection.primary());
+            break;
         case qRehearsalNotes:
             if (notesWindow == nullptr)
                 notesWindow = std::make_unique<RehearsalNotesWindow> (controller, [this] (const CueId& id)
@@ -933,7 +937,7 @@ juce::PopupMenu MainComponent::getMenuForIndex (int index, const juce::String&)
             break;
         case 3:
             add (playGo); add (playPanic); add (playStopAll); m.addSeparator(); add (playPauseAll); add (playResumeAll);
-            m.addSeparator(); add (playStartSelected); add (qPanicSelected); add (playStopSelected); add (playPauseSelected); add (qLoadSelected);
+            m.addSeparator(); add (playStartSelected); add (qPanicSelected); add (playStopSelected); add (playPauseSelected); add (qLoadSelected); add (qRehearseFrom);
             add (playAudition); add (playLoadToTime); m.addSeparator(); add (qSliceNext); add (qSlicePrev);
             m.addSeparator(); add (playheadUp); add (playheadDown); add (qPlayheadNextSeq); add (qPlayheadPrevSeq); add (qPlayheadToCue);
             break;

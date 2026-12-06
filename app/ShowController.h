@@ -96,6 +96,8 @@ public:
     void resumeAll ();
     void startCue (const CueId& id);
     void stopCue (const CueId& id);
+    // Proben ab hier: alles stoppen, Zustand bis vor den Cue herstellen (Licht, Loops, Fades), Playhead auf den Cue
+    void rehearseFrom (const CueId& id);
     void pauseOrResumeCue (const CueId& id);
     // laufenden Cue zu einem Slice springen lassen (relative: +1 nächster, −1 vorheriger; sonst Index ab 0)
     void jumpToSlice (const CueId& id, int slice, bool relative);
