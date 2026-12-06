@@ -124,6 +124,9 @@ public:
     TimecodeStatus timecodeStatus () const;
     juce::String lastIncoming () const;
     juce::String receivedTimecode () const;
+    // MIDI lernen: solange gesetzt, gehen Note-an, Controller und Programmwechsel hierhin statt an die Cue-Auslöser
+    // (Nachrichten-Thread)
+    std::function<void (const juce::MidiMessage&)> midiLearn;
     static juce::StringArray midiInputNames ();
     static juce::StringArray midiOutputNames ();
 

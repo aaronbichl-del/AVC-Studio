@@ -202,3 +202,14 @@ Reihenfolge: kleine Lücken zuerst, je Punkt Test + CI-Prüfung, dann Download-O
 - [x] Statuszeile (Audiogerät, Probleme, Backup, Übersteuerungen), laufende Cues (Pause/Stopp), einfache Bedienung.
 - [x] Mehrzeilige Tooltips: Größe aus demselben umgebrochenen Layout wie das Zeichnen (vorher abgeschnitten).
 - [x] Geprüft unter Xvfb mit XTest-Mausbewegung und Bildschirmfotos.
+
+## Auslöser per Maus wählen (06.12.2026)
+
+- [x] Reiter „Trigger“: Textfelder durch Auswahlknöpfe ersetzt (Wert anzeigen, Klick öffnet Auswahl, „×“ entfernt).
+- [x] Taste: Tastatur-Raster zum Anklicken (F1–F12, Ziffern, Buchstaben QWERTZ, Num 0–9, Sondertasten) mit Strg/Alt/Umschalt,
+      oder einfach drücken; mit Befehlen belegte Tasten sind abgeblendet und gesperrt, die Leertaste bleibt GO.
+- [x] Uhrzeit: Raster für Stunde und Minute, Sekunde, „Jetzt“; Wochentage als Schalter plus Täglich, Mo–Fr, Sa + So.
+- [x] Timecode: Stunde/Minute/Sekunde/Bild und „Empfangenen Timecode übernehmen“.
+- [x] MIDI: Art, Kanal, Nummer (mit Notennamen), Wert; „Lernen“ übernimmt die nächste eingehende Nachricht
+      (`ShowControl::midiLearn`, löst währenddessen keine Cues aus).
+- [x] Geprüft unter Xvfb: F5 per Klick, Strg+F8 per Tastendruck, 19:30, Sa + So, MIDI Note C3 übernommen und angezeigt.

@@ -121,6 +121,10 @@ inline juce::String keyText (const juce::KeyPress& k)
         if (c == code) return s + tr (name);
     for (int i = 1; i <= 24; ++i)
         if (c == KP::F1Key + i - 1) return s + "F" + juce::String (i);
+    const int pad[] = { KP::numberPad0, KP::numberPad1, KP::numberPad2, KP::numberPad3, KP::numberPad4,
+                        KP::numberPad5, KP::numberPad6, KP::numberPad7, KP::numberPad8, KP::numberPad9 };
+    for (int i = 0; i < 10; ++i)
+        if (c == pad[i]) return s + "Num " + juce::String (i);
     return s + juce::String::charToString ((juce::juce_wchar) juce::CharacterFunctions::toUpperCase ((juce::juce_wchar) (c > 0 ? c : k.getTextCharacter())));
 }
 

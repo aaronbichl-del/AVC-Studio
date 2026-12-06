@@ -10,6 +10,7 @@
 #include "ShowControl.h"
 
 #include "LightViews.h"
+#include "TriggerPickers.h"
 
 #include <avc/LightCommand.h>
 
@@ -95,6 +96,14 @@ MainComponent::MainComponent (app::ShowController& c, juce::ApplicationCommandMa
     header.onPanic = [this] { commands.invokeDirectly (cmd::playPanic, true); };
     header.onPauseAll = [this] { controller.pauseAll(); };
     header.onResumeAll = [this] { controller.resumeAll(); };
+    // Tastenauswahl im Inspector: Tasten, die schon einen Befehl auslösen, sind für Cues gesperrt
+    keyInUse() = [this] (const juce::KeyPress& k)
+    {
+        if (auto* km = commands.getKeyMappings())
+            if (const auto id = km->findCommandForKeyPress (k); id != 0)
+                return commands.getNameOfCommand (id);
+        return juce::String();
+    };
     header.setTooltips (tipFor (cmd::playGo, tr ("GO: startet den Standby-Cue und rückt den Playhead weiter")),
                         tipFor (cmd::playPanic, tr ("Alle laufenden Cues ausblenden und stoppen; zweimal = sofort")),
                         tipFor (cmd::playPauseAll, tr ("Alle laufenden Cues pausieren")),
@@ -215,6 +224,7 @@ void MainComponent::setSimpleMode (bool on)
 
 MainComponent::~MainComponent()
 {
+    keyInUse() = nullptr;
     controller.removeChangeListener (this);
 }
 

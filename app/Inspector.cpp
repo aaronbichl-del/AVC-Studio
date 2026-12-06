@@ -5,6 +5,7 @@
 #include "MediaWidgets.h"
 #include "PluginViews.h"
 #include "ShowControl.h"
+#include "TriggerPickers.h"
 
 #include <avc/CueTools.h>
 #include <avc/LightCommand.h>
@@ -31,48 +32,6 @@ namespace
         juce::StringArray a;
         for (auto* s : l) a.add (tr (s));
         return a;
-    }
-
-    const char* const kDays[] = { "Mo", "Di", "Mi", "Do", "Fr", "Sa", "So" };
-
-    // Bitmaske ↔ „Mo-Fr“, „Sa So“, „täglich“
-    juce::String weekdaysToText (int mask)
-    {
-        if (mask == 0x7F) return juce::String::fromUTF8 ("täglich");
-        if (mask == 0x1F) return "Mo-Fr";
-        if (mask == 0x60) return "Sa So";
-        juce::StringArray out;
-        for (int d = 0; d < 7; ++d) if ((mask >> d) & 1) out.add (kDays[d]);
-        return out.joinIntoString (" ");
-    }
-
-    int weekdaysFromText (const juce::String& text)
-    {
-        const auto t = text.trim().toLowerCase();
-        if (t.isEmpty() || t == juce::String::fromUTF8 ("täglich") || t == "alle") return 0x7F;
-        auto dayOf = [] (const juce::String& s)
-        {
-            for (int d = 0; d < 7; ++d) if (s.trim().equalsIgnoreCase (kDays[d])) return d;
-            return -1;
-        };
-        int mask = 0;
-        for (auto part : juce::StringArray::fromTokens (t, " ,", ""))
-        {
-            if (part.isEmpty()) continue;
-            if (part.contains ("-"))
-            {
-                const int a = dayOf (part.upToFirstOccurrenceOf ("-", false, false)), b = dayOf (part.fromFirstOccurrenceOf ("-", false, false));
-                if (a < 0 || b < 0) return -1;
-                for (int d = a; ; d = (d + 1) % 7) { mask |= 1 << d; if (d == b) break; }
-            }
-            else
-            {
-                const int d = dayOf (part);
-                if (d < 0) return -1;
-                mask |= 1 << d;
-            }
-        }
-        return mask;
     }
 
     bool parseNumber (const juce::String& t, double& v)
@@ -524,81 +483,60 @@ void Inspector::buildBasics (PropPage& p)
 // Auslöser eines Cues (eigener Reiter wie „Triggers“ in QLab): Taste, MIDI, Timecode, Uhrzeit
 void Inspector::buildTriggers (PropPage& p)
 {
-    p.add (std::make_unique<TextProp> (tr ("Tastenkürzel"),
-        [this] { return read<juce::String> ([] (const Cue& c) { return juce::String::fromUTF8 (c.hotkey.c_str()); }); },
-        [this] (const juce::String& t)
+    // Alle Auslöser werden per Maus gewählt: Klick auf das Feld öffnet die Auswahl, „×“ entfernt den Auslöser
+    p.add (std::make_unique<PickerProp> (tr ("Tastenkürzel"),
+        [this] { return hotkeyText (read<std::string> ([] (const Cue& c) { return c.hotkey; })); },
+        [this]
         {
-            const auto key = juce::KeyPress::createFromDescription (t.trim());
-            if (t.trim().isNotEmpty() && ! key.isValid()) return false;
-            const auto s = t.trim().isEmpty() ? std::string() : key.getTextDescription().toStdString();
-            write (tr ("Tastenkürzel ändern"), [s] (Cue& c) { c.hotkey = s; }, nullptr, false);
-            return true;
-        }));
-    p.add (std::make_unique<TextProp> (tr ("MIDI-Auslöser"),
-        [this] { return read<juce::String> ([] (const Cue& c) { return juce::String::fromUTF8 (c.midiTrigger.c_str()); }); },
-        [this] (const juce::String& t)
+            return makeKeyPicker ([this] (const juce::String& desc)
+            {
+                const auto s = desc.toStdString();
+                write (tr ("Tastenkürzel ändern"), [s] (Cue& c) { c.hotkey = s; }, nullptr, false);
+            });
+        },
+        [this] { write (tr ("Tastenkürzel entfernen"), [] (Cue& c) { c.hotkey.clear(); }, nullptr, false); },
+        tr ("Keine Taste – klicken zum Auswählen"),
+        tr ("Eine Taste, die diesen Cue jederzeit startet (auch im Cart)")));
+    p.add (std::make_unique<PickerProp> (tr ("MIDI-Auslöser"),
+        [this] { return midiTriggerText (read<std::string> ([] (const Cue& c) { return c.midiTrigger; })); },
+        [this]
         {
-            juce::StringArray w;
-            w.addTokens (t.trim().toLowerCase(), " ", "");
-            w.removeEmptyStrings();
-            if (! w.isEmpty() && (w.size() < 3 || ! (w[0] == "note" || w[0] == "cc" || w[0] == "pc"))) return false;
-            const auto s = w.joinIntoString (" ").toStdString();
-            write (tr ("MIDI-Auslöser ändern"), [s] (Cue& c) { c.midiTrigger = s; }, nullptr, false);
-            return true;
-        }));
-    p.add (std::make_unique<TextProp> (tr ("Timecode-Auslöser"),
+            return makeMidiPicker (read<std::string> ([] (const Cue& c) { return c.midiTrigger; }), controller.control(),
+                [this] (const std::string& s) { write (tr ("MIDI-Auslöser ändern"), [s] (Cue& c) { c.midiTrigger = s; }, nullptr, false); });
+        },
+        [this] { write (tr ("MIDI-Auslöser entfernen"), [] (Cue& c) { c.midiTrigger.clear(); }, nullptr, false); },
+        tr ("Kein MIDI-Auslöser – klicken zum Auswählen oder Lernen"),
+        tr ("Note, Controller oder Programmwechsel am MIDI-Eingang startet diesen Cue")));
+    p.add (std::make_unique<PickerProp> (tr ("Timecode-Auslöser"),
         [this]
         {
             const double t = read<double> ([] (const Cue& c) { return c.timecodeTrigger; });
             return t < 0.0 ? juce::String() : app::Timecode::fromSeconds (t, TimecodeFormat::Fps25).toString();
         },
-        [this] (const juce::String& t)
-        {
-            double v = -1.0;
-            if (t.trim().isNotEmpty())
-            {
-                juce::StringArray parts;
-                parts.addTokens (t.trim(), ":", "");
-                if (parts.size() != 4) return false;
-                app::Timecode tc { parts[0].getIntValue(), parts[1].getIntValue(), parts[2].getIntValue(), parts[3].getIntValue() };
-                v = tc.toSeconds (TimecodeFormat::Fps25);
-            }
-            write (tr ("Timecode-Auslöser ändern"), [v] (Cue& c) { c.timecodeTrigger = v; }, nullptr, false);
-            return true;
-        }));
-    p.add (std::make_unique<TextProp> (tr ("Uhrzeit-Auslöser"),
         [this]
         {
-            const double t = read<double> ([] (const Cue& c) { return c.wallClockTrigger; });
-            if (t < 0.0) return juce::String();
-            const int s = (int) t;
-            return juce::String::formatted ("%02d:%02d:%02d", s / 3600, (s / 60) % 60, s % 60);
+            return makeTimecodePicker (read<double> ([] (const Cue& c) { return c.timecodeTrigger; }),
+                [this] { return controller.control().receivedTimecode(); },
+                [this] (double v) { write (tr ("Timecode-Auslöser ändern"), [v] (Cue& c) { c.timecodeTrigger = v; }, nullptr, false); });
         },
-        [this] (const juce::String& t)
+        [this] { write (tr ("Timecode-Auslöser entfernen"), [] (Cue& c) { c.timecodeTrigger = -1.0; }, nullptr, false); },
+        tr ("Kein Timecode – klicken zum Auswählen"),
+        tr ("Startet den Cue, wenn eingehender MTC/LTC diese Zeit erreicht")));
+    p.add (std::make_unique<PickerProp> (tr ("Uhrzeit-Auslöser"),
+        [this] { return clockText (read<double> ([] (const Cue& c) { return c.wallClockTrigger; })); },
+        [this]
         {
-            // „19:30“ oder „19:30:00“; leer = kein Auslöser
-            double v = -1.0;
-            if (t.trim().isNotEmpty())
-            {
-                auto parts = juce::StringArray::fromTokens (t.trim(), ":", "");
-                if (parts.size() < 2 || parts.size() > 3) return false;
-                for (auto& x : parts) if (! x.trim().containsOnly ("0123456789") || x.trim().isEmpty()) return false;
-                const int h = parts[0].getIntValue(), m = parts[1].getIntValue(), sec = parts.size() == 3 ? parts[2].getIntValue() : 0;
-                if (h > 23 || m > 59 || sec > 59) return false;
-                v = h * 3600.0 + m * 60.0 + sec;
-            }
-            write (tr ("Uhrzeit-Auslöser ändern"), [v] (Cue& c) { c.wallClockTrigger = v; }, nullptr, false);
-            return true;
-        }));
-    p.add (std::make_unique<TextProp> (tr ("Wochentage"),
-        [this] { return weekdaysToText (read<int> ([] (const Cue& c) { return c.wallClockDays; })); },
-        [this] (const juce::String& t)
-        {
-            const int mask = weekdaysFromText (t);
-            if (mask < 0) return false;
-            write (tr ("Wochentage ändern"), [mask] (Cue& c) { c.wallClockDays = mask; }, nullptr, false);
-            return true;
-        }));
+            return makeClockPicker (read<double> ([] (const Cue& c) { return c.wallClockTrigger; }),
+                [this] (double v) { write (tr ("Uhrzeit-Auslöser ändern"), [v] (Cue& c) { c.wallClockTrigger = v; }, nullptr, false); });
+        },
+        [this] { write (tr ("Uhrzeit-Auslöser entfernen"), [] (Cue& c) { c.wallClockTrigger = -1.0; }, nullptr, false); },
+        tr ("Keine Uhrzeit – klicken zum Auswählen"),
+        tr ("Startet den Cue zu dieser Uhrzeit an den gewählten Wochentagen")));
+    std::function<void()> reloadDays;
+    auto days = makeWeekdayRow ([this] { return read<int> ([] (const Cue& c) { return c.wallClockDays; }); },
+                                [this] (int mask) { write (tr ("Wochentage ändern"), [mask] (Cue& c) { c.wallClockDays = mask; }, nullptr, false); },
+                                reloadDays);
+    p.add (std::make_unique<CustomProp> (tr ("Wochentage"), std::move (days), 32, reloadDays));
 }
 
 void Inspector::buildFadeInOut (PropPage& p)

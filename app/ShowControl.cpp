@@ -782,6 +782,12 @@ void ShowControl::handleMidiOnMessageThread (const juce::MidiMessage& m)
 {
     ShowController::SourceScope src ("MIDI");
     noteIncoming ("MIDI " + m.getDescription());
+    if (midiLearn && (m.isNoteOn() || m.isController() || m.isProgramChange()))
+    {
+        auto learn = midiLearn; // darf sich beim Aufruf selbst entfernen
+        learn (m);
+        return;
+    }
     int hours, minutes, seconds, frames;
     juce::MidiMessage::SmpteTimecodeType type;
     if (m.isFullFrame())
