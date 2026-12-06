@@ -1699,3 +1699,16 @@ TEST_CASE ("Proben ab hier: Licht trackt, Loops laufen, gestoppte nicht, Fades s
     // Stelle am Anfang: nichts zu tun
     CHECK (rehearsalPlan (r->ws, l1->id).empty());
 }
+
+TEST_CASE ("Workspace: Talkback-Ansage und -Patch werden gespeichert")
+{
+    auto w = std::make_unique<Workspace>();
+    w->settings.talkbackPatch = w->settings.patches.front().id;
+    auto& c = *w->lists.front()->addChild (makeCue (CueType::Audio));
+    c.announce = "Achtung, Gewitter";
+    auto r = std::make_unique<Workspace> (false);
+    std::string err;
+    REQUIRE (r->fromJson (w->toJson (false), err));
+    CHECK (r->settings.talkbackPatch == w->settings.patches.front().id);
+    CHECK (r->find (c.id)->announce == "Achtung, Gewitter");
+}

@@ -203,6 +203,7 @@ namespace
             { "preWait", c.preWait }, { "postWait", c.postWait },
             { "continue", enumName (c.continueMode) }, { "secondTrigger", enumName (c.secondTrigger) }
         };
+        if (! c.announce.empty()) j["announce"] = c.announce;
         if (c.color.isSet()) j["color"] = colorToJson (c.color);
         if (! c.hotkey.empty()) j["hotkey"] = c.hotkey;
         if (! c.midiTrigger.empty()) j["midiTrigger"] = c.midiTrigger;
@@ -373,6 +374,7 @@ namespace
         c->number = get<std::string> (j, "number", "");
         c->name = get<std::string> (j, "name", "");
         c->notes = get<std::string> (j, "notes", "");
+        c->announce = get<std::string> (j, "announce", "");
         c->flagged = get (j, "flagged", false);
         c->armed = get (j, "armed", true);
         c->preWait = std::max (0.0, getNum (j, "preWait", 0.0));
@@ -907,7 +909,7 @@ std::string Workspace::toJson (bool pretty) const
 
     json root = {
         { "format", kFormat }, { "version", kFormatVersion },
-        { "settings", { { "patches", patches }, { "stages", stages }, { "auditionPatch", settings.auditionPatch },
+        { "settings", { { "patches", patches }, { "stages", stages }, { "auditionPatch", settings.auditionPatch }, { "talkbackPatch", settings.talkbackPatch },
                         { "panicDuration", settings.panicDuration }, { "defaultFade", settings.defaultFadeDuration },
                         { "minimumGoInterval", settings.minimumGoInterval },
                         { "audioDeviceType", settings.audioDeviceType }, { "audioDeviceName", settings.audioDeviceName },
@@ -1017,6 +1019,7 @@ bool Workspace::fromJson (const std::string& text, std::string& error)
         s.stages.push_back (st);
     }
     s.auditionPatch = get<std::string> (sj, "auditionPatch", "");
+    s.talkbackPatch = get<std::string> (sj, "talkbackPatch", "");
     s.panicDuration = std::clamp (getNum (sj, "panicDuration", 1.0), 0.0, 60.0);
     s.defaultFadeDuration = std::max (0.0, getNum (sj, "defaultFade", 5.0));
     s.minimumGoInterval = std::max (0.0, getNum (sj, "minimumGoInterval", 0.0));

@@ -173,6 +173,7 @@ struct WorkspaceSettings
     std::vector<AudioPatch> patches;
     std::vector<VideoStage> stages;
     std::string auditionPatch;      // leer = kein Vorhören
+    std::string talkbackPatch;      // Ansagen (Cue → „Ansage“) über diesen Patch, sobald der Cue Standby wird; leer = aus
     double panicDuration = 1.0;     // Sekunden
     double defaultFadeDuration = 5.0;
     double minimumGoInterval = 0.0; // Schutz gegen Doppel-GO (Sekunden)

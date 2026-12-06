@@ -499,6 +499,10 @@ void Inspector::buildBasics (PropPage& p)
     p.add (std::make_unique<ChoiceProp> (tr ("Erneuter Start"), items ({ "Nichts tun", "Stoppen", "Sofort stoppen", "Ausblenden und stoppen", "Neu starten", "Zusätzlich starten" }),
         [this] { return (int) read<SecondTrigger> ([] (const Cue& c) { return c.secondTrigger; }); },
         [this] (int i) { write (tr ("Erneuter Start ändern"), [i] (Cue& c) { c.secondTrigger = (SecondTrigger) i; }, nullptr); }));
+    // Ansage im Talkback, sobald der Cue Standby wird (Patch unter Einstellungen → Workspace)
+    p.add (std::make_unique<TextProp> (tr ("Ansage"),
+        [this] { return read<juce::String> ([] (const Cue& c) { return juce::String::fromUTF8 (c.announce.c_str()); }); },
+        [this] (const juce::String& t) { const auto s = t.trim().toStdString(); write (tr ("Ansage ändern"), [s] (Cue& c) { c.announce = s; }, nullptr); return true; }));
 
     p.columnBreak();
     p.add (std::make_unique<TextProp> (tr ("Notizen"),

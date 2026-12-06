@@ -73,6 +73,7 @@ und unterstützt ASIO-Audiogeräte.
 - Lautheit angleichen (EBU R 128): Einspieler messen und per Trim auf gleiche Lautheit bringen, ohne zu übersteuern
 - Countdown für die Bühne im Browser (Adresse der Fernbedienung + /countdown): große Restzeit, Warnfarben, optional Uhrzeit
 - Ab hier proben (Strg+Umschalt+G): stellt Licht, laufende Loops und Pegel so her, als wäre die Show bis zum gewählten Cue gelaufen
+- Talkback-Ansagen: Text im Cue („Achtung, Gewitter“) wird gesprochen, sobald der Cue Standby ist (Windows-Sprachausgabe, eigener Patch)
 - Probennotizen per Taste (Strg+Umschalt+N) am laufenden Cue, später abhaken oder als PDF weitergeben
 - Cue-Liste als PDF (zum Drucken für Inspizienz, Ton, Licht) oder CSV für Excel exportieren (Strg+P)
 - Show-Protokoll für die Abendmeldung: jeder Bedienbefehl mit Uhrzeit, Quelle und Fehlern als CSV (Ordner „Show-Protokolle“ neben dem Workspace)

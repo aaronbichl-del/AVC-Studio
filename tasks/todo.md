@@ -152,7 +152,7 @@ Reihenfolge: kleine Lücken zuerst, je Punkt Test + CI-Prüfung, dann Download-O
   - [x] O7 Lautheit angleichen (Werkzeuge): Messung nach ITU-R BS.1770-4 / EBU R 128 (K-Filter, Gates), fortlaufend auch für gestreamte Dateien; Trim auf Ziel-LUFS, Spitze bleibt unter −1 dBFS; Auswahl oder alle Audio-Cues – EBU-Referenz (±0,1 LU bei 44,1/48/96 kHz) und Ablauf in der App geprüft
   - [x] O8 Ab hier proben (Wiedergabe, Strg+Umschalt+G): alles stoppen, Licht von null, alle Licht-Cues davor sofort (Tracking), nicht gestoppte Endlos-Cues starten, Fades darauf sofort am Ziel, ohne Folge-Cues; Playhead auf den Cue. Nebenbei: „Laden auf Zeit“ setzt Fades und Licht jetzt an der richtigen Stelle fort – Kern-, Licht- und Live-Test
   - [x] O9 Automatische Übernahme: Hauptrechner sendet alle 250 ms /avc/heartbeat; Backup ist stumm (Ton weich, Art-Net/sACN aus), solange Lebenszeichen kommen; bleiben sie länger als die eingestellte Zeit aus, übernimmt er (Meldung, Statuszeile rot, Protokoll); zurück nur per Knopf; ohne Lebenszeichen bleibt er hörbar – Audio-Test und Live-Ablauf geprüft
-  - [ ] O10 Ansage im Talkback (gesprochener Hinweis vor Cues auf eigenem Ausgang)
+  - [x] O10 Talkback-Ansagen: Cue-Feld „Ansage“ wird gesprochen, sobald der Cue Standby wird, über den Patch unter Einstellungen → Workspace → „Ansagen über“; Windows-Sprachausgabe (SAPI), sonst Hinweiston; Synthese im Hintergrund mit Zwischenspeicher – Ablauf mit Hinweiston unter Linux geprüft, Sprache nur unter Windows prüfbar
   - [ ] O11 Video über die Grafikkarte (HAP)
 
 ## Spätere Stufen

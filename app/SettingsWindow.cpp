@@ -680,6 +680,21 @@ namespace
                 {
                     controller.edit (tr ("Vorhör-Patch"), [i] (Workspace& w) { w.settings.auditionPatch = i == 0 ? std::string() : w.settings.patches[(size_t) i - 1].id; });
                 }));
+            // Talkback: Ansagen (Cue → „Ansage“) beim Standby-Wechsel über diesen Patch
+            juce::StringArray talk (patches);
+            talk.set (0, tr ("– keine Ansagen –"));
+            props.add (std::make_unique<ChoiceProp> (tr ("Ansagen über"), talk,
+                [this]
+                {
+                    app::ShowController::Guard g (controller.modelLock());
+                    auto& s = controller.workspace().settings;
+                    for (int i = 0; i < (int) s.patches.size(); ++i) if (s.patches[(size_t) i].id == s.talkbackPatch) return i + 1;
+                    return 0;
+                },
+                [this] (int i)
+                {
+                    controller.edit (tr ("Talkback-Patch"), [i] (Workspace& w) { w.settings.talkbackPatch = i == 0 ? std::string() : w.settings.patches[(size_t) i - 1].id; });
+                }));
 
             // Kennwortschutz
             auto lockButton = std::make_unique<juce::TextButton>();

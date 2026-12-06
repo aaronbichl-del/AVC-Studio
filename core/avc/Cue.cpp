@@ -228,7 +228,7 @@ std::unique_ptr<Cue> Cue::clone (bool newIds) const
 {
     auto c = std::make_unique<Cue>();
     c->id = newIds ? makeId() : id;
-    c->type = type; c->number = number; c->name = name; c->notes = notes; c->color = color;
+    c->type = type; c->number = number; c->name = name; c->notes = notes; c->announce = announce; c->color = color;
     c->flagged = flagged; c->armed = armed; c->preWait = preWait; c->postWait = postWait;
     c->continueMode = continueMode; c->secondTrigger = secondTrigger; c->hotkey = hotkey; c->target = target;
     c->cartRow = cartRow; c->cartColumn = cartColumn;

@@ -192,6 +192,13 @@ private:
     void configureSync ();
     void publishSync ();
     std::shared_ptr<bool> alive = std::make_shared<bool> (true); // für Rückrufe aus Empfangsthreads
+    // Talkback-Ansagen beim Standby-Wechsel
+    CueId lastStandby;
+    bool standbySeen = false;
+    std::mutex speechLock;
+    std::map<std::string, media::AudioDataPtr> speechCache;
+    void checkAnnouncements ();
+    void playAnnouncement (media::AudioDataPtr data);
     std::atomic<BackupState> backupStateValue { BackupState::Off };
     std::atomic<juce::uint32> lastHeartbeatMs { 0 };
     juce::uint32 lastHeartbeatSentMs = 0;

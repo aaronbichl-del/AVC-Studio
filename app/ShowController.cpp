@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 #include "ShowController.h"
 #include "WorkspaceSync.h"
+#include "Speech.h"
 
 #include <avc/Rehearsal.h>
 
@@ -598,6 +599,7 @@ void ShowController::timerCallback ()
     checkWallClock();
     publishSync();
     updateBackupState();
+    checkAnnouncements();
     if (showControl != nullptr)
     {
         showControl->tick();
@@ -961,6 +963,58 @@ bool ShowController::applyRemoteWorkspace (const std::string& json, juce::String
     log (tr ("Workspace vom Hauptrechner übernommen"));
     sendSynchronousChangeMessage();
     return true;
+}
+
+// ===================================================================== Talkback-Ansagen
+
+void ShowController::checkAnnouncements ()
+{
+    std::string text, patch;
+    {
+        Guard g (lock);
+        const CueId ph = cueEngine->playhead (mainListId());
+        if (ph == lastStandby) return;
+        lastStandby = ph;
+        if (! standbySeen) { standbySeen = true; return; } // nicht schon beim Öffnen sprechen
+        patch = ws.settings.talkbackPatch;
+        if (const Cue* c = ws.find (ph)) text = c->announce;
+        if (patch.empty() || ws.findPatch (patch) == nullptr) return;
+    }
+    if (text.empty()) return;
+    log (tr ("Ansage: ") + juce::String::fromUTF8 (text.c_str()));
+    {
+        std::lock_guard<std::mutex> sl (speechLock);
+        if (auto it = speechCache.find (text); it != speechCache.end()) { playAnnouncement (it->second); return; }
+    }
+    // Synthese im Hintergrund (dauert einen Moment), dann im Nachrichtenthread abspielen
+    juce::Thread::launch ([this, text, a = std::weak_ptr<bool> (alive)]
+    {
+        bool spoken = false;
+        std::string err;
+        auto data = synthesizeAnnouncement (juce::String::fromUTF8 (text.c_str()), spoken, err);
+        juce::MessageManager::callAsync ([this, text, data, spoken, err, a]
+        {
+            if (auto p = a.lock(); p == nullptr || ! *p) return;
+            if (! spoken && ! err.empty()) log (juce::String::fromUTF8 (err.c_str()));
+            {
+                std::lock_guard<std::mutex> sl (speechLock);
+                speechCache[text] = data;
+            }
+            playAnnouncement (data);
+        });
+    });
+}
+
+void ShowController::playAnnouncement (media::AudioDataPtr data)
+{
+    Guard g (lock);
+    if (data == nullptr || ws.findPatch (ws.settings.talkbackPatch) == nullptr) return;
+    static InstanceId counter = 0;
+    media::VoiceSetup s;
+    s.data = data;
+    s.patch = ws.settings.talkbackPatch;
+    s.timing.fileDuration = data->duration();
+    audioEngine.start ((InstanceId) 3 << 61 | ++counter, s, now(), 0.0);
 }
 
 // ===================================================================== Backup-Übernahme
