@@ -29,7 +29,7 @@ namespace cmd
         qEditNumber = 0x7000, qEditName, qEditNotes, qEditTarget, qEditPreWait, qEditAction, qEditPostWait, qCycleContinue, qFlag,
         qDeleteNumbers, qMoveUp, qMoveDown, qLoadSelected, qSelectNext, qSelectPrev, qPlayheadNextSeq, qPlayheadPrevSeq,
         qExpandAll, qCollapseAll, qEditMode, qShowModeOn, qSelectCue, qPlayheadToCue, qLevelsFromTarget, qGeometryFromTarget,
-        qToggleInspector, qToggleSidebar, qPanicSelected, qSliceNext, qSlicePrev, qSimpleMode, qColumns
+        qToggleInspector, qToggleSidebar, qPanicSelected, qSliceNext, qSlicePrev, qSimpleMode, qColumns, qPreflight
     };
 
     CueType typeFor (juce::CommandID id)
@@ -403,7 +403,7 @@ void MainComponent::getAllCommands (juce::Array<juce::CommandID>& c)
                   qEditNumber, qEditName, qEditNotes, qEditTarget, qEditPreWait, qEditAction, qEditPostWait, qCycleContinue, qFlag,
                   qDeleteNumbers, qMoveUp, qMoveDown, qLoadSelected, qSelectNext, qSelectPrev, qPlayheadNextSeq, qPlayheadPrevSeq,
                   qExpandAll, qCollapseAll, qEditMode, qShowModeOn, qSelectCue, qPlayheadToCue, qLevelsFromTarget, qGeometryFromTarget,
-                  qToggleInspector, qToggleSidebar, qPanicSelected, qSliceNext, qSlicePrev, qSimpleMode, qColumns });
+                  qToggleInspector, qToggleSidebar, qPanicSelected, qSliceNext, qSlicePrev, qSimpleMode, qColumns, qPreflight });
 }
 
 void MainComponent::getCommandInfo (juce::CommandID id, juce::ApplicationCommandInfo& info)
@@ -546,6 +546,7 @@ void MainComponent::getCommandInfo (juce::CommandID id, juce::ApplicationCommand
         case qToggleInspector: set ("Inspector", "Fenster"); info.setTicked (! inspectorHidden); info.addDefaultKeypress ('i', ctrl); break;
         case qToggleSidebar: set ("Listen und laufende Cues", "Fenster"); info.setTicked (! sidebarHidden); info.addDefaultKeypress ('l', ctrl); break;
         case qColumns: set ("Spalten…", "Fenster"); break;
+        case qPreflight: set ("Vorab-Prüfung …", "Werkzeuge"); info.addDefaultKeypress ('p', ctrl | shift); break;
         case qSimpleMode: set ("Einfache Bedienung (Play/Pause/Stop)", "Fenster"); info.setTicked (simpleView != nullptr); info.addDefaultKeypress ('e', ctrl | shift); break;
         case qSliceNext: set ("Laufende Auswahl: zum nächsten Slice springen", "Wiedergabe", sel); info.addDefaultKeypress (KP::rightKey, alt); break;
         case qSlicePrev: set ("Laufende Auswahl: zum vorherigen Slice springen", "Wiedergabe", sel); info.addDefaultKeypress (KP::leftKey, alt); break;
@@ -741,6 +742,12 @@ bool MainComponent::perform (const InvocationInfo& info)
         case qGeometryFromTarget: inspector.fadeFromTarget (false); break;
         case qToggleInspector: inspectorHidden = ! inspectorHidden; inspector.setVisible (! inspectorHidden); resized(); repaint(); break;
         case qColumns: cueList.showColumnMenu(); break;
+        case qPreflight:
+            if (preflightWindow == nullptr) preflightWindow = std::make_unique<PreflightWindow> (controller);
+            else preflightWindow->recheck();
+            preflightWindow->setVisible (true);
+            preflightWindow->toFront (true);
+            break;
         case qSimpleMode:
             if (simpleView == nullptr) setSimpleMode (true);
             else simpleView->onLeave();
@@ -863,7 +870,7 @@ juce::PopupMenu MainComponent::getMenuForIndex (int index, const juce::String&)
             m.addSeparator(); add (playheadUp); add (playheadDown); add (qPlayheadNextSeq); add (qPlayheadPrevSeq); add (qPlayheadToCue);
             break;
         case 4:
-            add (toolsLauncher); m.addSeparator(); add (toolsRecord); add (toolsRevertFade); m.addSeparator(); add (toolsJumpToTarget); add (toolsHighlightRelated); add (qLevelsFromTarget); add (qGeometryFromTarget); m.addSeparator(); add (toolsMakeTemplate); add (toolsClearTemplate); m.addSeparator(); add (toolsStreamDeck);
+            add (qPreflight); add (toolsLauncher); m.addSeparator(); add (toolsRecord); add (toolsRevertFade); m.addSeparator(); add (toolsJumpToTarget); add (toolsHighlightRelated); add (qLevelsFromTarget); add (qGeometryFromTarget); m.addSeparator(); add (toolsMakeTemplate); add (toolsClearTemplate); m.addSeparator(); add (toolsStreamDeck);
             break;
         case 5:
             add (viewSettings); add (viewStatus); add (viewDashboard); add (viewOverrides); add (viewTimecode); m.addSeparator();

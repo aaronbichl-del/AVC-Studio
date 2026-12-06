@@ -1144,6 +1144,14 @@ void StatusComponent::collect ()
                 if (! src.existsAsFile()) return;
                 mapping[p] = media.getNonexistentChildFile (src.getFileNameWithoutExtension(), src.getFileExtension(), false);
             });
+            // Masken der Video-Ausgänge gehören auch dazu
+            for (auto& st : controller.workspace().settings.stages)
+                for (auto& o : st.outputs)
+                {
+                    const juce::File src (juce::String::fromUTF8 (o.mask.c_str()));
+                    if (o.mask.empty() || mapping.count (o.mask) || ! src.existsAsFile()) continue;
+                    mapping[o.mask] = media.getNonexistentChildFile (src.getFileNameWithoutExtension(), src.getFileExtension(), false);
+                }
         }
         struct Copier : juce::ThreadWithProgressWindow
         {
@@ -1180,6 +1188,9 @@ void StatusComponent::collect ()
                     auto it = map.find (*path);
                     if (it != map.end()) *path = it->second.getFullPathName().toStdString();
                 });
+                for (auto& st : w.settings.stages)
+                    for (auto& o : st.outputs)
+                        if (auto it = map.find (o.mask); it != map.end()) o.mask = it->second.getFullPathName().toStdString();
             });
             juce::String err;
             if (! controller.saveAs (root.getChildFile (name + ".avcs"), err))

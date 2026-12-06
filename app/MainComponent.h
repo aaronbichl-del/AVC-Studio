@@ -7,6 +7,7 @@
 #include "CueListView.h"
 #include "Inspector.h"
 #include "SettingsWindow.h"
+#include "Preflight.h"
 #include "TransportViews.h"
 #include "ToolWindows.h"
 #include "ControlWindows.h"
@@ -102,6 +103,7 @@ private:
     std::unique_ptr<SimpleView> simpleView;   // einfache Bedienung (Play/Pause/Stop) über dem ganzen Fenster
     void setSimpleMode (bool on);
     std::unique_ptr<StatusWindow> statusWindow;
+    std::unique_ptr<PreflightWindow> preflightWindow;
     std::unique_ptr<juce::DocumentWindow> dashboardWindow;
     std::unique_ptr<FindWindow> findWindow;
     std::unique_ptr<LauncherWindow> launcherWindow;

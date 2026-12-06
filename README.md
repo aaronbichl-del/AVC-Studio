@@ -69,6 +69,7 @@ und unterstützt ASIO-Audiogeräte.
 - Video-Effekte: Helligkeit, Kontrast, Sättigung, Gamma, Invertieren, Einfärben
 
 **Betriebssicherheit**
+- Vorab-Prüfung vor Einlass (Strg+Umschalt+P): Ampel für Audiogeräte, Dateien, Bildschirme, Licht, MIDI, Backup-Rechner und Speicherstand
 - Werkzeuge: Suchen/Ersetzen, Launcher (Strg+K), Cue-Eigenschaften einfügen, Fade zurücknehmen, Werte vom Ziel,
   Uhrzeit-Auslöser, Cue-Folge aufnehmen, Workspace-Vorlagen, verwandte Cues hervorheben
 - VST3-Effekte je Audio-Cue und auf allen Geräteausgängen; parametrische Fade-Kurven, 2D-Pfad-Fades, Rate-Fades

@@ -142,6 +142,19 @@ Reihenfolge: kleine Lücken zuerst, je Punkt Test + CI-Prüfung, dann Download-O
   - [x] Lichtgeräte-Dateien importieren: GDTF (.gdtf) und Open Fixture Library (.json), jeder DMX-Modus ein Gerätetyp, Fein-Kanäle und ungenutzte Kanäle; importierte Typen in der Auswahlliste – Tests und Ablauf in der Oberfläche (Klicks über XTest) geprüft
   - [x] Bearbeiten über die Browser-Fernbedienung: Stift je Cue öffnet ein Blatt (Nummer, Name, Notizen, Pre-/Post-Wait, Dauer, Fortsetzen, Pegel, Bildgeometrie, Farbe, Aktiviert, Markiert); im Show-Modus gesperrt; Rückgängig wie jede Bearbeitung – Kerntest, API mit curl und Seite im Handy-Format (Chrome) geprüft
 
+- [ ] O Nützliches über QLab hinaus (Auftrag 06.12., 06:27 – „alles“):
+  - [x] O1 Vorab-Prüfung (Werkzeuge → Vorab-Prüfung, Strg+Umschalt+P): Ampel mit Audiogerät(en), Dateien, Zielen, Bildschirmen, NDI/Spout, Licht, MIDI-Eingang, Backup (TCP), Speicherstand, Plattenplatz, Show-Modus – per Bildschirmfoto geprüft
+  - [ ] O2 Show-Protokoll (jeder GO/Stopp mit Uhrzeit und Quelle, Fehler; Export für die Abendmeldung)
+  - [x] O3 Medien einsammeln: gab es schon (Status → „Workspace mit Medien sammeln …“), jetzt auch mit Masken der Video-Ausgänge
+  - [ ] O4 Cue-Liste drucken/exportieren (PDF und CSV)
+  - [ ] O5 Probennotizen per Taste am laufenden Cue, Liste zum Abarbeiten
+  - [ ] O6 Countdown-Anzeige für die Bühne (Browserseite mit Restzeit)
+  - [ ] O7 Lautheit (LUFS) messen und Einspieler angleichen
+  - [ ] O8 Probenmodus „ab hier“: Zustand (Licht, Pegel, laufende Loops) bis zum gewählten Cue herstellen
+  - [ ] O9 Automatische Übernahme durch den Backup bei Ausfall des Hauptrechners
+  - [ ] O10 Ansage im Talkback (gesprochener Hinweis vor Cues auf eigenem Ausgang)
+  - [ ] O11 Video über die Grafikkarte (HAP)
+
 ## Spätere Stufen
 
 - Stufe 2: Show Control – OSC (QLab-kompatibles Wörterbuch), MIDI/MSC, Timecode (LTC/MTC), Network-/MIDI-Cues, Fernsteuerung
