@@ -34,7 +34,7 @@ namespace cmd
         qEditNumber = 0x7000, qEditName, qEditNotes, qEditTarget, qEditPreWait, qEditAction, qEditPostWait, qCycleContinue, qFlag,
         qDeleteNumbers, qMoveUp, qMoveDown, qLoadSelected, qSelectNext, qSelectPrev, qPlayheadNextSeq, qPlayheadPrevSeq,
         qExpandAll, qCollapseAll, qEditMode, qShowModeOn, qSelectCue, qPlayheadToCue, qLevelsFromTarget, qGeometryFromTarget,
-        qToggleInspector, qToggleSidebar, qPanicSelected, qSliceNext, qSlicePrev, qSimpleMode, qColumns, qPreflight, qShowLogs, qExportSheet, qRehearsalNote, qRehearsalNotes, qLoudness, qRehearseFrom
+        qToggleInspector, qToggleSidebar, qPanicSelected, qSliceNext, qSlicePrev, qSimpleMode, qColumns, qPreflight, qShowLogs, qExportSheet, qRehearsalNote, qRehearsalNotes, qLoudness, qRehearseFrom, qVideoPreview
     };
 
     CueType typeFor (juce::CommandID id)
@@ -171,6 +171,7 @@ MainComponent::MainComponent (app::ShowController& c, juce::ApplicationCommandMa
     addAndMakeVisible (cueList);
     addChildComponent (cartView);
     addAndMakeVisible (activePanel);
+    addAndMakeVisible (videoPreview);
     addAndMakeVisible (inspector);
     cueList.onContextMenu = [this] (const CueId& id, juce::Point<int> p) { showContextMenu (id, p); };
     cartView.onContextMenu = [this] (const CueId& id, juce::Point<int> p) { showContextMenu (id, p); };
@@ -262,8 +263,13 @@ void MainComponent::resized ()
 
     if (! sidebarHidden)
     {
-        auto right = r.removeFromRight (340);
-        activePanel.setBounds (right.withTrimmedLeft (10));
+        auto right = r.removeFromRight (340).withTrimmedLeft (10);
+        if (! previewHidden)
+        {
+            videoPreview.setBounds (right.removeFromTop (videoPreview.preferredHeight (right.getWidth())));
+            right.removeFromTop (10);
+        }
+        activePanel.setBounds (right);
     }
 
     // Liste und Inspector mit verschiebbarem Trenner (Strg+I blendet den Inspector aus, wie in QLab)
@@ -465,7 +471,7 @@ void MainComponent::getAllCommands (juce::Array<juce::CommandID>& c)
                   qEditNumber, qEditName, qEditNotes, qEditTarget, qEditPreWait, qEditAction, qEditPostWait, qCycleContinue, qFlag,
                   qDeleteNumbers, qMoveUp, qMoveDown, qLoadSelected, qSelectNext, qSelectPrev, qPlayheadNextSeq, qPlayheadPrevSeq,
                   qExpandAll, qCollapseAll, qEditMode, qShowModeOn, qSelectCue, qPlayheadToCue, qLevelsFromTarget, qGeometryFromTarget,
-                  qToggleInspector, qToggleSidebar, qPanicSelected, qSliceNext, qSlicePrev, qSimpleMode, qColumns, qPreflight, qShowLogs, qExportSheet, qRehearsalNote, qRehearsalNotes, qLoudness, qRehearseFrom });
+                  qToggleInspector, qToggleSidebar, qPanicSelected, qSliceNext, qSlicePrev, qSimpleMode, qColumns, qPreflight, qShowLogs, qExportSheet, qRehearsalNote, qRehearsalNotes, qLoudness, qRehearseFrom, qVideoPreview });
 }
 
 void MainComponent::getCommandInfo (juce::CommandID id, juce::ApplicationCommandInfo& info)
@@ -611,6 +617,7 @@ void MainComponent::getCommandInfo (juce::CommandID id, juce::ApplicationCommand
         case qShowLogs: set ("Show-Protokolle öffnen", "Datei"); break;
         case qLoudness: set ("Lautheit angleichen (LUFS) …", "Werkzeuge", edit); break;
         case qRehearseFrom: set ("Ab hier proben (Zustand herstellen)", "Wiedergabe", sel); info.addDefaultKeypress ('g', ctrl | shift); break;
+        case qVideoPreview: set ("Video-Vorschau", "Fenster"); info.setTicked (! previewHidden); info.addDefaultKeypress ('p', ctrl | alt); break;
         case qRehearsalNote: set ("Probennotiz zum laufenden Cue …", "Werkzeuge"); info.addDefaultKeypress ('n', ctrl | shift); break;
         case qRehearsalNotes: set ("Probennotizen", "Fenster"); info.addDefaultKeypress ('m', ctrl | shift); break;
         case qExportSheet: set ("Cue-Liste exportieren (PDF/CSV) …", "Datei"); info.addDefaultKeypress ('p', ctrl); break;
@@ -884,7 +891,8 @@ bool MainComponent::perform (const InvocationInfo& info)
             break;
         case qSliceNext: for (auto& id : topLevelSelection()) controller.jumpToSlice (id, 1, true); break;
         case qSlicePrev: for (auto& id : topLevelSelection()) controller.jumpToSlice (id, -1, true); break;
-        case qToggleSidebar: sidebarHidden = ! sidebarHidden; activePanel.setVisible (! sidebarHidden); resized(); repaint(); break;
+        case qToggleSidebar: sidebarHidden = ! sidebarHidden; activePanel.setVisible (! sidebarHidden); videoPreview.setVisible (! sidebarHidden && ! previewHidden); resized(); repaint(); break;
+        case qVideoPreview: previewHidden = ! previewHidden; videoPreview.setVisible (! sidebarHidden && ! previewHidden); resized(); repaint(); break;
 
         case viewSettings:
         {
@@ -1004,7 +1012,7 @@ juce::PopupMenu MainComponent::getMenuForIndex (int index, const juce::String&)
             break;
         case 5:
             add (viewSettings); add (viewStatus); add (viewDashboard); add (viewOverrides); add (viewTimecode); m.addSeparator();
-            add (qSimpleMode); add (qRehearsalNotes); add (qColumns); add (qToggleInspector); add (qToggleSidebar); add (qSelectCue); add (qExpandAll); add (qCollapseAll); m.addSeparator();
+            add (qSimpleMode); add (qRehearsalNotes); add (qColumns); add (qToggleInspector); add (qToggleSidebar); add (qVideoPreview); add (qSelectCue); add (qExpandAll); add (qCollapseAll); m.addSeparator();
             add (viewOutputs); add (qEditMode); add (qShowModeOn); add (viewShowMode); add (viewFollowPlayhead);
             break;
         default: break;

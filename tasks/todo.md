@@ -213,3 +213,11 @@ Reihenfolge: kleine Lücken zuerst, je Punkt Test + CI-Prüfung, dann Download-O
 - [x] MIDI: Art, Kanal, Nummer (mit Notennamen), Wert; „Lernen“ übernimmt die nächste eingehende Nachricht
       (`ShowControl::midiLearn`, löst währenddessen keine Cues aus).
 - [x] Geprüft unter Xvfb: F5 per Klick, Strg+F8 per Tastendruck, 19:30, Sa + So, MIDI Note C3 übernommen und angezeigt.
+
+## Video-Vorschau (06.12.2026)
+
+- [x] Karte „Video-Vorschau“ oben in der Seitenleiste: zeigt live das Bild einer Video-Stage (Monitor-Renderer der Stage),
+      im Seitenverhältnis der Stage; bei mehreren Stages Auswahl per Liste.
+- [x] Fenster → Video-Vorschau (Strg+Alt+P) blendet sie aus; ausgeblendet wird nicht gerendert.
+- [x] Passt sich an, wenn Stages angelegt, umbenannt oder in der Größe geändert werden.
+- [x] Geprüft unter Xvfb: Video-Cue mit GO gestartet, Bild erscheint in der Vorschau; Aus- und Einblenden.

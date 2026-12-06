@@ -10,6 +10,7 @@
 #include "Preflight.h"
 #include "RehearsalNotes.h"
 #include "TransportViews.h"
+#include "VideoPreview.h"
 #include "ToolWindows.h"
 #include "ControlWindows.h"
 
@@ -80,7 +81,7 @@ private:
     bool doubleTap (double& last);           // zweiter Tastendruck innerhalb von 0,5 s (QLab: Esc Esc = sofort stoppen)
     double lastPanicTap = 0.0, lastPanicSelTap = 0.0;
     void applyStartSimple ();
-    bool inspectorHidden = false, sidebarHidden = false;
+    bool inspectorHidden = false, sidebarHidden = false, previewHidden = false;
 
     app::ShowController& controller;
     juce::ApplicationCommandManager& commands;
@@ -101,6 +102,7 @@ private:
     CueListView cueList;
     CartView cartView;
     ActiveCuesPanel activePanel;
+    VideoPreviewPanel videoPreview { controller };
     Inspector inspector;
     juce::StretchableLayoutManager layout;
     std::unique_ptr<juce::StretchableLayoutResizerBar> resizer;
