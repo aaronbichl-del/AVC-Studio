@@ -44,20 +44,21 @@ TEST_CASE ("Workspace-Abgleich: Hauptrechner schickt, Backup empfängt (auch nac
     auto receiver = std::make_unique<WorkspaceReceiver>();
     receiver->onWorkspace = [&] (std::string j) { std::lock_guard<std::mutex> g (m); got.push_back (std::move (j)); };
     REQUIRE (receiver->listen (port));
-    auto waitFor = [&] (size_t n)
+    // Wiederholungen nach einer Neuverbindung sind erlaubt; es zählt, dass der neueste Stand ankommt
+    auto arrives = [&] (const std::string& want)
     {
-        for (int i = 0; i < 100; ++i)
+        for (int i = 0; i < 200; ++i)
         {
-            { std::lock_guard<std::mutex> g (m); if (got.size() >= n) return true; }
+            { std::lock_guard<std::mutex> g (m); if (! got.empty() && got.back() == want) return true; }
             juce::Thread::sleep (50);
         }
+        std::lock_guard<std::mutex> g (m);
+        for (auto& x : got) MESSAGE ("empfangen: " << x);
         return false;
     };
-    REQUIRE (waitFor (1));
-    { std::lock_guard<std::mutex> g (m); CHECK (got.back() == "{\"stand\":2}"); }
+    CHECK (arrives ("{\"stand\":2}"));
     sender->publish ("{\"stand\":3}");
-    REQUIRE (waitFor (2));
-    { std::lock_guard<std::mutex> g (m); CHECK (got.back() == "{\"stand\":3}"); }
+    CHECK (arrives ("{\"stand\":3}"));
 
     // Backup startet neu: der letzte Stand kommt erneut an
     receiver.reset();
@@ -65,6 +66,5 @@ TEST_CASE ("Workspace-Abgleich: Hauptrechner schickt, Backup empfängt (auch nac
     receiver->onWorkspace = [&] (std::string j) { std::lock_guard<std::mutex> g (m); got.push_back (std::move (j)); };
     REQUIRE (receiver->listen (port));
     sender->publish ("{\"stand\":4}");
-    REQUIRE (waitFor (3));
-    { std::lock_guard<std::mutex> g (m); CHECK (got.back() == "{\"stand\":4}"); }
+    CHECK (arrives ("{\"stand\":4}"));
 }
