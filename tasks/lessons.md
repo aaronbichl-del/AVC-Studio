@@ -30,3 +30,4 @@
 - FFmpegs PNG-Decoder nicht mit einem Kontext für mehrere unabhängige PNG-Bilder benutzen: Die Farbwerte driften von Bild zu Bild. Je Bild einen frischen Kontext öffnen und Tests mit sich ändernden Inhalten schreiben, nicht nur mit Standbildern.
 - Chrome kopflos: `--default-background-color` schließt die Startseite; Screencast/Bildschirmfoto erst nach `Page.loadEventFired`; Bildschirmfotos sind vormultipliziert.
 - Tests mit externen Programmen (Edge/Chrome) brauchen auf CI-Rechnern großzügige Startzeiten (Erststart eines frischen Profils > 10 s); Dateien, die ein anderer Prozess schreibt, erst bei vollständigem Inhalt lesen.
+- Startbildschirm: Blockierende Arbeit auf dem Nachrichten-Thread nie während einer laufenden Animation starten. Erst die Einblendung abspielen, dann laden und die Animationsuhr um die Ladezeit anhalten, damit nichts springt.

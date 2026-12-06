@@ -1,4 +1,4 @@
-// AVC Studio – Startbildschirm (5 Sekunden, währenddessen lädt das Programm im Hintergrund)
+// AVC Studio – Startbildschirm (5 Sekunden Animation; geladen wird nach der Einblendung, die Uhr hält dabei an)
 // SPDX-License-Identifier: AGPL-3.0-or-later
 #pragma once
 
@@ -29,6 +29,26 @@ public:
     }
 
     ~SplashWindow() override { stopTimer(); }
+
+    // Länge der Einblend-Animation (Bögen rasten ein, Name gleitet herein): bis dahin wird nichts geladen
+    static constexpr int kIntroMs = 1600;
+
+    // Blockierende Arbeit auf dem Nachrichten-Thread (Laden): erst den Status zeichnen lassen, dann ausführen;
+    // die Animationsuhr wird um die Ladezeit angehalten, damit danach nichts springt
+    void runBlocking (const juce::String& statusText, std::function<void()> work, const juce::String& doneText)
+    {
+        setStatus (statusText);
+        juce::Component::SafePointer<SplashWindow> safe (this);
+        juce::Timer::callAfterDelay (40, [safe, work = std::move (work), doneText]
+        {
+            if (safe == nullptr) return;
+            const double before = juce::Time::getMillisecondCounterHiRes();
+            work();
+            if (safe == nullptr) return;
+            safe->start += juce::Time::getMillisecondCounterHiRes() - before;
+            safe->setStatus (doneText);
+        });
+    }
 
     // Fortschrittstext von außen (z. B. „Audio-Engine starten …“)
     void setStatus (const juce::String& s)

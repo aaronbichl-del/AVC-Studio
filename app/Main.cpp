@@ -107,19 +107,18 @@ public:
             startShow (commandLine);
             return;
         }
-        // Startbildschirm 5 Sekunden; geladen wird, sobald er gezeichnet ist
+        // Startbildschirm: 5 Sekunden Animation, die Ladezeit kommt hinzu (Uhr hält während des Ladens an)
         splash = std::make_unique<SplashWindow> ([this, commandLine]
         {
             window = std::make_unique<MainWindow> (*controller, commands);
             startShow (commandLine);
             juce::MessageManager::callAsync ([this] { splash.reset(); });
         });
-        juce::Timer::callAfterDelay (80, [this]
+        // erst die Einblendung flüssig zeigen, dann laden (blockiert kurz; die Animation setzt danach nahtlos fort)
+        juce::Timer::callAfterDelay (SplashWindow::kIntroMs, [this]
         {
-            splash->setStatus (tr ("Audio, Video und Show Control werden geladen …"));
-            splash->repaint();
-            load();
-            splash->setStatus (tr ("Bereit"));
+            if (splash != nullptr)
+                splash->runBlocking (tr ("Audio, Video und Show Control werden geladen …"), [this] { load(); }, tr ("Bereit"));
         });
     }
 
