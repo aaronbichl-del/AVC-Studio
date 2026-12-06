@@ -151,9 +151,15 @@ bool BrowserPage::start (const std::string& url)
     }
     // Der Browser schreibt Port und Pfad der DevTools-Schnittstelle in sein Profil
     const auto portFile = profile.getChildFile ("DevToolsActivePort");
-    for (int i = 0; i < 200 && ! portFile.existsAsFile(); ++i) juce::Thread::sleep (50);
+    // erster Start eines frischen Profils kann (Edge unter Windows) deutlich länger dauern
     juce::StringArray lines;
-    lines.addLines (portFile.loadFileAsString());
+    for (int i = 0; i < 600; ++i)
+    {
+        lines.clear();
+        if (portFile.existsAsFile()) lines.addLines (portFile.loadFileAsString());
+        if (lines.size() >= 2 && lines[0].trim().getIntValue() > 0) break; // vollständig geschrieben
+        juce::Thread::sleep (50);
+    }
     if (lines.size() < 2)
     {
         error = "Browser antwortet nicht (DevTools)";
@@ -246,7 +252,7 @@ juce::var BrowserPage::waitFor (int id, int timeoutMs, bool)
         if (! ws->receive (text, 200)) { error = "Verbindung zum Browser verloren"; return {}; }
         if (text.isEmpty()) continue;
         const auto msg = juce::JSON::parse (text);
-        if (getenv ("AVC_CDP_DEBUG")) fprintf (stderr, "CDP <- %s\n", text.substring (0, 300).toRawUTF8());
+        if (juce::SystemStats::getEnvironmentVariable ("AVC_CDP_DEBUG", {}).isNotEmpty()) fprintf (stderr, "CDP <- %s\n", text.substring (0, 300).toRawUTF8());
         if ((int) msg["id"] == id)
         {
             lastWasError = msg.hasProperty ("error");
