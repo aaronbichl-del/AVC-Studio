@@ -881,6 +881,7 @@ std::string Workspace::toJson (bool pretty) const
         }
         stages.push_back ({ { "id", s.id }, { "name", s.name }, { "width", s.width }, { "height", s.height }, { "outputs", outs } });
         if (! s.ndiName.empty()) stages.back()["ndi"] = s.ndiName;
+        if (! s.spoutName.empty()) stages.back()["spout"] = s.spoutName;
     }
     json nps = json::array();
     for (auto& n : settings.networkPatches)
@@ -978,6 +979,7 @@ bool Workspace::fromJson (const std::string& text, std::string& error)
         st.width = std::clamp (get (stj, "width", 1920), 16, 16384);
         st.height = std::clamp (get (stj, "height", 1080), 16, 16384);
         st.ndiName = get<std::string> (stj, "ndi", "");
+        st.spoutName = get<std::string> (stj, "spout", "");
         st.outputs.clear();
         for (auto& oj : stj.value ("outputs", json::array()))
         {

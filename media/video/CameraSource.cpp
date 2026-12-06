@@ -3,6 +3,7 @@
 
 #include "FfmpegUtil.h"
 #include "Ndi.h"
+#include "Spout.h"
 #include "BrowserSource.h"
 
 extern "C"
@@ -84,6 +85,9 @@ std::vector<CameraSource::Device> CameraSource::listDevices ()
     // NDI-Quellen im Netz (nur mit installierter NDI-Laufzeit)
     for (auto& s : ndi::knownSources())
         out.push_back ({ "NDI: " + s, "ndi:" + s });
+    // Spout-Sender auf diesem Rechner (nur Windows)
+    for (auto& s : spout::senders())
+        out.push_back ({ "Spout: " + s, "spout:" + s });
     return out;
 }
 
@@ -157,6 +161,42 @@ void CameraSource::runNdi ()
     }
 }
 
+void CameraSource::runSpout ()
+{
+    // Spout-Eingang: Bilder eines anderen Programms auf diesem Rechner; ohne Sender regelmäßig neu versuchen
+    std::uint64_t serial = 1;
+    const std::string sender = device.substr (6);
+    if (! spout::available())
+    {
+        std::lock_guard<std::mutex> g (lock);
+        err = spout::unavailableReason();
+        return;
+    }
+    spout::Receiver rx (sender);
+    int idle = 0;
+    while (! quit.load())
+    {
+        auto out = std::make_shared<VideoFrame>();
+        bool connected = false;
+        if (rx.capture (out->rgba, out->width, out->height, connected))
+        {
+            idle = 0;
+            out->serial = (std::uint64_t) 1 << 62 | serial++;
+            std::lock_guard<std::mutex> g (lock);
+            err.clear();
+            frame = std::move (out);
+            frames.fetch_add (1);
+            continue;
+        }
+        if (! connected && ++idle == 300) // 3 s ohne Sender
+        {
+            std::lock_guard<std::mutex> g (lock);
+            err = "Spout-Sender nicht gefunden: " + sender;
+        }
+        std::this_thread::sleep_for (std::chrono::milliseconds (connected ? 2 : 10));
+    }
+}
+
 void CameraSource::runBrowser ()
 {
     // Webseite: Bilder (PNG mit Alpha) vom Browser holen und mit FFmpeg entpacken
@@ -219,6 +259,7 @@ void CameraSource::runBrowser ()
 void CameraSource::run ()
 {
     if (device.rfind ("ndi:", 0) == 0) { runNdi(); return; }
+    if (device.rfind ("spout:", 0) == 0) { runSpout(); return; }
     if (device.rfind ("web:", 0) == 0) { runBrowser(); return; }
     registerDevices();
     ff::quietLogs();

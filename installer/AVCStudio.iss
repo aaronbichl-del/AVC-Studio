@@ -70,6 +70,7 @@ Source: "{#BuildDir}\{#AppExe}"; DestDir: "{app}"; Flags: ignoreversion
 Source: "{#FfmpegBin}\*.dll"; DestDir: "{app}"; Flags: ignoreversion
 Source: "..\LICENSE.md"; DestDir: "{app}"; Flags: ignoreversion
 Source: "..\THIRD-PARTY.md"; DestDir: "{app}"; Flags: ignoreversion
+Source: "..\third_party\spout\LICENSE.txt"; DestDir: "{app}\Lizenzen"; DestName: "Spout-LICENSE.txt"; Flags: ignoreversion
 Source: "..\README.md"; DestDir: "{app}"; DestName: "LIESMICH.md"; Flags: ignoreversion
 Source: "Output\AVC-Studio.streamDeckPlugin"; DestDir: "{app}"; Flags: ignoreversion
 

@@ -5,6 +5,7 @@
 | JUCE 9.0.5 (juce.com) | Audio-Treiber, Fenster, OpenGL | AGPLv3 (Open-Source-Variante) |
 | Steinberg ASIO SDK (über JUCE eingebunden) | ASIO-Treiberunterstützung | GPLv3 (Open-Source-Variante) |
 | FFmpeg 7.1 (ffmpeg.org), LGPL-Build von BtbN | Video- und Audio-Dekodierung | LGPL 2.1 oder neuer; als DLLs mitgeliefert und austauschbar |
+| Spout SDK 2.007 (SpoutDX, spout.zeal.co, Lynn Jarvis) | Spout senden und empfangen (Windows) | BSD-2-Clause (`third_party/spout/LICENSE.txt`) |
 | nlohmann/json 3.11.3 | Workspace-Dateien | MIT-Lizenz (`third_party/nlohmann/LICENSE.MIT`) |
 | Signalsmith Stretch und Signalsmith Linear | Rate mit Tonhöhenerhalt (Time-Stretch) | MIT-Lizenz (`third_party/signalsmith/`) |
 | Fira Sans (Mozilla/Carrois) | Schrift der Oberfläche | SIL Open Font License 1.1 (`resources/fonts/FiraSans-OFL.txt`) |

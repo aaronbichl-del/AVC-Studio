@@ -32,12 +32,12 @@ und unterstützt ASIO-Audiogeräte.
 - Objekt-Audio: Klangobjekte im Raum platzieren (ziehen), Lautsprecherpositionen je Patch, Positionen per Fade bewegen
 
 **Video**
-- Stages mit fester Auflösung, Ausgabe als Vollbild auf beliebigen Bildschirmen
+- Stages mit fester Auflösung, Ausgabe als Vollbild auf beliebigen Bildschirmen; mehrere Ausgänge je Stage mit Eckpunkt-Entzerrung, weichen Kanten und Masken; Stage-Bild als NDI-Quelle oder Spout-Sender (Windows) für andere Programme
 - Video- und Bild-Cues (H.264, HEVC, ProRes, Hap, Photo-JPEG, PNG/JPG …) über FFmpeg
 - Einpassen/Ausfüllen/Strecken oder freie Geometrie (Position, Skalierung, 3D-Rotation, Anker, Beschnitt)
 - 1001 Ebenen, Deckkraft, Blend-Modi, „letztes Bild halten“
 - Text-Cues (Schrift, Größe, Farbe, Hintergrund, Ausrichtung)
-- Kamera-Cues: Live-Bild von Webcams und Capture-Karten (DirectShow) mit Geometrie, Effekten und Fades; Testbild; NDI-Quellen (ndi:Name); Webseiten als Ebene mit durchsichtigem Hintergrund (Edge oder Chrome nötig, Ton über das Standard-Audiogerät)
+- Kamera-Cues: Live-Bild von Webcams und Capture-Karten (DirectShow) mit Geometrie, Effekten und Fades; Testbild; NDI-Quellen (ndi:Name); Spout-Sender anderer Programme (spout:Name, Windows); Webseiten als Ebene mit durchsichtigem Hintergrund (Edge oder Chrome nötig, Ton über das Standard-Audiogerät)
 - Audio ist die Master-Uhr: Bild und Ton laufen synchron
 
 **Show Control**

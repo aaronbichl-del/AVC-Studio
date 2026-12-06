@@ -137,6 +137,11 @@ Reihenfolge: kleine Lücken zuerst, je Punkt Test + CI-Prüfung, dann Download-O
   - [x] Während der Wiedergabe zu Slice-Markern springen (Alt+→/←, OSC /cue/<n>/nextSlice, previousSlice, sliceJump; Audio und Video)
   - [x] Einfache Bedienoberfläche (Fenster → Einfache Bedienung, Strg+Umschalt+E; Workspace kann so starten; Vollansicht mit Kennwort) und Backup-Spiegelung aller Bedienbefehle per OSC (Show Control → Backup-Rechner) – live geprüft; Workspace-Abgleich siehe Block I
 
+- [ ] N Restlücken zu QLab (Auftrag 06.12., 05:54):
+  - [x] Spout senden (je Stage, Einstellungen → Video-Stages → Spout-Ausgang) und empfangen (Kamera-Cue „spout:Name“, Spout-Sender in der Geräteliste); SpoutDX (BSD-2) fest eingebunden. Unter Linux nicht prüfbar: Windows-Build muss grün sein, Test mit echtem Spout-Programm (z. B. Spout-Demo, OBS-Spout-Plugin) steht aus
+  - [ ] Lichtgeräte-Dateien importieren (GDTF, Open Fixture Library)
+  - [ ] Bearbeiten über die Browser-Fernbedienung (Name, Nummer, Notizen, Zeiten, Pegel)
+
 ## Spätere Stufen
 
 - Stufe 2: Show Control – OSC (QLab-kompatibles Wörterbuch), MIDI/MSC, Timecode (LTC/MTC), Network-/MIDI-Cues, Fernsteuerung

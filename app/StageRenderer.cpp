@@ -8,6 +8,7 @@
 
 #include <avc/StageMath.h>
 #include "video/Ndi.h"
+#include "video/Spout.h"
 
 using namespace juce::gl;
 
@@ -416,7 +417,9 @@ void StageView::newOpenGLContextCreated ()
 
 struct NdiOut
 {
-    std::unique_ptr<ndi::Sender> sender;
+    std::unique_ptr<ndi::Sender> sender;     // NDI (wenn eingestellt)
+    std::unique_ptr<spout::Sender> spout;    // Spout (wenn eingestellt)
+    std::string ndiName, spoutName;
     std::vector<std::uint8_t> raw, frames[2]; // zwei Puffer: NDI liest den vorigen noch, während der nächste entsteht
     int which = 0;
     double nextAt = 0.0;
@@ -426,6 +429,12 @@ void StageView::setNdiName (const std::string& name)
 {
     const juce::ScopedLock sl (stageLock);
     ndiName = name;
+}
+
+void StageView::setSpoutName (const std::string& name)
+{
+    const juce::ScopedLock sl (stageLock);
+    spoutName = name;
 }
 
 void StageView::openGLContextClosing ()
@@ -612,16 +621,19 @@ void StageView::renderOpenGL ()
         g.fb[g.current].releaseAsRenderingTarget();
     }
 
-    // NDI: zusammengesetztes Bild zurücklesen und senden (Zeilen von oben nach unten)
-    std::string ndiWanted;
+    // NDI/Spout: zusammengesetztes Bild zurücklesen und senden (Zeilen von oben nach unten)
+    std::string ndiWanted, spoutWanted;
     {
         const juce::ScopedLock sl (stageLock);
-        ndiWanted = ndiName;
+        ndiWanted = ndi::available() ? ndiName : std::string();
+        spoutWanted = spout::available() ? spoutName : std::string();
     }
-    if (! ndiWanted.empty() && ndi::available())
+    if (! ndiWanted.empty() || ! spoutWanted.empty())
     {
-        if (ndi == nullptr) { ndi = std::make_unique<NdiOut>(); ndi->sender = std::make_unique<ndi::Sender> (ndiWanted); }
+        if (ndi == nullptr) ndi = std::make_unique<NdiOut>();
         auto& n = *ndi;
+        if (n.ndiName != ndiWanted) { n.sender.reset(); n.ndiName = ndiWanted; if (! ndiWanted.empty()) n.sender = std::make_unique<ndi::Sender> (ndiWanted); }
+        if (n.spoutName != spoutWanted) { n.spout.reset(); n.spoutName = spoutWanted; if (! spoutWanted.empty()) n.spout = std::make_unique<spout::Sender> (spoutWanted); }
         // höchstens 60 Bilder/s senden; das unsichtbare Fenster würde sonst so schnell wie möglich zeichnen
         const double t = juce::Time::getMillisecondCounterHiRes() / 1000.0;
         if (n.nextAt > t) std::this_thread::sleep_for (std::chrono::duration<double> (n.nextAt - t));
@@ -636,9 +648,10 @@ void StageView::renderOpenGL ()
         g.fb[g.current].releaseAsRenderingTarget();
         const size_t row = (size_t) W * 4;
         for (int y = 0; y < H; ++y) std::memcpy (out.data() + (size_t) y * row, n.raw.data() + (size_t) (H - 1 - y) * row, row);
-        n.sender->sendRgba (out.data(), W, H, 60, 1);
+        if (n.sender != nullptr) n.sender->sendRgba (out.data(), W, H, 60, 1);
+        if (n.spout != nullptr) n.spout->sendRgba (out.data(), W, H);
     }
-    else if (ndiWanted.empty())
+    else
         ndi.reset();
 
     const float u0 = (float) (reg.getX() / (double) W), v0 = (float) (1.0 - reg.getBottom() / (double) H);
@@ -742,6 +755,7 @@ public:
     NdiWindow (VideoEngine& e, EngineClock& c, const avc::VideoStage& stage) : view (e, c, stage, {}, false)
     {
         view.setNdiName (stage.ndiName);
+        view.setSpoutName (stage.spoutName);
         addAndMakeVisible (view);
         setBounds (-20000, -20000, 32, 18);
         addToDesktop (juce::ComponentPeer::windowIsTemporary); // ohne Taskleisten-Eintrag
@@ -809,10 +823,10 @@ void StageManager::setOutputsVisible (bool visible)
 void StageManager::rebuild ()
 {
     windows.clear();
-    // NDI-Ausgänge laufen unabhängig von „Video-Ausgabe zeigen“
+    // NDI- und Spout-Ausgänge laufen unabhängig von „Video-Ausgabe zeigen“
     ndiWindows.clear();
     for (auto& st : stages)
-        if (! st.ndiName.empty() && ndi::available())
+        if ((! st.ndiName.empty() && ndi::available()) || (! st.spoutName.empty() && spout::available()))
             ndiWindows.push_back (std::make_unique<NdiWindow> (engine, clock, st));
     if (! outputsVisible)
         return;

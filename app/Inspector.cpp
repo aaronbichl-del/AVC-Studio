@@ -1251,7 +1251,7 @@ void Inspector::buildCameraSource (PropPage& p)
             write (tr ("Webseite ändern"), [dev] (Cue& c) { c.camera.device = dev; }, nullptr);
             return true;
         }));
-    auto hint = std::make_unique<juce::Label> (juce::String(), tr ("Live-Bild eines Aufnahmegeräts (Webcam, Capture-Karte), einer NDI-Quelle (Gerätename ndi:Name) "
+    auto hint = std::make_unique<juce::Label> (juce::String(), tr ("Live-Bild eines Aufnahmegeräts (Webcam, Capture-Karte), einer NDI-Quelle (ndi:Name), eines Spout-Senders auf diesem Rechner (spout:Name) "
                                                                    "oder einer Webseite (durchsichtiger Hintergrund bleibt durchsichtig; benötigt Edge oder Chrome, "
                                                                    "Ton der Seite läuft über das Standard-Audiogerät von Windows). Läuft, bis der Cue gestoppt wird."));
     hint->setColour (juce::Label::textColourId, colours::textDim);

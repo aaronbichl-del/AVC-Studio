@@ -3,6 +3,7 @@
 #include "PluginViews.h"
 #include "ExtraAudioDevices.h"
 #include "video/Ndi.h"
+#include "video/Spout.h"
 
 #include "LightViews.h"
 #include "Props.h"
@@ -377,6 +378,17 @@ namespace
                             juce::String::fromUTF8 (media::ndi::unavailableReason().c_str()) + tr ("\nDer Name bleibt gespeichert und gilt, sobald NDI verfügbar ist."));
                     return change (tr ("NDI-Ausgang"), [n] (VideoStage& st) { st.ndiName = n; });
                 }));
+            // Spout-Ausgang (Windows): andere Programme auf diesem Rechner übernehmen das Stage-Bild
+            props.add (std::make_unique<TextProp> (tr ("Spout-Ausgang"),
+                [this] { return juce::String::fromUTF8 (withStage<std::string> ([] (VideoStage& st) { return st.spoutName; }).c_str()); },
+                [this] (const juce::String& t)
+                {
+                    const auto n = t.trim().toStdString();
+                    if (! n.empty() && ! media::spout::available())
+                        juce::AlertWindow::showMessageBoxAsync (juce::MessageBoxIconType::WarningIcon, tr ("Spout"),
+                            juce::String::fromUTF8 (media::spout::unavailableReason().c_str()) + tr ("\nDer Name bleibt gespeichert."));
+                    return change (tr ("Spout-Ausgang"), [n] (VideoStage& st) { st.spoutName = n; });
+                }));
             // Ausgänge der Stage (z. B. zwei Projektoren mit weicher Kante): Auswahl, hinzufügen, entfernen, Testbild
             {
                 auto row = std::make_unique<LayoutBox>();
@@ -561,7 +573,7 @@ namespace
             remove.setBounds (buttons.withTrimmedLeft (6));
             list.setBounds (left.withTrimmedBottom (6));
             r.removeFromLeft (12);
-            props.setBounds (r.removeFromTop (476));
+            props.setBounds (r.removeFromTop (508));
             if (monitor != nullptr) monitor->setBounds (r.reduced (0, 6));
         }
         void paint (juce::Graphics& g) override { g.fillAll (colours::panel); }

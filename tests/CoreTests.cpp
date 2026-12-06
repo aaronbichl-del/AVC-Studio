@@ -1476,3 +1476,16 @@ TEST_CASE ("Workspace: sichtbare Spalten werden gespeichert")
     CHECK_FALSE (r->settings.columns.preWait);
     CHECK (r->settings.columns.postWait);
 }
+
+TEST_CASE ("Workspace: NDI- und Spout-Ausgang der Stage werden gespeichert")
+{
+    auto w = std::make_unique<Workspace>();
+    REQUIRE_FALSE (w->settings.stages.empty());
+    w->settings.stages[0].ndiName = "Bühne NDI";
+    w->settings.stages[0].spoutName = "Bühne Spout";
+    auto r = std::make_unique<Workspace> (false);
+    std::string err;
+    REQUIRE (r->fromJson (w->toJson (false), err));
+    CHECK (r->settings.stages[0].ndiName == "Bühne NDI");
+    CHECK (r->settings.stages[0].spoutName == "Bühne Spout");
+}

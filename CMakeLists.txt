@@ -99,9 +99,38 @@ set(AVC_MEDIA_SOURCES
     media/video/VideoDecoder.cpp media/video/VideoDecoder.h
     media/video/CameraSource.cpp media/video/CameraSource.h
     media/video/Ndi.cpp media/video/Ndi.h
+    media/video/Spout.cpp media/video/Spout.h
     media/video/BrowserSource.cpp media/video/BrowserSource.h
     media/video/VideoEngine.cpp media/video/VideoEngine.h
     media/light/DmxEngine.cpp media/light/DmxEngine.h)
+
+# Spout (nur Windows): SpoutDX aus dem freien Spout-SDK (BSD-2) als statische Bibliothek mit unseren Compiler-Einstellungen
+# (das Spout-eigene CMake stellt global auf /MT um und passt nicht zu JUCE)
+if(WIN32)
+    include(FetchContent)
+    FetchContent_Declare(spout2 GIT_REPOSITORY https://github.com/leadedge/Spout2.git
+                         GIT_TAG 2bd42d21cd1825b2fd61224d914c555e59545ab5)
+    FetchContent_GetProperties(spout2)
+    if(NOT spout2_POPULATED)
+        FetchContent_Populate(spout2)
+    endif()
+    set(SPOUT_SDK ${spout2_SOURCE_DIR}/SPOUTSDK)
+    add_library(avc_spout STATIC
+        ${SPOUT_SDK}/SpoutDirectX/SpoutDX/SpoutDX.cpp
+        ${SPOUT_SDK}/SpoutGL/SpoutCopy.cpp
+        ${SPOUT_SDK}/SpoutGL/SpoutDirectX.cpp
+        ${SPOUT_SDK}/SpoutGL/SpoutFrameCount.cpp
+        ${SPOUT_SDK}/SpoutGL/SpoutSenderNames.cpp
+        ${SPOUT_SDK}/SpoutGL/SpoutSharedMemory.cpp
+        ${SPOUT_SDK}/SpoutGL/SpoutUtils.cpp)
+    target_include_directories(avc_spout PUBLIC ${SPOUT_SDK}/SpoutDirectX/SpoutDX ${SPOUT_SDK}/SpoutGL)
+    target_compile_definitions(avc_spout PUBLIC SPOUT_BUILD_STATIC AVC_HAVE_SPOUT=1)
+    if(MSVC)
+        target_compile_options(avc_spout PRIVATE /W0)
+    endif()
+    target_link_libraries(avc_spout PUBLIC d3d11 dxgi winmm shlwapi version comctl32 psapi advapi32 shell32)
+    set(AVC_SPOUT_LIB avc_spout)
+endif()
 
 set(AVC_JUCE_DEFS
     JUCE_USE_CURL=0
@@ -138,7 +167,7 @@ if(AVC_BUILD_APP)
         JUCE_APPLICATION_NAME_STRING="$<TARGET_PROPERTY:AVCStudio,JUCE_PRODUCT_NAME>"
         JUCE_APPLICATION_VERSION_STRING="$<TARGET_PROPERTY:AVCStudio,JUCE_VERSION>")
     target_link_libraries(AVCStudio PRIVATE
-        avc_core avc_ffmpeg AVCFonts
+        avc_core avc_ffmpeg AVCFonts ${AVC_SPOUT_LIB}
         juce::juce_gui_extra
         juce::juce_opengl
         juce::juce_osc
@@ -161,7 +190,7 @@ if(AVC_BUILD_TESTS AND AVC_BUILD_MEDIA_TESTS)
     target_include_directories(avc_media_tests PRIVATE media)
     target_compile_definitions(avc_media_tests PRIVATE ${AVC_JUCE_DEFS} AVC_NO_GUI=1)
     target_link_libraries(avc_media_tests PRIVATE
-        avc_core avc_ffmpeg
+        avc_core avc_ffmpeg ${AVC_SPOUT_LIB}
         juce::juce_audio_formats
         juce::juce_recommended_config_flags)
     if(MSVC)

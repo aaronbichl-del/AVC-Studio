@@ -40,6 +40,7 @@ public:
 private:
     void run ();
     void runNdi ();
+    void runSpout ();
     void runBrowser ();
 
     std::string device;

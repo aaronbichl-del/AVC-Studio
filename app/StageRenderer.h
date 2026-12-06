@@ -33,6 +33,7 @@ public:
     static inline std::atomic<bool> testPattern { false };
     // Stage zusätzlich als NDI-Quelle senden (Name leer = aus); nur für unsichtbare NDI-Fenster
     void setNdiName (const std::string& name);
+    void setSpoutName (const std::string& name);
     const std::string& stageId () const { return stageIdent; }
     void paint (juce::Graphics&) override;
 
@@ -55,6 +56,7 @@ private:
     bool hasOutput = false;
     juce::Image maskImage;
     std::string ndiName;                 // gesetzt: Bild nach dem Zusammensetzen als NDI senden
+    std::string spoutName;               // gesetzt: Bild als Spout-Sender anbieten (Windows)
     std::unique_ptr<struct NdiOut> ndi;  // nur Render-Thread
     std::uint64_t maskVersion = 0;
     bool isMonitor;
