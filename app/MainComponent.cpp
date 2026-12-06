@@ -8,6 +8,7 @@
 #include <avc/CueTools.h>
 
 #include "ShowControl.h"
+#include "StreamDeckInstall.h"
 
 #include "LightViews.h"
 #include "TriggerPickers.h"
@@ -672,11 +673,11 @@ bool MainComponent::perform (const InvocationInfo& info)
         case toolsHighlightRelated: selection.highlightRelated = ! selection.highlightRelated; cueList.repaint(); break;
         case toolsStreamDeck:
         {
-            // liegt neben dem Programm (Installer bzw. portable Version); Doppelklick-Datei öffnet die Stream-Deck-Software
-            const auto f = juce::File::getSpecialLocation (juce::File::currentExecutableFile).getSiblingFile ("AVC-Studio.streamDeckPlugin");
-            if (! f.existsAsFile() || ! f.startAsProcess())
-                juce::AlertWindow::showMessageBoxAsync (juce::MessageBoxIconType::InfoIcon, tr ("Stream Deck"),
-                    tr ("Die Plugin-Datei „AVC-Studio.streamDeckPlugin“ wurde nicht gefunden. Sie liegt im Installationsordner bzw. auf der Download-Seite."));
+            // Plugin-Datei liegt neben dem Programm (Installer bzw. portable Version) und wird direkt in die Stream-Deck-Software kopiert
+            const auto err = streamdeck::install (juce::File::getSpecialLocation (juce::File::currentExecutableFile).getSiblingFile ("AVC-Studio.streamDeckPlugin"));
+            juce::AlertWindow::showMessageBoxAsync (err.isEmpty() ? juce::MessageBoxIconType::InfoIcon : juce::MessageBoxIconType::WarningIcon, tr ("Stream Deck"),
+                err.isEmpty() ? tr ("Das Stream-Deck-Plugin „AVC Studio“ ist installiert. Die Aktionen findest du in der Stream-Deck-Software in der Kategorie „AVC Studio“.")
+                              : err);
             break;
         }
         case toolsMakeTemplate:

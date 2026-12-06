@@ -221,3 +221,15 @@ Reihenfolge: kleine Lücken zuerst, je Punkt Test + CI-Prüfung, dann Download-O
 - [x] Fenster → Video-Vorschau (Strg+Alt+P) blendet sie aus; ausgeblendet wird nicht gerendert.
 - [x] Passt sich an, wenn Stages angelegt, umbenannt oder in der Größe geändert werden.
 - [x] Geprüft unter Xvfb: Video-Cue mit GO gestartet, Bild erscheint in der Vorschau; Aus- und Einblenden.
+
+## Stream-Deck-Plugin direkt im Setup (06.12.2026)
+
+- [x] Problem: Das Setup öffnete `AVC-Studio.streamDeckPlugin` per Doppelklick-Verknüpfung – Windows fragte nach einem Programm, die Installation klappte nicht.
+- [x] Setup kopiert den Plugin-Ordner direkt nach `%APPDATA%\Elgato\StreamDeck\Plugins\de.avcstudio.streamdeck.sdPlugin` (immer, keine Option mehr);
+      laufende Stream-Deck-Software wird vorher beendet und danach neu gestartet; Deinstallation entfernt das Plugin.
+- [x] Start-Menü-Eintrag „Stream-Deck-Plugin installieren“ und das Öffnen nach dem Setup entfernt.
+- [x] Werkzeuge → „Stream-Deck-Plugin installieren …“ (portable Version, Stream Deck später installiert) entpackt ebenfalls direkt (`app/StreamDeckInstall.h`).
+
+### Überprüfung
+- Entpack-Test gegen ein wie in der CI gepacktes Plugin: Manifest, Code, Bilder vorhanden; Update ersetzt alten Ordner; fremde ZIP und fehlende Datei werden gemeldet.
+- `MainComponent.cpp` Syntaxprüfung in Ordnung. Inno-Skript und Windows-Teil (taskkill, Neustart) prüft der CI-Lauf; an echter Stream-Deck-Software noch zu testen.

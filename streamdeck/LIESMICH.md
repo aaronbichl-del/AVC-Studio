@@ -4,8 +4,10 @@ Steuert AVC Studio mit einem Elgato Stream Deck (auch Stream Deck +, Mini, XL, M
 (wie QLab, Port 53000) und braucht keine weiteren Programme.
 
 ## Installieren
-- Beim Setup „Stream-Deck-Plugin installieren“ ankreuzen, oder in AVC Studio *Werkzeuge → Stream-Deck-Plugin installieren …*,
-  oder die Datei `AVC-Studio.streamDeckPlugin` doppelklicken. Voraussetzung: Stream-Deck-Software 6.4 oder neuer.
+- Das Setup kopiert das Plugin automatisch in die Stream-Deck-Software (`%APPDATA%\Elgato\StreamDeck\Plugins`) –
+  nichts extra öffnen oder installieren. Läuft die Stream-Deck-Software, wird sie kurz beendet und neu gestartet.
+- Portable Version oder Stream Deck erst später installiert: in AVC Studio *Werkzeuge → Stream-Deck-Plugin installieren …*
+  (kopiert das Plugin ebenfalls direkt). Voraussetzung: Stream-Deck-Software 6.4 oder neuer.
 - In AVC Studio muss unter *Einstellungen → Show Control* „OSC“ eingeschaltet sein (Standard, Port 53000).
 
 ## Aktionen

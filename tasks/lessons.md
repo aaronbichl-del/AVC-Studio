@@ -35,3 +35,5 @@
 - Oberflächen-Abläufe unter Xvfb lassen sich mit XTest per ctypes klicken (/tmp/xclick/xclick.py); Tastatur braucht ohne Fenstermanager XSetInputFocus.
 - Unter Windows: Vor `#include <windows.h>` immer `NOMINMAX` setzen (und `(std::min)` schreiben), sonst bricht `std::min/std::max` – unter Linux fällt das nicht auf. Windows-spezifischen Code nach dem Push immer am CI-Ergebnis prüfen.
 - JUCE-Tooltips erscheinen nur, wenn irgendwo ein `juce::TooltipWindow` existiert. Nach dem Setzen von Tooltips immer per Bildschirmfoto mit Maus-Verweilen prüfen. Eigene `drawTooltip` braucht eine passende `getTooltipBounds`, sonst wird mehrzeiliger Text abgeschnitten.
+- Ersetzen per Python-Slice (`s[s.index(A):s.index(B)]`): B muss *nach* A gesucht werden (`s.index(B, i)`), sonst ist der Slice leer und `replace('', …)` setzt den Text an den Dateianfang. Nach jeder Ersetzung `git diff --stat` ansehen.
+- Zusatz-Plugins (Stream Deck usw.) nicht per „Datei öffnen“ aus dem Setup installieren – das hängt von Dateizuordnungen ab. Dateien direkt in den Plugin-Ordner der Zielsoftware kopieren und die Software neu starten.

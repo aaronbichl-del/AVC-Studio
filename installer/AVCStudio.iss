@@ -7,6 +7,7 @@
 #ifndef BuildDir
   #define BuildDir "..\build\AVCStudio_artefacts\Release"
 #endif
+#define SdPluginDir "{userappdata}\Elgato\StreamDeck\Plugins\de.avcstudio.streamdeck.sdPlugin"
 #ifndef FfmpegBin
   #define FfmpegBin "..\ffmpeg\bin"
 #endif
@@ -39,6 +40,8 @@ MinVersion=10.0
 CloseApplications=yes
 RestartApplications=no
 ChangesAssociations=yes
+; das Stream-Deck-Plugin gehört in den Benutzerordner der Stream-Deck-Software, auch bei Installation für alle Benutzer
+UsedUserAreasWarning=no
 
 [Languages]
 Name: "de"; MessagesFile: "compiler:Languages\German.isl"
@@ -54,16 +57,11 @@ en.GroupExtra=Additional options:
 de.ProjectType=AVC-Studio-Workspace
 en.ProjectType=AVC Studio workspace
 de.RunNow=AVC Studio jetzt starten
-de.TaskStreamDeck=Stream-Deck-Plugin installieren (Elgato Stream Deck)
-en.TaskStreamDeck=Install the Stream Deck plugin (Elgato Stream Deck)
-de.StreamDeckIcon=Stream-Deck-Plugin installieren
-en.StreamDeckIcon=Install Stream Deck plugin
 en.RunNow=Launch AVC Studio now
 
 [Tasks]
 Name: "desktopicon"; Description: "{cm:TaskDesktop}"; GroupDescription: "{cm:GroupExtra}"
 Name: "assoc"; Description: "{cm:TaskAssoc}"; GroupDescription: "{cm:GroupExtra}"
-Name: "streamdeck"; Description: "{cm:TaskStreamDeck}"; GroupDescription: "{cm:GroupExtra}"; Flags: unchecked
 
 [Files]
 Source: "{#BuildDir}\{#AppExe}"; DestDir: "{app}"; Flags: ignoreversion
@@ -73,6 +71,8 @@ Source: "..\THIRD-PARTY.md"; DestDir: "{app}"; Flags: ignoreversion
 Source: "..\third_party\spout\LICENSE.txt"; DestDir: "{app}\Lizenzen"; DestName: "Spout-LICENSE.txt"; Flags: ignoreversion
 Source: "..\README.md"; DestDir: "{app}"; DestName: "LIESMICH.md"; Flags: ignoreversion
 Source: "Output\AVC-Studio.streamDeckPlugin"; DestDir: "{app}"; Flags: ignoreversion
+; Elgato-Stream-Deck-Plugin direkt in den Plugin-Ordner der Stream-Deck-Software (kein Doppelklick, kein „Öffnen mit“ nötig)
+Source: "..\streamdeck\de.avcstudio.streamdeck.sdPlugin\*"; DestDir: "{#SdPluginDir}"; Flags: ignoreversion recursesubdirs createallsubdirs
 
 [Dirs]
 Name: "{userdocs}\AVC Studio\Workspaces"; Flags: uninsneveruninstall
@@ -80,7 +80,6 @@ Name: "{userdocs}\AVC Studio\Workspaces"; Flags: uninsneveruninstall
 [Icons]
 Name: "{group}\{#AppName}"; Filename: "{app}\{#AppExe}"
 Name: "{group}\{#AppName} deinstallieren"; Filename: "{uninstallexe}"
-Name: "{group}\{cm:StreamDeckIcon}"; Filename: "{app}\AVC-Studio.streamDeckPlugin"
 Name: "{autodesktop}\{#AppName}"; Filename: "{app}\{#AppExe}"; Tasks: desktopicon
 
 [Registry]
@@ -90,5 +89,55 @@ Root: HKA; Subkey: "Software\Classes\AVCStudio.Workspace\DefaultIcon"; ValueType
 Root: HKA; Subkey: "Software\Classes\AVCStudio.Workspace\shell\open\command"; ValueType: string; ValueName: ""; ValueData: """{app}\{#AppExe}"" ""%1"""; Tasks: assoc
 
 [Run]
-Filename: "{app}\AVC-Studio.streamDeckPlugin"; Flags: shellexec nowait skipifsilent; Tasks: streamdeck
 Filename: "{app}\{#AppExe}"; Description: "{cm:RunNow}"; Flags: nowait postinstall skipifsilent
+
+[UninstallDelete]
+; Protokolle, die die Stream-Deck-Software im Plugin-Ordner anlegt
+Type: filesandordirs; Name: "{#SdPluginDir}"
+
+[Code]
+var
+  StreamDeckWasRunning: Boolean;
+
+function StreamDeckExe: String;
+begin
+  Result := ExpandConstant('{commonpf64}\Elgato\StreamDeck\StreamDeck.exe');
+  if not FileExists(Result) then
+    Result := ExpandConstant('{commonpf32}\Elgato\StreamDeck\StreamDeck.exe');
+end;
+
+// Stream-Deck-Software schließen, damit das Plugin ersetzt und danach neu geladen wird
+procedure CloseStreamDeck;
+var
+  Code: Integer;
+begin
+  if Exec(ExpandConstant('{sys}\taskkill.exe'), '/F /T /IM StreamDeck.exe', '', SW_HIDE, ewWaitUntilTerminated, Code) and (Code = 0) then
+  begin
+    StreamDeckWasRunning := True;
+    Sleep(1500);
+  end;
+end;
+
+function PrepareToInstall(var NeedsRestart: Boolean): String;
+begin
+  Result := '';
+  CloseStreamDeck;
+end;
+
+procedure CurStepChanged(CurStep: TSetupStep);
+var
+  Code: Integer;
+begin
+  // war Stream Deck offen, wieder starten – es lädt das neue Plugin dabei
+  if (CurStep = ssPostInstall) and StreamDeckWasRunning and FileExists(StreamDeckExe) then
+    ExecAsOriginalUser(StreamDeckExe, '', '', SW_SHOWNORMAL, ewNoWait, Code);
+end;
+
+procedure CurUninstallStepChanged(CurUninstallStep: TUninstallStep);
+var
+  Code: Integer;
+begin
+  if CurUninstallStep = usUninstall then CloseStreamDeck;
+  if (CurUninstallStep = usPostUninstall) and StreamDeckWasRunning and FileExists(StreamDeckExe) then
+    Exec(StreamDeckExe, '', '', SW_SHOWNORMAL, ewNoWait, Code);
+end;

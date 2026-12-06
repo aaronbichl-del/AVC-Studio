@@ -1,7 +1,7 @@
 # AVC Studio – Show-Steuerung für Audio und Video (Vorbild: QLab)
 # SPDX-License-Identifier: AGPL-3.0-or-later
 cmake_minimum_required(VERSION 3.22)
-project(AVCStudio VERSION 0.1.0 LANGUAGES C CXX)
+project(AVCStudio VERSION 0.1.1 LANGUAGES C CXX)
 
 set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
