@@ -3,6 +3,10 @@
 
 #include "ShowController.h"
 
+#include <avc/CueEdit.h>
+
+#include <future>
+
 #include <cmath>
 
 namespace avc::app::remote
@@ -184,5 +188,36 @@ bool command (ShowController& c, const std::string& cmd, const std::string& cue)
         c.sendChangeMessage();
     });
     return true;
+}
+json cueFields (ShowController& c, const std::string& cue)
+{
+    const CueId id = findCue (c, cue);
+    ShowController::Guard g (c.modelLock());
+    const Cue* x = id.empty() ? nullptr : c.workspace().find (id);
+    return x != nullptr ? editableCueFields (*x) : json();
+}
+
+std::string editCue (ShowController& c, const std::string& cue, const json& fields, bool& denied)
+{
+    denied = false;
+    const CueId id = findCue (c, cue);
+    if (id.empty()) return "Cue nicht gefunden";
+    if (c.showMode) { denied = true; return "Show-Modus: Bearbeiten ist gesperrt"; }
+    // im Nachrichtenthread wie jede Bearbeitung (Rückgängig, Live-Übernahme)
+    auto result = std::make_shared<std::promise<std::string>>();
+    auto future = result->get_future();
+    juce::MessageManager::callAsync ([&c, id, fields, result]
+    {
+        std::string error;
+        bool found = false;
+        c.edit (juce::String::fromUTF8 ("Fernbedienung: Cue bearbeiten"), [&] (Workspace& w)
+        {
+            if (Cue* x = w.find (id)) { found = true; applyCueEdit (w, *x, fields, error); }
+        });
+        c.sendChangeMessage();
+        result->set_value (found ? error : std::string ("Cue nicht gefunden"));
+    });
+    if (future.wait_for (std::chrono::seconds (3)) != std::future_status::ready) return "Keine Antwort vom Programm";
+    return future.get();
 }
 } // namespace avc::app::remote

@@ -6,6 +6,7 @@
 #include "avc/Engine.h"
 #include "avc/CueTools.h"
 #include "avc/CueProperties.h"
+#include "avc/CueEdit.h"
 #include "avc/MidiFilePlayback.h"
 #include "avc/Osc.h"
 #include "avc/StageMath.h"
@@ -1488,4 +1489,49 @@ TEST_CASE ("Workspace: NDI- und Spout-Ausgang der Stage werden gespeichert")
     REQUIRE (r->fromJson (w->toJson (false), err));
     CHECK (r->settings.stages[0].ndiName == "Bühne NDI");
     CHECK (r->settings.stages[0].spoutName == "Bühne Spout");
+}
+
+TEST_CASE ("Cue bearbeiten über JSON (Fernbedienung): Felder, Prüfung, alles oder nichts")
+{
+    auto w = std::make_unique<Workspace> (false);
+    auto& list = *w->lists.emplace_back (std::make_unique<Cue>());
+    list.type = CueType::CueList;
+    auto& a = *list.children.emplace_back (std::make_unique<Cue>());
+    a.type = CueType::Audio; a.number = "1"; a.name = "Vorspiel"; a.audio.timing.fileDuration = 10.0;
+    auto& b = *list.children.emplace_back (std::make_unique<Cue>());
+    b.type = CueType::Video; b.number = "2";
+    auto& g = *list.children.emplace_back (std::make_unique<Cue>());
+    g.type = CueType::Group; g.number = "3";
+
+    auto f = editableCueFields (a);
+    CHECK (f["name"] == "Vorspiel");
+    CHECK (f["level"] == 0.0);
+    CHECK_FALSE (f.contains ("opacity"));
+    CHECK (editableCueFields (b).contains ("opacity"));
+
+    std::string err;
+    REQUIRE (applyCueEdit (*w, a, { { "name", "Ouvertüre" }, { "preWait", "1,5" }, { "continue", "autoFollow" },
+                                    { "color", "#ff8000" }, { "level", -6 }, { "flagged", true } }, err));
+    CHECK (a.name == "Ouvertüre");
+    CHECK (a.preWait == 1.5);
+    CHECK (a.continueMode == ContinueMode::AutoFollow);
+    CHECK (a.color.r == 255);
+    CHECK (a.audio.mainDb == -6.0);
+    CHECK (a.flagged);
+
+    // Fehler: nichts wird geändert
+    CHECK_FALSE (applyCueEdit (*w, a, { { "name", "Neu" }, { "number", "2" } }, err));
+    CHECK (err.find ("schon vergeben") != std::string::npos);
+    CHECK (a.name == "Ouvertüre");
+    CHECK_FALSE (applyCueEdit (*w, a, { { "opacity", 0.5 } }, err));
+    CHECK_FALSE (applyCueEdit (*w, a, { { "preWait", -1 } }, err));
+    CHECK_FALSE (applyCueEdit (*w, a, { { "unsinn", 1 } }, err));
+
+    // Gruppe (nicht kopierbar) lässt sich trotzdem bearbeiten
+    REQUIRE (applyCueEdit (*w, g, { { "name", "Szene" }, { "level", nullptr } }, err) == false); // Gruppe hat keinen Pegel
+    REQUIRE (applyCueEdit (*w, g, { { "name", "Szene" } }, err));
+    CHECK (g.name == "Szene");
+    REQUIRE (applyCueEdit (*w, a, { { "level", nullptr } }, err));
+    CHECK (std::isinf (a.audio.mainDb));
+    CHECK (editableCueFields (a)["level"].is_null());
 }

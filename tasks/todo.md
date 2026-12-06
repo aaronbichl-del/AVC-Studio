@@ -140,7 +140,7 @@ Reihenfolge: kleine Lücken zuerst, je Punkt Test + CI-Prüfung, dann Download-O
 - [ ] N Restlücken zu QLab (Auftrag 06.12., 05:54):
   - [x] Spout senden (je Stage, Einstellungen → Video-Stages → Spout-Ausgang) und empfangen (Kamera-Cue „spout:Name“, Spout-Sender in der Geräteliste); SpoutDX (BSD-2) fest eingebunden. Unter Linux nicht prüfbar: Windows-Build muss grün sein, Test mit echtem Spout-Programm (z. B. Spout-Demo, OBS-Spout-Plugin) steht aus
   - [x] Lichtgeräte-Dateien importieren: GDTF (.gdtf) und Open Fixture Library (.json), jeder DMX-Modus ein Gerätetyp, Fein-Kanäle und ungenutzte Kanäle; importierte Typen in der Auswahlliste – Tests und Ablauf in der Oberfläche (Klicks über XTest) geprüft
-  - [ ] Bearbeiten über die Browser-Fernbedienung (Name, Nummer, Notizen, Zeiten, Pegel)
+  - [x] Bearbeiten über die Browser-Fernbedienung: Stift je Cue öffnet ein Blatt (Nummer, Name, Notizen, Pre-/Post-Wait, Dauer, Fortsetzen, Pegel, Bildgeometrie, Farbe, Aktiviert, Markiert); im Show-Modus gesperrt; Rückgängig wie jede Bearbeitung – Kerntest, API mit curl und Seite im Handy-Format (Chrome) geprüft
 
 ## Spätere Stufen
 

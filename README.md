@@ -48,7 +48,7 @@ und unterstützt ASIO-Audiogeräte.
 - Timecode-Cues erzeugen MTC oder LTC (über einen Audio-Ausgang); empfangener MTC oder LTC (Geräteeingang) löst Cues zu festen Zeiten aus, Drop-Frame inklusive
 - OSC-Antworten und Abfragen wie QLab (`/reply`, `/cueLists`, `/runningCues`, `/listen`-Updates), MSC-Broadcast
 - Übersteuerungen (MIDI, MSC, SysEx, Netzwerk, Timecode, Art-Net) und Timecode-Statusfenster
-- Fernbedienung im Browser (Tablet/Handy im selben Netz, optional mit Kennwort)
+- Fernbedienung im Browser (Tablet/Handy im selben Netz, optional mit Kennwort): GO, Stopp, Playhead und Cues bearbeiten (Name, Zeiten, Pegel, Geometrie …; im Show-Modus gesperrt)
 - Backup-Rechner: alle Bedienbefehle werden per OSC gespiegelt, jede Workspace-Änderung per TCP (OSC-Port + 1) übertragen;
   der Backup übernimmt sie ohne Unterbrechung und sichert sie in seine eigene Datei (Medien in gleicher Ordnerstruktur ablegen)
 - Einfache Bedienoberfläche für Laien (GO, Stop, Pause, Panik; Strg+Umschalt+E)

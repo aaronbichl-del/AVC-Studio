@@ -37,6 +37,18 @@ button:active{filter:brightness(1.25)}
 .cue.running .n{color:var(--run)}
 .cue .t{margin-left:auto;color:var(--dim);font-size:12px}
 #status{color:var(--dim);font-size:12px;text-align:center;padding:6px}
+.cue .e{background:none;padding:6px 10px;font-size:18px;color:var(--dim)}
+#sheet{position:fixed;inset:0;background:rgba(0,0,0,.6);display:none;align-items:flex-end;justify-content:center}
+#sheet.open{display:flex}
+#form{background:var(--panel);border:1px solid var(--line);border-radius:16px 16px 0 0;width:100%;max-width:560px;max-height:88vh;overflow:auto;padding:16px}
+#form h3{margin:0 0 10px;font-size:17px}
+#form label{display:grid;grid-template-columns:110px 1fr;align-items:center;gap:10px;margin:8px 0;color:var(--dim);font-size:13px}
+#form input,#form select,#form textarea{background:var(--light);color:var(--text);border:1px solid var(--line);border-radius:8px;padding:9px;font:15px system-ui,sans-serif;width:100%}
+#form input[type=checkbox]{width:22px;height:22px}
+#form textarea{min-height:64px}
+#form .btns{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-top:14px}
+#save{background:var(--accent);color:#fff}
+#err{color:#f87171;font-size:13px;min-height:18px;margin-top:6px}
 </style></head><body>
 <header><button id="go">GO</button><button id="panic">STOP</button><button id="stop">Sofort stoppen</button></header>
 <div class="row"><button id="previous">▲</button><button id="next">▼</button><button id="pause">Pause</button><button id="resume">Weiter</button></div>
@@ -44,11 +56,14 @@ button:active{filter:brightness(1.25)}
 <div id="running"></div>
 <div id="list"></div>
 <div id="status">Verbinde …</div>
+<div id="sheet"><div id="form"><h3 id="ftitle">Cue bearbeiten</h3><div id="fields"></div><div id="err"></div>
+<div class="btns"><button id="cancel">Abbrechen</button><button id="save">Sichern</button></div></div></div>
 <script>
 let pin='';try{pin=sessionStorage.getItem('avcpin')||''}catch(e){}
 const $=id=>document.getElementById(id);
-async function call(path,method){
-  const r=await fetch(path,{method:method||'GET',headers:{'X-AVC-PIN':pin},cache:'no-store'});
+async function call(path,method,body){
+  const r=await fetch(path,{method:method||'GET',headers:{'X-AVC-PIN':pin,'Content-Type':'application/json'},cache:'no-store',body:body});
+  if(r.status===400||r.status===403){const j=await r.json().catch(()=>({}));throw new Error(j.error||r.status)}
   if(r.status===401){pin=prompt('Kennwort der Fernbedienung')||'';try{sessionStorage.setItem('avcpin',pin)}catch(e){};throw new Error('pin')}
   if(!r.ok)throw new Error(r.status);return r.headers.get('content-type')&&r.headers.get('content-type').includes('json')?r.json():null}
 const cmd=(c,cue)=>call('/api/'+c+(cue?'/'+encodeURIComponent(cue):''),'POST').then(refresh).catch(()=>{});
@@ -60,10 +75,44 @@ async function refresh(){
     $('sb').textContent=s.standby?((s.standby.number?s.standby.number+'  ':'')+s.standby.name):'Ende der Liste';
     $('notes').textContent=s.standby?s.standby.notes:'';
     $('running').innerHTML=s.running.map(r=>`<div class="run ${r.phase==='paused'?'paused':''}"><span>${esc(r.number)} ${esc(r.name)}</span><span>${fmt(r.remaining)}</span></div>`).join('');
-    $('list').innerHTML=s.cues.map(c=>`<div class="cue ${c.standby?'standby':''} ${c.status==='running'||c.status==='preWait'?'running':''}" data-id="${esc(c.uniqueID)}" style="padding-left:${12+c.depth*18}px"><span class="n">${esc(c.number)}</span><span>${esc(c.name)}</span><span class="t">${esc(c.type)}</span></div>`).join('');
-    document.querySelectorAll('.cue').forEach(e=>e.onclick=()=>cmd('standby',e.dataset.id));
+    $('list').innerHTML=s.cues.map(c=>`<div class="cue ${c.standby?'standby':''} ${c.status==='running'||c.status==='preWait'?'running':''}" data-id="${esc(c.uniqueID)}" style="padding-left:${12+c.depth*18}px"><span class="n">${esc(c.number)}</span><span>${esc(c.name)}</span><span class="t">${esc(c.type)}</span><button class="e" title="Bearbeiten">✎</button></div>`).join('');
+    document.querySelectorAll('.cue').forEach(e=>{e.onclick=()=>cmd('standby',e.dataset.id);
+      e.querySelector('.e').onclick=ev=>{ev.stopPropagation();edit(e.dataset.id)}});
     $('status').textContent=s.workspace+(s.showMode?' · Show-Modus':'');
   }catch(e){$('status').textContent='Keine Verbindung'}}
+// Bearbeiten: Felder je nach Cue-Typ, gesendet werden nur geänderte Werte
+const LABELS={number:'Nummer',name:'Name',notes:'Notizen',preWait:'Pre-Wait (s)',postWait:'Post-Wait (s)',duration:'Dauer (s)',
+  continue:'Fortsetzen',level:'Pegel (dB)',opacity:'Deckkraft (0–1)',translationX:'Position X (px)',translationY:'Position Y (px)',
+  scale:'Größe (1 = 100 %)',rotation:'Drehung (°)',color:'Farbe',armed:'Aktiviert',flagged:'Markiert'};
+const COLORS=[['none','Keine'],['#e74c3c','Rot'],['#e67e22','Orange'],['#f1c40f','Gelb'],['#2ecc71','Grün'],['#3498db','Blau'],['#9b59b6','Lila'],['#95a5a6','Grau']]; // wie im Inspector
+let current=null,editId='';
+async function edit(id){
+  try{current=await call('/api/cue/'+encodeURIComponent(id))}catch(e){return}
+  editId=id;$('ftitle').textContent=(current.number?current.number+'  ':'')+current.displayName;$('err').textContent='';
+  let h='';
+  for(const k of Object.keys(LABELS)){if(!(k in current))continue;const v=current[k];
+    if(k==='notes')h+=`<label>${LABELS[k]}<textarea data-k="${k}">${esc(v)}</textarea></label>`;
+    else if(k==='continue')h+=`<label>${LABELS[k]}<select data-k="${k}">${[['none','Nein'],['autoContinue','Auto-Continue'],['autoFollow','Auto-Follow']].map(o=>`<option value="${o[0]}" ${o[0]===v?'selected':''}>${o[1]}</option>`).join('')}</select></label>`;
+    else if(k==='color'){const opts=COLORS.some(o=>o[0]===v)?COLORS:COLORS.concat([[v,v]]);
+      h+=`<label>${LABELS[k]}<select data-k="${k}">${opts.map(o=>`<option value="${o[0]}" ${o[0]===v?'selected':''}>${o[1]}</option>`).join('')}</select></label>`}
+    else if(typeof v==='boolean')h+=`<label>${LABELS[k]}<input type="checkbox" data-k="${k}" ${v?'checked':''}></label>`;
+    else if(k==='level')h+=`<label>${LABELS[k]}<input inputmode="decimal" data-k="${k}" placeholder="−∞" value="${v===null?'':String(+v.toFixed(2)).replace('.',',')}"></label>`;
+    else if(typeof v==='number')h+=`<label>${LABELS[k]}<input inputmode="decimal" data-k="${k}" value="${String(+v.toFixed(3)).replace('.',',')}"></label>`;
+    else h+=`<label>${LABELS[k]}<input data-k="${k}" value="${esc(v)}"></label>`}
+  $('fields').innerHTML=h;$('sheet').classList.add('open')}
+$('cancel').onclick=()=>$('sheet').classList.remove('open');
+$('save').onclick=async()=>{
+  const out={};
+  document.querySelectorAll('#fields [data-k]').forEach(e=>{const k=e.dataset.k,old=current[k];let v;
+    if(e.type==='checkbox')v=e.checked;
+    else if(k==='level')v=e.value.trim()===''?null:e.value.trim();
+    else if(typeof old==='number')v=e.value.trim();
+    else v=e.value;
+    const same=typeof old==='number'?parseFloat(String(v).replace(',','.'))===+old.toFixed(3)||parseFloat(String(v).replace(',','.'))===old:v===old;
+    if(!same)out[k]=v});
+  if(!Object.keys(out).length){$('sheet').classList.remove('open');return}
+  try{await call('/api/edit/'+encodeURIComponent(editId),'POST',JSON.stringify(out));$('sheet').classList.remove('open');refresh()}
+  catch(e){$('err').textContent=e.message==='pin'?'Kennwort falsch':e.message}};
 refresh();setInterval(refresh,500);
 </script></body></html>)HTML";
 
@@ -138,6 +187,23 @@ void RemoteServer::serve (juce::StreamingSocket& s)
         if (n <= 0) return;
         req.append (buf, (size_t) n);
     }
+    // Inhalt (für Bearbeiten): Content-Length lesen, höchstens 64 KB
+    const auto headEnd = req.find ("\r\n\r\n") + 4;
+    size_t contentLength = 0;
+    {
+        const auto lower = juce::String (req.substr (0, headEnd)).toLowerCase().toStdString();
+        if (const auto h = lower.find ("\r\ncontent-length:"); h != std::string::npos)
+            contentLength = (size_t) std::max (0, juce::String (req.substr (h + 17, lower.find ("\r\n", h + 17) - h - 17)).trim().getIntValue());
+    }
+    if (contentLength > 65536) { respond (s, 400, "text/plain", "zu groß"); return; }
+    while (req.size() < headEnd + contentLength)
+    {
+        if (s.waitUntilReady (true, 2000) <= 0) return;
+        const int n = s.read (buf, sizeof buf, false);
+        if (n <= 0) return;
+        req.append (buf, (size_t) n);
+    }
+    const auto body = req.substr (headEnd, contentLength);
     if (isSuspended && isSuspended()) { respond (s, 403, "text/plain; charset=utf-8", "Netzwerk ist übersteuert"); return; }
     const auto lineEnd = req.find ("\r\n");
     const auto first = req.substr (0, lineEnd);
@@ -167,6 +233,24 @@ void RemoteServer::serve (juce::StreamingSocket& s)
     if (method == "GET" && path == "/api/state")
     {
         respond (s, 200, "application/json; charset=utf-8", remote::stateJson (controller).dump());
+        return;
+    }
+    // Cue bearbeiten: GET /api/cue/<Nummer oder Kennung> liefert die Felder, POST /api/edit/<…> mit JSON ändert sie
+    if (method == "GET" && path.rfind ("/api/cue/", 0) == 0)
+    {
+        const auto f = remote::cueFields (controller, urlDecode (path.substr (9)));
+        if (f.is_null()) respond (s, 404, "application/json", "{\"error\":\"Cue nicht gefunden\"}");
+        else respond (s, 200, "application/json; charset=utf-8", f.dump());
+        return;
+    }
+    if (method == "POST" && path.rfind ("/api/edit/", 0) == 0)
+    {
+        const auto fields = nlohmann::json::parse (body, nullptr, false);
+        if (fields.is_discarded() || ! fields.is_object()) { respond (s, 400, "application/json", "{\"error\":\"JSON erwartet\"}"); return; }
+        bool denied = false;
+        const auto err = remote::editCue (controller, urlDecode (path.substr (10)), fields, denied);
+        if (err.empty()) respond (s, 200, "application/json; charset=utf-8", remote::cueFields (controller, urlDecode (path.substr (10))).dump());
+        else respond (s, denied ? 403 : 400, "application/json; charset=utf-8", nlohmann::json ({ { "error", err } }).dump());
         return;
     }
     if (method == "POST" && path.rfind ("/api/", 0) == 0)
