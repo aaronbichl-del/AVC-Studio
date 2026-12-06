@@ -8,6 +8,7 @@
   .row { display: flex; align-items: center; margin: 6px 0; }
   .row label { width: 96px; color: #9c9c9f; }
   .row input { flex: 1; background: #3d3d3d; color: #fff; border: 1px solid #555; border-radius: 3px; padding: 4px 6px; font: inherit; }
+  .row select { flex: 1; background: #3d3d3d; color: #fff; border: 1px solid #555; border-radius: 3px; padding: 4px 6px; font: inherit; }
   .row input[type=color] { flex: 0 0 48px; padding: 0; height: 24px; }
   .hint { color: #9c9c9f; font-size: 11px; margin: 4px 0 8px 96px; }
   .hidden { display: none; }
@@ -21,6 +22,20 @@
     <div class="row"><label for="cue">Cue-Nummer</label><input id="cue" placeholder="z. B. 12"></div>
   </div>
   <div id="colorRow" class="row hidden"><label for="color">Farbe</label><input id="color" type="color" value="#ff8a1f"></div>
+  <div id="paramRows" class="hidden">
+    <div class="row"><label for="param">Wert</label>
+      <select id="param">
+        <option value="level">Pegel</option>
+        <option value="translationX">Position X</option>
+        <option value="translationY">Position Y</option>
+        <option value="scale">Größe</option>
+        <option value="rotation">Drehung</option>
+        <option value="opacity">Deckkraft</option>
+      </select></div>
+    <div class="row"><label for="output">Ausgang</label><input id="output" placeholder="0 = Hauptpegel"></div>
+    <div class="row"><label for="step">Schritt</label><input id="step" placeholder="Standard"></div>
+    <div class="hint">Leere Cue-Nummer = Standby-Cue. Pegel in dB, Position in Pixeln, Größe und Deckkraft als Anteil (0,02 = 2 %).</div>
+  </div>
   <div id="oscRows" class="hidden">
     <div class="row"><label for="address">Adresse</label><input id="address" placeholder="/cue/5/start"></div>
     <div class="row"><label for="args">Werte</label><input id="args" placeholder='1 0.5 "Text"'></div>
@@ -28,7 +43,7 @@
   <div class="hint">In AVC Studio muss unter Einstellungen → Show Control „OSC“ eingeschaltet sein.</div>
 <script>
   let ws = null, uuid = "", settings = {};
-  const fields = ["host", "port", "cue", "color", "address", "args"];
+  const fields = ["host", "port", "cue", "color", "address", "args", "param", "output", "step"];
 
   function save () {
     for (const f of fields) settings[f] = document.getElementById (f).value;
@@ -41,7 +56,8 @@
     const action = JSON.parse (actionInfo);
     settings = (action.payload && action.payload.settings) || {};
     const kind = action.action.split (".").pop();
-    document.getElementById ("cueRows").classList.toggle ("hidden", ! kind.startsWith ("cue"));
+    document.getElementById ("cueRows").classList.toggle ("hidden", ! kind.startsWith ("cue") && kind !== "param");
+    document.getElementById ("paramRows").classList.toggle ("hidden", kind !== "param");
     document.getElementById ("colorRow").classList.toggle ("hidden", kind !== "cuestart");
     document.getElementById ("oscRows").classList.toggle ("hidden", kind !== "osc");
     for (const f of fields) if (settings[f] !== undefined) document.getElementById (f).value = settings[f];

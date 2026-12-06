@@ -19,6 +19,7 @@ Steuert AVC Studio mit einem Elgato Stream Deck (auch Stream Deck +, Mini, XL, M
 | Cue starten / stoppen / pausieren | einzelner Cue (Nummer einstellen) | Name, Zustand (läuft, wartet, pausiert, kaputt), Farbe |
 | Eigene OSC-Nachricht | beliebiger Befehl, z. B. `/cue/5/load 10` | |
 | Playhead (Drehregler, Stream Deck +) | drehen = Playhead, drücken/tippen = GO | Standby-Cue im Display |
+| Pegel / Geometrie (Drehregler, Stream Deck +) | drehen = Pegel (Haupt oder Ausgang n), Position X/Y, Größe, Drehung oder Deckkraft eines Cues (leere Nummer = Standby-Cue); drücken/tippen = Grundwert | Wert und Balken im Display |
 
 Jede Aktion hat die Felder *Rechner* (IP-Adresse, 127.0.0.1 = derselbe Rechner) und *OSC-Port*; so lässt sich
 AVC Studio auch auf einem anderen Rechner im Netz steuern. Ist AVC Studio nicht erreichbar, zeigen die Tasten

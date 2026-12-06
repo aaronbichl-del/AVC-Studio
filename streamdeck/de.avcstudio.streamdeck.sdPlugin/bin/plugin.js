@@ -239,6 +239,7 @@ const ACTIONS = {
     cuepause:  { press: (t, s) => s.cue && t.send (`/cue/${s.cue}/togglePause`) },
     osc:       { press: (t, s) => s.address && t.send (s.address, parseArgs (s.args)), label: "OSC", icon: () => ICONS.osc (C.accent) },
     playhead:  {}, // Drehregler (Stream Deck +)
+    param:     {}, // Drehregler: Pegel und Geometrie
 };
 
 function parseArgs (text) {
@@ -249,6 +250,49 @@ function parseArgs (text) {
         if (/^-?\d*\.\d+$/.test (a)) return parseFloat (a);
         return a;
     });
+}
+
+// --------------------------------------------------------------------------- Drehregler für Pegel und Geometrie
+
+// Eigenschaft: OSC-Pfad nach /cue/<n>/, Schritt je Raste, Grundwert (Drücken), Anzeige, Balken 0 … 100
+const PARAMS = {
+    level:        { path: (s) => `sliderLevel/${Math.max (0, parseInt (s.output, 10) || 0)}`, step: 1, reset: 0,
+                    title: (s) => (parseInt (s.output, 10) || 0) > 0 ? `Ausgang ${parseInt (s.output, 10)}` : "Pegel",
+                    show: (v) => v === null ? "−∞ dB" : `${fmt (v, 1)} dB`, bar: (v) => v === null ? 0 : (v + 60) / 72 * 100 },
+    translationX: { path: () => "translationX", step: 10, reset: 0, title: () => "Position X", show: (v) => `${fmt (v, 0)} px`, bar: (v) => 50 + v / 1920 * 50 },
+    translationY: { path: () => "translationY", step: 10, reset: 0, title: () => "Position Y", show: (v) => `${fmt (v, 0)} px`, bar: (v) => 50 + v / 1080 * 50 },
+    scale:        { path: () => "scaleX", step: 0.02, reset: 1, title: () => "Größe", show: (v) => `${fmt (v * 100, 0)} %`, bar: (v) => v / 2 * 100 },
+    rotation:     { path: () => "rotation", step: 1, reset: 0, title: () => "Drehung", show: (v) => `${fmt (v, 0)}°`, bar: (v) => 50 + v / 360 * 50 },
+    opacity:      { path: () => "opacity", step: 0.02, reset: 1, title: () => "Deckkraft", show: (v) => `${fmt (v * 100, 0)} %`, bar: (v) => v * 100 },
+};
+
+// Zahl mit deutschem Komma und echtem Minuszeichen
+function fmt (v, digits) { return Number (v).toFixed (digits).replace (".", ",").replace ("-", "−"); }
+
+function paramOf (settings) { return PARAMS[settings.param] || PARAMS.level; }
+function cueOf (settings) { return String (settings.cue || "").trim() || "playhead"; }
+function stepOf (settings, p) { const x = parseFloat (String (settings.step || "").replace (",", ".")); return x > 0 ? x : p.step; }
+
+// Antwort auf eine Abfrage: Zahl oder "-inf" (stumm)
+function paramValue (data) { return data === "-inf" || data === null || data === undefined ? null : Number (data); }
+
+function paramFeedback (settings, data) {
+    const p = paramOf (settings), v = paramValue (data);
+    const cue = cueOf (settings) === "playhead" ? "Standby" : `Cue ${cueOf (settings)}`;
+    if (data === undefined) return { title: `${cue} · ${p.title (settings)}`, value: "–", indicator: { value: 0 } };
+    return { title: `${cue} · ${p.title (settings)}`, value: p.show (v), indicator: { value: Math.round (Math.max (0, Math.min (100, p.bar (v)))) } };
+}
+
+// Drehen: relativ ändern (/+ oder /-), damit mehrere Regler und die Oberfläche sich nicht in die Quere kommen
+function paramRotate (t, settings, ticks) {
+    const p = paramOf (settings);
+    const amount = stepOf (settings, p) * Math.abs (ticks);
+    t.send (`/cue/${cueOf (settings)}/${p.path (settings)}/${ticks > 0 ? "+" : "-"}`, [amount]);
+}
+
+function paramReset (t, settings) {
+    const p = paramOf (settings);
+    t.send (`/cue/${cueOf (settings)}/${p.path (settings)}`, [p.reset]);
 }
 
 // --------------------------------------------------------------------------- Stream Deck
@@ -281,6 +325,12 @@ function refresh (ctx) {
     if (! c) return;
     const t = target (c.settings);
     const a = ACTIONS[c.kind] || {};
+    if (c.controller === "Encoder" && c.kind === "param") {
+        const p = paramOf (c.settings);
+        t.query (`/cue/${cueOf (c.settings)}/${p.path (c.settings)}`, (data) => setFeedback (ctx, paramFeedback (c.settings, data)));
+        if (! t.online) setFeedback (ctx, { title: "AVC Studio", value: "keine Verbindung", indicator: { value: 0 } });
+        return;
+    }
     if (c.controller === "Encoder") {
         // Drehregler: Standby-Cue im Display
         t.query ("/cue/playhead", (cue) => setFeedback (ctx, { title: "Playhead", value: cue ? `${cue.number ? cue.number + "  " : ""}${clip (cue.name, 16)}` : "Ende der Liste" }));
@@ -329,13 +379,15 @@ function handle (msg) {
             const c = contexts.get (ctx);
             if (! c) break;
             const t = target (c.settings), ticks = m.payload.ticks || 0;
+            if (c.kind === "param") { paramRotate (t, c.settings, ticks); setTimeout (() => refresh (ctx), 40); break; }
             for (let i = 0; i < Math.min (Math.abs (ticks), 10); ++i) t.send (ticks > 0 ? "/playhead/next" : "/playhead/previous");
             setTimeout (() => refresh (ctx), 60);
             break;
         }
         case "dialDown": case "touchTap": {
             const c = contexts.get (ctx);
-            if (c) target (c.settings).send ("/go");
+            if (c && c.kind === "param") paramReset (target (c.settings), c.settings);
+            else if (c) target (c.settings).send ("/go");
             setTimeout (() => refresh (ctx), 80);
             break;
         }
@@ -348,4 +400,4 @@ if (require.main === module) {
     setInterval (() => { for (const ctx of contexts.keys()) refresh (ctx); }, POLL_MS);
 }
 
-module.exports = { encodeOsc, decodeOsc, parseArgs, goImage, cueImage }; // für Tests
+module.exports = { encodeOsc, decodeOsc, parseArgs, goImage, cueImage, paramFeedback, paramRotate, paramReset }; // für Tests

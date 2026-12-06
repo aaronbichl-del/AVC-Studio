@@ -2,6 +2,7 @@
 #include "OscServer.h"
 
 #include "RemoteApi.h"
+#include <avc/CueProperties.h>
 #include "ShowController.h"
 
 #include <cmath>
@@ -215,6 +216,47 @@ bool OscServer::handleCue (const std::vector<juce::String>& parts, const OscMess
         return false;
     }
     if (action == "preview" || action == "audition") { controller.audition (id); return false; }
+
+    // Zahlen-Eigenschaften nach QLab (Pegel, Geometrie, Deckkraft): /cue/<n>/sliderLevel/0 [dB],
+    // /cue/<n>/translationX [px] …; mit /+ bzw. /- am Ende relativ ändern (für Drehregler)
+    {
+        std::vector<std::string> path;
+        for (size_t i = 2; i < parts.size(); ++i) path.push_back (parts[i].toStdString());
+        int sign = 0;
+        if (path.size() >= 2 && (path.back() == "+" || path.back() == "-"))
+        {
+            sign = path.back() == "+" ? 1 : -1;
+            path.pop_back();
+        }
+        std::optional<double> current;
+        {
+            ShowController::Guard g (controller.modelLock());
+            if (const Cue* c = controller.workspace().find (id)) current = getCueProperty (*c, path);
+        }
+        if (current)
+        {
+            if (m.args.empty() && sign == 0)
+            {
+                data = std::isinf (*current) ? "\"-inf\"" : nlohmann::json (*current).dump();
+                return true;
+            }
+            if (m.args.empty()) { status = "error"; return true; }
+            double value = m.args[0].asNumber();
+            if (sign != 0)
+            {
+                const bool level = path[0] == "sliderLevel" || path[0] == "level";
+                value = (std::isinf (*current) && level ? -60.0 : *current) + sign * value;
+            }
+            bool ok = false;
+            static const char dialMerge = 0; // schnelle Folgen (Drehregler) ergeben einen Rückgängig-Schritt
+            controller.edit (u8 ("OSC: ") + parts[2], [&] (Workspace& w)
+            {
+                if (Cue* c = w.find (id)) ok = setCueProperty (*c, path, value);
+            }, &dialMerge);
+            if (! ok) status = "error";
+            return false;
+        }
+    }
 
     // Eigenschaften: ohne Argument abfragen, mit Argument setzen
     const auto prop = action.toStdString();

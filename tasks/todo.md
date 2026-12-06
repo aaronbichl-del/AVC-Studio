@@ -124,7 +124,7 @@ Reihenfolge: kleine Lücken zuerst, je Punkt Test + CI-Prüfung, dann Download-O
 - [x] H NDI senden (je Stage, Video-Stages → NDI-Ausgang) und empfangen (Kamera-Cue, Gerät „ndi:Name“); Laufzeit wird dynamisch geladen; mit NDI-Attrappe geprüft, offen: Test mit echter NDI-Laufzeit unter Windows, NDI-Ton
 - [x] I Workspace-Abgleich mit dem Backup-Rechner: jede Änderung geht per TCP (OSC-Port + 1) an den Backup, der sie ohne Anhalten laufender Cues übernimmt, in seine Datei sichert und seine Backup-Rolle behält; nach Verbindungsabbruch wird der Stand erneut geschickt – Tests (Rahmen, TCP, Neustart) und Live-Probe geprüft. Gemeinsames Bearbeiten an mehreren Rechnern gleichzeitig bleibt offen.
 - [x] J Lasttest (tests/LoadTests.h): 50 Stereo-Audio-Cues mit Rate/SRC auf 16 Ausgängen = 15 % Echtzeit auf 2 Kernen; 4 × 1080p30 gleichzeitig: 0 von 916 Abfragen zu spät. Messung auf dem Show-Rechner unter Windows steht noch aus.
-- [ ] K Stream Deck: Drehregler für Pegel und Geometrie
+- [x] K Stream Deck: Drehregler „Pegel / Geometrie“ (Pegel je Ausgang, Position, Größe, Drehung, Deckkraft; drücken = Grundwert) über neue QLab-kompatible OSC-Eigenschaften inkl. relativ /+ /- – Kerntest, OSC-Live-Probe und Plugin gegen laufende App geprüft
 - [ ] L Bedienung und Aufbau so nah an QLab 5 wie rechtlich möglich (Fensteraufbau, Tastenkürzel, Spalten, Inspector-Reiter, Abläufe; keine Namen, Logos, Symbole oder Grafiken von Figure 53)
 - [ ] M Wünsche aus der QLab-Gemeinde (Auftrag 05.12., 22:11):
   - [x] Browser als Video-Eingang: Kamera-Cue → Webseite (web:URL), kopfloses Edge/Chrome über DevTools, Alpha erhalten, Ton über das Standard-Audiogerät von Windows – Test und Live-Bild geprüft

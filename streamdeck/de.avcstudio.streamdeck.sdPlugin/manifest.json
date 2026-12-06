@@ -211,13 +211,37 @@
         }
       },
       "PropertyInspectorPath": "pi/settings.html"
+    },
+    {
+      "UUID": "de.avcstudio.streamdeck.param",
+      "Name": "Pegel / Geometrie (Drehregler)",
+      "Tooltip": "Drehen ändert Pegel, Position, Größe, Drehung oder Deckkraft eines Cues, Drücken setzt zurück (Stream Deck +)",
+      "Icon": "imgs/actions/param",
+      "States": [
+        {
+          "Image": "imgs/actions/param-key"
+        }
+      ],
+      "Controllers": [
+        "Encoder"
+      ],
+      "Encoder": {
+        "layout": "$B1",
+        "Icon": "imgs/actions/param",
+        "TriggerDescription": {
+          "Rotate": "Wert ändern",
+          "Push": "Zurücksetzen",
+          "Touch": "Zurücksetzen"
+        }
+      },
+      "PropertyInspectorPath": "pi/settings.html"
     }
   ],
   "Author": "AVC Studio",
   "Category": "AVC Studio",
   "CategoryIcon": "imgs/category",
   "CodePath": "bin/plugin.js",
-  "Description": "Steuert AVC Studio: GO mit Standby-Anzeige, STOP, Pause, Playhead, einzelne Cues und eigene OSC-Nachrichten.",
+  "Description": "Steuert AVC Studio: GO mit Standby-Anzeige, STOP, Pause, Playhead, einzelne Cues, Pegel und Geometrie per Drehregler und eigene OSC-Nachrichten.",
   "Icon": "imgs/plugin",
   "Name": "AVC Studio",
   "Nodejs": {

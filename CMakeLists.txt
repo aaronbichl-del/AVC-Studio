@@ -23,6 +23,7 @@ add_library(avc_core STATIC
     core/avc/Types.cpp core/avc/Types.h
     core/avc/Timing.cpp core/avc/Timing.h
     core/avc/Cue.cpp core/avc/Cue.h
+    core/avc/CueProperties.cpp core/avc/CueProperties.h
     core/avc/Workspace.cpp core/avc/Workspace.h
     core/avc/Engine.cpp core/avc/Engine.h
     core/avc/LightCommand.cpp core/avc/LightCommand.h

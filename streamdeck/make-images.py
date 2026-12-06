@@ -21,8 +21,9 @@ GLYPHS = {
     "cuepause": lambda c: f'<rect x="10" y="20" width="80" height="60" rx="10" fill="none" stroke="{c}" stroke-width="7"/><rect x="36" y="36" width="10" height="28" fill="{c}"/><rect x="54" y="36" width="10" height="28" fill="{c}"/>',
     "osc":      lambda c: f'<text x="50" y="62" font-family="Courier" font-weight="bold" font-size="34" fill="{c}" text-anchor="middle">OSC</text>',
     "playhead": lambda c: f'<circle cx="50" cy="50" r="34" fill="none" stroke="{c}" stroke-width="8"/><path d="M42 34 L66 50 L42 66 Z" fill="{c}"/>',
+    "param":    lambda c: f'<circle cx="50" cy="50" r="34" fill="none" stroke="{c}" stroke-width="8" stroke-dasharray="160 60" transform="rotate(130 50 50)"/><line x1="50" y1="50" x2="70" y2="28" stroke="{c}" stroke-width="8" stroke-linecap="round"/>',
 }
-KEY_COLOURS = { "go": ACCENT, "stop": RED, "hardstop": RED, "pause": BLUE, "resume": GREEN, "osc": ACCENT, "playhead": ACCENT }
+KEY_COLOURS = { "go": ACCENT, "stop": RED, "hardstop": RED, "pause": BLUE, "resume": GREEN, "osc": ACCENT, "playhead": ACCENT, "param": ACCENT }
 
 def render (svg, path, size):
     with tempfile.NamedTemporaryFile ("w", suffix = ".svg", delete = False) as f:

@@ -5,6 +5,7 @@
 
 #include "avc/Engine.h"
 #include "avc/CueTools.h"
+#include "avc/CueProperties.h"
 #include "avc/MidiFilePlayback.h"
 #include "avc/Osc.h"
 #include "avc/StageMath.h"
@@ -1420,4 +1421,43 @@ TEST_CASE ("Backup-Spiegelung und einfache Oberfläche werden gespeichert")
     CHECK_FALSE (r->settings.control.backupEnabled);
     CHECK (r->settings.control.backupHost == local.backupHost);
     CHECK (r->settings.control.oscPort == 54000);
+}
+
+TEST_CASE ("Cue-Eigenschaften: Pegel und Geometrie nach QLab-Namen lesen und setzen")
+{
+    Cue a;
+    a.type = CueType::Audio;
+    CHECK (*getCueProperty (a, { "sliderLevel", "0" }) == 0.0);
+    CHECK (*getCueProperty (a, { "sliderLevel", "3" }) == 0.0); // nicht gesetzter Ausgang
+    REQUIRE (setCueProperty (a, { "sliderLevel", "0" }, -6.0));
+    CHECK (a.audio.mainDb == -6.0);
+    REQUIRE (setCueProperty (a, { "level", "0", "2" }, 20.0));
+    CHECK (a.audio.outputDb.size() == 2);
+    CHECK (a.audio.outputDb[1] == 12.0); // begrenzt
+    CHECK (a.audio.outputDb[0] == 0.0);
+    REQUIRE (setCueProperty (a, { "sliderLevel" }, -70.0));
+    CHECK (a.audio.mainDb == kSilentDb);
+    CHECK_FALSE (setCueProperty (a, { "opacity" }, 0.5));   // Audio hat keine Deckkraft
+    CHECK_FALSE (setCueProperty (a, { "sliderLevel", "x" }, 0.0));
+    CHECK_FALSE (getCueProperty (a, { "translationX" }).has_value());
+
+    Cue v;
+    v.type = CueType::Video;
+    REQUIRE (setCueProperty (v, { "translationX" }, 120.0));
+    REQUIRE (setCueProperty (v, { "rotation" }, 370.0));
+    REQUIRE (setCueProperty (v, { "opacity" }, 2.0));
+    REQUIRE (setCueProperty (v, { "scaleX" }, 0.5));
+    CHECK (v.video.geometry.translateX == 120.0);
+    CHECK (v.video.geometry.rotateZ == doctest::Approx (10.0));
+    CHECK (v.video.opacity == 1.0);
+    CHECK (v.video.geometry.scaleY == 0.5); // Seitenverhältnis gesperrt
+    v.video.geometry.lockAspect = false;
+    REQUIRE (setCueProperty (v, { "scaleY" }, 2.0));
+    CHECK (v.video.geometry.scaleX == 0.5);
+    CHECK (*getCueProperty (v, { "scaleY" }) == 2.0);
+
+    Cue t;
+    t.type = CueType::Text;
+    REQUIRE (setCueProperty (t, { "translationY" }, -40.0));
+    CHECK (t.text.geometry.translateY == -40.0);
 }
