@@ -124,12 +124,34 @@ BrowserPage::BrowserPage (const std::string& url, int w, int h) : width (std::ma
 BrowserPage::~BrowserPage()
 {
     ws.reset();
+    // Browser ordentlich beenden (beendet auch alle Unterprozesse); nur den Startprozess abzuschießen
+    // ließe Chrome/Edge weiterlaufen und das Profil gesperrt
+    if (devtoolsPort > 0 && process.isRunning())
+    {
+        WebSocket browser;
+        if (browser.connect (devtoolsPort, browserPath))
+            browser.sendText ("{\"id\":1,\"method\":\"Browser.close\",\"params\":{}}");
+        process.waitForProcessToFinish (3000);
+    }
     process.kill();
-    if (profile.exists()) profile.deleteRecursively();
+    // Profil löschen; gesperrte Dateien (Windows) brauchen einen Moment
+    for (int i = 0; i < 20 && profile.exists(); ++i)
+        if (! profile.deleteRecursively()) juce::Thread::sleep (100);
+}
+
+// Profile früherer Abstürze aufräumen (älter als ein Tag)
+static void removeStaleProfiles ()
+{
+    const auto temp = juce::File::getSpecialLocation (juce::File::tempDirectory);
+    const auto cutoff = juce::Time::getCurrentTime() - juce::RelativeTime::days (1);
+    for (auto& dir : temp.findChildFiles (juce::File::findDirectories, false, "avc-web-*"))
+        if (dir.getLastModificationTime() < cutoff)
+            dir.deleteRecursively();
 }
 
 bool BrowserPage::start (const std::string& url)
 {
+    removeStaleProfiles();
     const auto browser = findBrowser();
     if (browser == juce::File())
     {
@@ -165,8 +187,10 @@ bool BrowserPage::start (const std::string& url)
         error = "Browser antwortet nicht (DevTools)";
         return false;
     }
+    devtoolsPort = lines[0].trim().getIntValue();
+    browserPath = lines[1].trim();
     ws = std::make_unique<WebSocket>();
-    if (! ws->connect (lines[0].trim().getIntValue(), lines[1].trim()))
+    if (! ws->connect (devtoolsPort, browserPath))
     {
         error = "Keine Verbindung zum Browser";
         return false;

@@ -59,6 +59,7 @@ und unterstützt ASIO-Audiogeräte.
 
 **Licht**
 - Art-Net und sACN (E1.31), Licht-Patch mit Scheinwerfern und Parametern
+- Licht-Bibliothek mit eingebauten Gerätetypen, Auto-Patch, Gruppen; Import von Gerätedateien (GDTF und Open Fixture Library)
 - Licht-Cues mit Befehlszeile (`1-4 @ 50`, `Front blau = 100`, `alle @ 0`), Fadezeit und Kurve
 - Licht-Dashboard mit Fadern, Werte als Licht-Cue speichern
 

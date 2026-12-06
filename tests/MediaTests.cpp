@@ -10,6 +10,7 @@
 #include "LightTests.h"
 #include "SyncTests.h"
 #include "LoadTests.h"
+#include "LightImportTests.h"
 
 int main (int argc, char** argv)
 {

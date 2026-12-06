@@ -59,7 +59,11 @@ private:
     juce::ToggleButton artnet, sacn;
     juce::Label hostLabel, help, groupHelp, typeHelp, status;
     juce::TextEditor host, fixtures, groups, types;
-    juce::ComboBox library;              // eingebaute Gerätetypen: Auswahl fügt eine Patch-Zeile ein
+    juce::ComboBox library;              // Gerätetypen (eigene und eingebaute): Auswahl fügt eine Patch-Zeile ein
+    std::vector<LightDefinition> libraryItems;
     juce::TextButton applyButton;
+    juce::TextButton importButton;       // Gerätedatei (GDTF, Open Fixture Library) als eigene Gerätetypen einlesen
+    std::unique_ptr<juce::FileChooser> chooser;
+    void importFixtures ();
 };
 } // namespace avc::ui

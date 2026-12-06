@@ -37,6 +37,8 @@ private:
     std::string error;
     juce::ChildProcess process;
     juce::File profile;
+    int devtoolsPort = 0;          // für Browser.close beim Beenden
+    juce::String browserPath;
     std::unique_ptr<WebSocket> ws;
     juce::String session;
     bool screencast = false, lastWasError = false, gotScreencastFrame = false;

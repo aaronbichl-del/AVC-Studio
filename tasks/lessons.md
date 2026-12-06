@@ -31,3 +31,5 @@
 - Chrome kopflos: `--default-background-color` schließt die Startseite; Screencast/Bildschirmfoto erst nach `Page.loadEventFired`; Bildschirmfotos sind vormultipliziert.
 - Tests mit externen Programmen (Edge/Chrome) brauchen auf CI-Rechnern großzügige Startzeiten (Erststart eines frischen Profils > 10 s); Dateien, die ein anderer Prozess schreibt, erst bei vollständigem Inhalt lesen.
 - Startbildschirm: Blockierende Arbeit auf dem Nachrichten-Thread nie während einer laufenden Animation starten. Erst die Einblendung abspielen, dann laden und die Animationsuhr um die Ladezeit anhalten, damit nichts springt.
+- Kindprozesse (Chrome/Edge) über ihre eigene Schnittstelle beenden (Browser.close), nicht nur den Startprozess abschießen – sonst bleiben Unterprozesse und gesperrte Temp-Ordner zurück. Nach Tests prüfen, ob Temp-Ordner und Prozesse verschwunden sind.
+- Oberflächen-Abläufe unter Xvfb lassen sich mit XTest per ctypes klicken (/tmp/xclick/xclick.py); Tastatur braucht ohne Fenstermanager XSetInputFocus.

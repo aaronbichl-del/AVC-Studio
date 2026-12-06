@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 #include "LightViews.h"
+#include "light/FixtureImport.h"
 
 #include <avc/LightLibrary.h>
 
@@ -149,7 +150,7 @@ LightPatchEditor::LightPatchEditor (app::ShowController& c) : controller (c)
                       "z. B.  1; 0; 1; Dimmer   ·   11; 0; 20; Dimmer RGBW; 8   ·   Spot; 1; 1; pan, tilt, intensity"),
                   juce::dontSendNotification);
     groupHelp.setText (tr ("Gruppen:  Name = Scheinwerfer (z. B.  Front = 1-4, 7)"), juce::dontSendNotification);
-    typeHelp.setText (tr ("Eigene Gerätetypen:  Name: Kanal, Kanal, …"), juce::dontSendNotification);
+    typeHelp.setText (tr ("Eigene Typen"), juce::dontSendNotification);
     for (auto* l : { &help, &groupHelp, &typeHelp }) l->setColour (juce::Label::textColourId, colours::textDim);
     host.setFont (uiFont (15.0f));
     for (auto* ed : { &fixtures, &groups, &types })
@@ -159,14 +160,11 @@ LightPatchEditor::LightPatchEditor (app::ShowController& c) : controller (c)
         ed->setFont (monoFont (14.0f));
     }
     library.setTextWhenNothingSelected (tr ("Gerätetyp aus der Bibliothek einfügen …"));
-    int id = 1;
-    for (auto& d : builtinLightDefinitions())
-        library.addItem (juce::String::fromUTF8 (d.name.c_str()) + "  (" + juce::String ((int) d.channels.size()) + tr (" Kanäle)"), id++);
     library.onChange = [this]
     {
-        const int k = library.getSelectedItemIndex();
-        if (k < 0) return;
-        const auto& d = builtinLightDefinitions()[(size_t) k];
+        const int k = library.getSelectedId() - 1;
+        if (k < 0 || k >= (int) libraryItems.size()) return;
+        const auto& d = libraryItems[(size_t) k];
         auto text = fixtures.getText();
         if (text.isNotEmpty() && ! text.endsWithChar ('\n')) text << "\n";
         text << tr ("Name") << "; 0; 1; " << juce::String::fromUTF8 (d.name.c_str()) << "; 1\n";
@@ -174,11 +172,14 @@ LightPatchEditor::LightPatchEditor (app::ShowController& c) : controller (c)
         fixtures.moveCaretToEnd();
         library.setSelectedId (0, juce::dontSendNotification);
     };
+    importButton.setButtonText (tr ("Gerätedatei importieren …"));
+    importButton.setTooltip (tr ("GDTF-Datei (.gdtf) oder Gerät der Open Fixture Library (.json); jeder DMX-Modus wird ein Gerätetyp"));
+    importButton.onClick = [this] { importFixtures(); };
     applyButton.setButtonText (tr ("Übernehmen"));
     applyButton.onClick = [this] { apply(); };
     status.setColour (juce::Label::textColourId, colours::textDim);
     for (juce::Component* comp : std::initializer_list<juce::Component*> { &artnet, &sacn, &hostLabel, &help, &groupHelp, &typeHelp, &status,
-                                                                            &host, &fixtures, &groups, &types, &library, &applyButton })
+                                                                            &host, &fixtures, &groups, &types, &library, &applyButton, &importButton })
         addAndMakeVisible (*comp);
     load();
 }
@@ -213,6 +214,15 @@ void LightPatchEditor::load ()
         gt << juce::String::fromUTF8 (gr.name.c_str()) << " = " << m.joinIntoString (", ") << "\n";
     }
     groups.setText (gt, false);
+    // Auswahlliste: eigene (auch importierte) Typen zuerst, dann die eingebauten
+    library.clear (juce::dontSendNotification);
+    libraryItems = l.definitions;
+    libraryItems.insert (libraryItems.end(), builtinLightDefinitions().begin(), builtinLightDefinitions().end());
+    for (size_t i = 0; i < libraryItems.size(); ++i)
+    {
+        if (i == l.definitions.size() && i > 0) library.addSeparator();
+        library.addItem (juce::String::fromUTF8 (libraryItems[i].name.c_str()) + "  (" + juce::String ((int) libraryItems[i].channels.size()) + tr (" Kanäle)"), (int) i + 1);
+    }
     juce::String tt;
     for (auto& d : l.definitions)
     {
@@ -357,6 +367,43 @@ void LightPatchEditor::apply ()
     status.setColour (juce::Label::textColourId, colours::textDim);
 }
 
+void LightPatchEditor::importFixtures ()
+{
+    chooser = std::make_unique<juce::FileChooser> (tr ("Lichtgeräte-Datei importieren"), juce::File(), "*.gdtf;*.json");
+    chooser->launchAsync (juce::FileBrowserComponent::openMode | juce::FileBrowserComponent::canSelectFiles
+                              | juce::FileBrowserComponent::canSelectMultipleItems,
+        [this, safe = juce::Component::SafePointer<LightPatchEditor> (this)] (const juce::FileChooser& fc)
+        {
+            if (safe == nullptr) return;
+            juce::String added, errors;
+            int count = 0;
+            for (auto& file : fc.getResults())
+            {
+                std::string err;
+                for (auto& d : media::importFixtureFile (file, err))
+                {
+                    juce::StringArray ch;
+                    for (auto& c : d.channels) ch.add (juce::String::fromUTF8 (c.c_str()));
+                    // „:“ und „;“ trennen in den Textfeldern – im Namen ersetzen
+                    const auto name = juce::String::fromUTF8 (d.name.c_str()).replaceCharacter (':', '-').replaceCharacter (';', ',');
+                    added << name << ": " << ch.joinIntoString (", ") << "\n";
+                    ++count;
+                }
+                if (! err.empty()) errors << file.getFileName() << ": " << juce::String::fromUTF8 (err.c_str()) << "  ";
+            }
+            if (count > 0)
+            {
+                auto text = types.getText();
+                if (text.isNotEmpty() && ! text.endsWithChar ('\n')) text << "\n";
+                types.setText (text + added, false);
+            }
+            status.setText (count > 0 ? juce::String (count) + tr (" Gerätetypen eingelesen – mit „Übernehmen“ speichern. ") + errors
+                                      : errors.isEmpty() ? juce::String() : errors,
+                            juce::dontSendNotification);
+            status.setColour (juce::Label::textColourId, count > 0 ? colours::textDim : colours::broken);
+        });
+}
+
 void LightPatchEditor::resized ()
 {
     auto r = getLocalBounds().reduced (12);
@@ -381,7 +428,9 @@ void LightPatchEditor::resized ()
     groupHelp.setBounds (right.removeFromTop (40));
     auto half = right.removeFromTop (right.getHeight() / 2);
     groups.setBounds (half.withTrimmedBottom (6));
-    typeHelp.setBounds (right.removeFromTop (30));
+    auto typeRow = right.removeFromTop (30);
+    importButton.setBounds (typeRow.removeFromRight (200).reduced (0, 2));
+    typeHelp.setBounds (typeRow);
     types.setBounds (right);
 }
 } // namespace avc::ui

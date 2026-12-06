@@ -102,7 +102,8 @@ set(AVC_MEDIA_SOURCES
     media/video/Spout.cpp media/video/Spout.h
     media/video/BrowserSource.cpp media/video/BrowserSource.h
     media/video/VideoEngine.cpp media/video/VideoEngine.h
-    media/light/DmxEngine.cpp media/light/DmxEngine.h)
+    media/light/DmxEngine.cpp media/light/DmxEngine.h
+    media/light/FixtureImport.cpp media/light/FixtureImport.h)
 
 # Spout (nur Windows): SpoutDX aus dem freien Spout-SDK (BSD-2) als statische Bibliothek mit unseren Compiler-Einstellungen
 # (das Spout-eigene CMake stellt global auf /MT um und passt nicht zu JUCE)
