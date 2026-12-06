@@ -7,6 +7,9 @@
 #include <cmath>
 
 #if JUCE_WINDOWS
+ #ifndef NOMINMAX
+  #define NOMINMAX // sonst überdeckt windows.h std::min/std::max
+ #endif
  #include <windows.h>
  #include <sapi.h>
  #pragma comment (lib, "sapi.lib")
@@ -29,7 +32,7 @@ media::AudioDataPtr chime ()
         const double t = i / d->sampleRate;
         const double f = t < 0.45 ? 988.0 : 784.0; // H5, G5
         const double local = t < 0.45 ? t : t - 0.45;
-        const double env = std::exp (-local * 6.0) * std::min (1.0, local * 200.0);
+        const double env = std::exp (-local * 6.0) * (std::min) (1.0, local * 200.0);
         d->samples.setSample (0, i, (float) (0.35 * env * std::sin (2.0 * juce::MathConstants<double>::pi * f * t)));
     }
     return d;

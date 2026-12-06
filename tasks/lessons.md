@@ -33,3 +33,4 @@
 - Startbildschirm: Blockierende Arbeit auf dem Nachrichten-Thread nie während einer laufenden Animation starten. Erst die Einblendung abspielen, dann laden und die Animationsuhr um die Ladezeit anhalten, damit nichts springt.
 - Kindprozesse (Chrome/Edge) über ihre eigene Schnittstelle beenden (Browser.close), nicht nur den Startprozess abschießen – sonst bleiben Unterprozesse und gesperrte Temp-Ordner zurück. Nach Tests prüfen, ob Temp-Ordner und Prozesse verschwunden sind.
 - Oberflächen-Abläufe unter Xvfb lassen sich mit XTest per ctypes klicken (/tmp/xclick/xclick.py); Tastatur braucht ohne Fenstermanager XSetInputFocus.
+- Unter Windows: Vor `#include <windows.h>` immer `NOMINMAX` setzen (und `(std::min)` schreiben), sonst bricht `std::min/std::max` – unter Linux fällt das nicht auf. Windows-spezifischen Code nach dem Push immer am CI-Ergebnis prüfen.
