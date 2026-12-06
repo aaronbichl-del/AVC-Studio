@@ -142,7 +142,7 @@ Reihenfolge: kleine Lücken zuerst, je Punkt Test + CI-Prüfung, dann Download-O
   - [x] Lichtgeräte-Dateien importieren: GDTF (.gdtf) und Open Fixture Library (.json), jeder DMX-Modus ein Gerätetyp, Fein-Kanäle und ungenutzte Kanäle; importierte Typen in der Auswahlliste – Tests und Ablauf in der Oberfläche (Klicks über XTest) geprüft
   - [x] Bearbeiten über die Browser-Fernbedienung: Stift je Cue öffnet ein Blatt (Nummer, Name, Notizen, Pre-/Post-Wait, Dauer, Fortsetzen, Pegel, Bildgeometrie, Farbe, Aktiviert, Markiert); im Show-Modus gesperrt; Rückgängig wie jede Bearbeitung – Kerntest, API mit curl und Seite im Handy-Format (Chrome) geprüft
 
-- [ ] O Nützliches über QLab hinaus (Auftrag 06.12., 06:27 – „alles“):
+- [x] O Nützliches über QLab hinaus (Auftrag 06.12., 06:27 – „alles“):
   - [x] O1 Vorab-Prüfung (Werkzeuge → Vorab-Prüfung, Strg+Umschalt+P): Ampel mit Audiogerät(en), Dateien, Zielen, Bildschirmen, NDI/Spout, Licht, MIDI-Eingang, Backup (TCP), Speicherstand, Plattenplatz, Show-Modus – per Bildschirmfoto geprüft
   - [x] O2 Show-Protokoll: GO, Stopp, Pause, Cue-Befehle mit Uhrzeit (ms), Quelle (Bedienung, OSC, MIDI, Timecode, Uhrzeit, Script, Fernbedienung) und Fehler; laufend als CSV (Excel-tauglich) in „Show-Protokolle“ neben dem Workspace, eine Datei je Tag; Datei → Show-Protokolle öffnen – live per OSC geprüft
   - [x] O3 Medien einsammeln: gab es schon (Status → „Workspace mit Medien sammeln …“), jetzt auch mit Masken der Video-Ausgänge
@@ -153,7 +153,7 @@ Reihenfolge: kleine Lücken zuerst, je Punkt Test + CI-Prüfung, dann Download-O
   - [x] O8 Ab hier proben (Wiedergabe, Strg+Umschalt+G): alles stoppen, Licht von null, alle Licht-Cues davor sofort (Tracking), nicht gestoppte Endlos-Cues starten, Fades darauf sofort am Ziel, ohne Folge-Cues; Playhead auf den Cue. Nebenbei: „Laden auf Zeit“ setzt Fades und Licht jetzt an der richtigen Stelle fort – Kern-, Licht- und Live-Test
   - [x] O9 Automatische Übernahme: Hauptrechner sendet alle 250 ms /avc/heartbeat; Backup ist stumm (Ton weich, Art-Net/sACN aus), solange Lebenszeichen kommen; bleiben sie länger als die eingestellte Zeit aus, übernimmt er (Meldung, Statuszeile rot, Protokoll); zurück nur per Knopf; ohne Lebenszeichen bleibt er hörbar – Audio-Test und Live-Ablauf geprüft
   - [x] O10 Talkback-Ansagen: Cue-Feld „Ansage“ wird gesprochen, sobald der Cue Standby wird, über den Patch unter Einstellungen → Workspace → „Ansagen über“; Windows-Sprachausgabe (SAPI), sonst Hinweiston; Synthese im Hintergrund mit Zwischenspeicher – Ablauf mit Hinweiston unter Linux geprüft, Sprache nur unter Windows prüfbar
-  - [ ] O11 Video über die Grafikkarte (HAP)
+  - [x] O11 HAP über die Grafikkarte: eigener Rahmenleser (Snappy, Stücke, unkomprimiert), DXT-Blöcke gehen unverändert als S3TC-Textur auf die Grafikkarte, HAP Q per YCoCg-Shader; HAP Q Alpha/HAP R über FFmpeg; ohne S3TC entpackt der Prozessor – Vergleich mit FFmpeg (5 Testdateien), Decoder-Test und Bühnenbild (GPU- und Prozessor-Weg) geprüft
 
 ## Spätere Stufen
 

@@ -9,6 +9,7 @@
 #include <avc/StageMath.h>
 #include "video/Ndi.h"
 #include "video/Spout.h"
+#include "video/Hap.h"
 
 using namespace juce::gl;
 
@@ -42,6 +43,7 @@ uniform vec4 blend;   // Ausgabe: weiche Kanten links, rechts, oben, unten (Ante
 uniform float blendGamma;
 uniform float maskOn;
 uniform sampler2D mask;
+uniform float ycocg;  // HAP Q: Textur enthält YCoCg (R = Co, G = Cg, B = Skalierung, A = Y)
 float edgeRamp (float t)
 {
     t = clamp (t, 0.0, 1.0);
@@ -70,6 +72,13 @@ void main()
         return;
     }
     if (mode < 0) { gl_FragColor = vec4 (s.rgb, 1.0); return; }
+    if (ycocg > 0.5)
+    {
+        float scale = s.b * (255.0 / 8.0) + 1.0;
+        float co = (s.r - 0.50196078431) / scale;
+        float cg = (s.g - 0.50196078431) / scale;
+        s = vec4 (s.a + co - cg, s.a + cg, s.a - co - cg, 1.0);
+    }
     vec3 col = s.rgb;
     if (tint.a > 0.5) col = vec3 (1.0) - col;
     col = (col - 0.5) * fx.y + 0.5 + fx.x;
@@ -254,6 +263,7 @@ struct StageView::Gpu
     {
         GLuint id = 0;
         int w = 0, h = 0;
+        int compressed = 0;  // hap::Texture der hochgeladenen Daten (0 = RGBA)
         std::uint64_t version = 0;
         bool used = false;
     };
@@ -261,7 +271,7 @@ struct StageView::Gpu
     std::unique_ptr<juce::OpenGLShaderProgram> shader;
     std::unique_ptr<juce::OpenGLShaderProgram::Attribute> aPos, aUv;
     std::unique_ptr<juce::OpenGLShaderProgram::Uniform> uSrc, uBg, uBgSize, uOpacity, uMode, uFx, uTint;
-    std::unique_ptr<juce::OpenGLShaderProgram::Uniform> uRegion, uBlend, uBlendGamma, uMaskOn, uMask;
+    std::unique_ptr<juce::OpenGLShaderProgram::Uniform> uRegion, uBlend, uBlendGamma, uMaskOn, uMask, uYcocg;
     Tex maskTex, patternTex;
     GLuint vbo = 0;
     juce::OpenGLFrameBuffer fb[2];
@@ -275,16 +285,50 @@ struct StageView::Gpu
             glGenTextures (1, &t.id);
         glBindTexture (GL_TEXTURE_2D, t.id);
         glPixelStorei (GL_UNPACK_ALIGNMENT, 1);
-        if (t.w != w || t.h != h)
+        if (t.w != w || t.h != h || t.compressed != 0)
         {
             glTexImage2D (GL_TEXTURE_2D, 0, GL_RGBA, w, h, 0, GL_RGBA, GL_UNSIGNED_BYTE, rgba);
             glTexParameteri (GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
             glTexParameteri (GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
             t.w = w;
             t.h = h;
+            t.compressed = 0;
         }
         else
             glTexSubImage2D (GL_TEXTURE_2D, 0, 0, 0, w, h, GL_RGBA, GL_UNSIGNED_BYTE, rgba);
+    }
+
+    bool s3tc = false; // Grafikkarte kann DXT-Texturen (fast immer); sonst entpackt der Prozessor
+    std::vector<std::uint8_t> scratch;
+
+    // HAP: DXT-Blöcke direkt hochladen (keine Entpackung auf dem Prozessor)
+    void uploadCompressed (Tex& t, int w, int h, int kind, const std::vector<std::uint8_t>& blocks)
+    {
+        const auto tex = (avc::media::hap::Texture) kind;
+        if (! s3tc)
+        {
+            scratch.resize ((size_t) w * (size_t) h * 4);
+            avc::media::hap::toRgba (tex, blocks.data(), w, h, scratch.data());
+            upload (t, w, h, scratch.data());
+            t.compressed = 0; // schon in RGB umgerechnet
+            return;
+        }
+        constexpr GLenum dxt1 = 0x83F0, dxt5 = 0x83F3; // GL_COMPRESSED_RGB_S3TC_DXT1_EXT, GL_COMPRESSED_RGBA_S3TC_DXT5_EXT
+        const GLenum fmt = tex == avc::media::hap::Texture::Dxt1 ? dxt1 : dxt5;
+        if (t.id == 0)
+            glGenTextures (1, &t.id);
+        glBindTexture (GL_TEXTURE_2D, t.id);
+        if (t.w != w || t.h != h || t.compressed != kind)
+        {
+            glCompressedTexImage2D (GL_TEXTURE_2D, 0, fmt, w, h, 0, (GLsizei) blocks.size(), blocks.data());
+            glTexParameteri (GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
+            glTexParameteri (GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
+            t.w = w;
+            t.h = h;
+            t.compressed = kind;
+        }
+        else
+            glCompressedTexSubImage2D (GL_TEXTURE_2D, 0, 0, 0, w, h, fmt, (GLsizei) blocks.size(), blocks.data());
     }
 
     void draw (const Vertex v[4])
@@ -405,6 +449,11 @@ void StageView::newOpenGLContextCreated ()
     gpu->uOpacity = std::make_unique<juce::OpenGLShaderProgram::Uniform> (*gpu->shader, "opacity");
     gpu->uFx = std::make_unique<juce::OpenGLShaderProgram::Uniform> (*gpu->shader, "fx");
     gpu->uTint = std::make_unique<juce::OpenGLShaderProgram::Uniform> (*gpu->shader, "tint");
+    gpu->uYcocg = std::make_unique<juce::OpenGLShaderProgram::Uniform> (*gpu->shader, "ycocg");
+    gpu->s3tc = juce::OpenGLHelpers::isExtensionSupported ("GL_EXT_texture_compression_s3tc")
+                && juce::SystemStats::getEnvironmentVariable ("AVC_NO_S3TC", {}).isEmpty();
+    if (juce::SystemStats::getEnvironmentVariable ("AVC_GL_INFO", {}).isNotEmpty())
+        std::fprintf (stderr, "OpenGL: %s, DXT-Texturen: %s\n", (const char*) glGetString (GL_RENDERER), gpu->s3tc ? "ja" : "nein");
     gpu->uMode = std::make_unique<juce::OpenGLShaderProgram::Uniform> (*gpu->shader, "mode");
     gpu->uRegion = std::make_unique<juce::OpenGLShaderProgram::Uniform> (*gpu->shader, "region");
     gpu->uBlend = std::make_unique<juce::OpenGLShaderProgram::Uniform> (*gpu->shader, "blend");
@@ -514,7 +563,8 @@ void StageView::renderOpenGL ()
         {
             if (tex.version != l.frame->serial || tex.id == 0)
             {
-                g.upload (tex, l.frame->width, l.frame->height, l.frame->rgba.data());
+                if (l.frame->compressed != 0) g.uploadCompressed (tex, l.frame->width, l.frame->height, l.frame->compressed, l.frame->rgba);
+                else g.upload (tex, l.frame->width, l.frame->height, l.frame->rgba.data());
                 tex.version = l.frame->serial;
             }
             mw = l.frame->width;
@@ -550,6 +600,7 @@ void StageView::renderOpenGL ()
             g.uFx->set ((GLfloat) e.brightness, (GLfloat) e.contrast, (GLfloat) e.saturation, (GLfloat) std::max (0.2, e.gamma));
             g.uTint->set (e.tint.r / 255.0f, e.tint.g / 255.0f, e.tint.b / 255.0f, e.invert ? 1.0f : 0.0f);
         }
+        g.uYcocg->set (tex.compressed == (int) avc::media::hap::Texture::YCoCgDxt5 ? 1.0f : 0.0f);
 
         const int mode = blendIndex (l.blend);
         if (mode == 0)

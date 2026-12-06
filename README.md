@@ -32,7 +32,7 @@ und unterstützt ASIO-Audiogeräte.
 - Objekt-Audio: Klangobjekte im Raum platzieren (ziehen), Lautsprecherpositionen je Patch, Positionen per Fade bewegen
 
 **Video**
-- Stages mit fester Auflösung, Ausgabe als Vollbild auf beliebigen Bildschirmen; mehrere Ausgänge je Stage mit Eckpunkt-Entzerrung, weichen Kanten und Masken; Stage-Bild als NDI-Quelle oder Spout-Sender (Windows) für andere Programme
+- Stages mit fester Auflösung, Ausgabe als Vollbild auf beliebigen Bildschirmen; mehrere Ausgänge je Stage mit Eckpunkt-Entzerrung, weichen Kanten und Masken; HAP, HAP Alpha und HAP Q werden direkt auf der Grafikkarte entpackt; Stage-Bild als NDI-Quelle oder Spout-Sender (Windows) für andere Programme
 - Video- und Bild-Cues (H.264, HEVC, ProRes, Hap, Photo-JPEG, PNG/JPG …) über FFmpeg
 - Einpassen/Ausfüllen/Strecken oder freie Geometrie (Position, Skalierung, 3D-Rotation, Anker, Beschnitt)
 - 1001 Ebenen, Deckkraft, Blend-Modi, „letztes Bild halten“

@@ -11,6 +11,7 @@
 #include "SyncTests.h"
 #include "LoadTests.h"
 #include "LightImportTests.h"
+#include "HapTests.h"
 
 int main (int argc, char** argv)
 {

@@ -27,6 +27,7 @@ struct VideoFrame
     double pts = 0.0;      // Dateisekunden
     double stamp = 0.0;    // Spielzeit (Dateisekunden seit Wiedergabebeginn)
     std::uint64_t serial = 0; // eindeutig (für Textur-Caches)
+    int compressed = 0;       // ≠ 0: rgba enthält komprimierte Blöcke (hap::Texture: 1 DXT1, 2 DXT5, 3 YCoCg-DXT5)
 };
 using VideoFramePtr = std::shared_ptr<const VideoFrame>;
 

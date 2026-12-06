@@ -104,6 +104,7 @@ set(AVC_MEDIA_SOURCES
     media/video/CameraSource.cpp media/video/CameraSource.h
     media/video/Ndi.cpp media/video/Ndi.h
     media/video/Spout.cpp media/video/Spout.h
+    media/video/Hap.cpp media/video/Hap.h
     media/video/BrowserSource.cpp media/video/BrowserSource.h
     media/video/VideoEngine.cpp media/video/VideoEngine.h
     media/light/DmxEngine.cpp media/light/DmxEngine.h
@@ -193,7 +194,7 @@ if(AVC_BUILD_TESTS AND AVC_BUILD_MEDIA_TESTS)
     juce_add_console_app(avc_media_tests PRODUCT_NAME "avc_media_tests")
     target_sources(avc_media_tests PRIVATE tests/MediaTests.cpp app/WorkspaceSync.cpp ${AVC_MEDIA_SOURCES})
     target_include_directories(avc_media_tests PRIVATE media)
-    target_compile_definitions(avc_media_tests PRIVATE ${AVC_JUCE_DEFS} AVC_NO_GUI=1)
+    target_compile_definitions(avc_media_tests PRIVATE ${AVC_JUCE_DEFS} AVC_NO_GUI=1 AVC_TEST_DATA="${CMAKE_CURRENT_SOURCE_DIR}/tests/data")
     target_link_libraries(avc_media_tests PRIVATE
         avc_core avc_ffmpeg ${AVC_SPOUT_LIB}
         juce::juce_audio_formats

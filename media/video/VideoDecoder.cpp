@@ -1,5 +1,10 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 #include "VideoDecoder.h"
+#include "Hap.h"
+
+#include <cstdlib>
+#include <cstring>
+#include <deque>
 
 #include "FfmpegUtil.h"
 #include "MediaProbe.h"
@@ -27,6 +32,60 @@ struct VideoDecoder::Impl
     {
         if (sws) sws_freeContext (sws);
         if (pending) av_frame_free (&pending);
+    }
+
+    // HAP: DXT-Blöcke unverändert durchreichen (die Grafikkarte entpackt sie); FFmpeg nur als Rückfall
+    bool hap = false, hapEof = false;
+    std::deque<AVFrame*> hapQueue;
+    int codecW = 0, codecH = 0;
+
+    int send (AVPacket* p)
+    {
+        if (! hap) return avcodec_send_packet (cc.ctx, p);
+        if (p == nullptr) { hapEof = true; return 0; }
+        hap::Texture t;
+        std::vector<std::uint8_t> blocks;
+        std::string err;
+        if (! hap::decodeFrame (p->data, (size_t) p->size, t, blocks, err) || blocks.size() != hap::textureBytes (t, codecW, codecH))
+        {
+            hap = false; // unbekannte Variante: ab hier FFmpeg
+            clearHap();
+            return avcodec_send_packet (cc.ctx, p);
+        }
+        AVFrame* f = av_frame_alloc();
+        f->width = codecW;
+        f->height = codecH;
+        f->pts = f->best_effort_timestamp = p->pts != AV_NOPTS_VALUE ? p->pts : p->dts;
+        f->buf[0] = av_buffer_alloc (blocks.size());
+        std::memcpy (f->buf[0]->data, blocks.data(), blocks.size());
+        f->data[0] = f->buf[0]->data;
+        f->linesize[0] = (int) blocks.size();
+        f->opaque = reinterpret_cast<void*> ((std::intptr_t) t);
+        hapQueue.push_back (f);
+        return 0;
+    }
+
+    int receive (AVFrame* f)
+    {
+        if (! hap) return avcodec_receive_frame (cc.ctx, f);
+        if (hapQueue.empty()) return hapEof ? AVERROR_EOF : AVERROR (EAGAIN);
+        av_frame_move_ref (f, hapQueue.front());
+        av_frame_free (&hapQueue.front());
+        hapQueue.pop_front();
+        return 0;
+    }
+
+    void flush ()
+    {
+        avcodec_flush_buffers (cc.ctx);
+        clearHap();
+    }
+
+    void clearHap ()
+    {
+        for (auto* f : hapQueue) av_frame_free (&f);
+        hapQueue.clear();
+        hapEof = false;
     }
 
     double ptsOf (const AVFrame* f) const
@@ -93,6 +152,10 @@ bool VideoDecoder::open (const std::string& p, std::string& error)
     }
     w = st->codecpar->width;
     h = st->codecpar->height;
+    // HAP direkt auf die Grafikkarte (AVC_HAP_CPU=1 erzwingt das Entpacken durch FFmpeg)
+    impl->hap = st->codecpar->codec_id == AV_CODEC_ID_HAP && std::getenv ("AVC_HAP_CPU") == nullptr;
+    impl->codecW = w;
+    impl->codecH = h;
     if (w <= 0 || h <= 0 || w > kMaxVideoDimension || h > kMaxVideoDimension)
     {
         error = w > kMaxVideoDimension || h > kMaxVideoDimension ? "Bild größer als 16000 px" : "Bildgröße unbekannt";
@@ -303,7 +366,7 @@ bool VideoDecoder::decodeSegment (PlaybackProgram& prog, double& cur, std::uint6
         if (impl->pending) av_frame_free (&impl->pending);
         const std::int64_t ts = impl->startTs + (std::int64_t) std::floor (from / impl->timeBase);
         av_seek_frame (fc, impl->stream, ts, AVSEEK_FLAG_BACKWARD);
-        avcodec_flush_buffers (cc);
+        impl->flush();
         impl->eof = false;
     }
 
@@ -312,7 +375,12 @@ bool VideoDecoder::decodeSegment (PlaybackProgram& prog, double& cur, std::uint6
         auto out = std::make_shared<VideoFrame>();
         out->width = f->width;
         out->height = f->height;
-        if (! ff::toRgba (f, impl->sws, out->rgba))
+        if (f->opaque != nullptr && f->format < 0) // HAP: komprimierte Blöcke
+        {
+            out->compressed = (int) reinterpret_cast<std::intptr_t> (f->opaque);
+            out->rgba.assign (f->data[0], f->data[0] + f->linesize[0]);
+        }
+        else if (! ff::toRgba (f, impl->sws, out->rgba))
             return false;
         out->pts = pts;
         out->stamp = still ? 0.0 : cur + std::max (0.0, pts - from);
@@ -348,7 +416,7 @@ bool VideoDecoder::decodeSegment (PlaybackProgram& prog, double& cur, std::uint6
     while (! passDone)
     {
         if (shouldRestart (gen)) return false;
-        int r = avcodec_receive_frame (cc, frm.f);
+        int r = impl->receive (frm.f);
         if (r == 0)
         {
             const double pts = impl->ptsOf (frm.f);
@@ -393,10 +461,10 @@ bool VideoDecoder::decodeSegment (PlaybackProgram& prog, double& cur, std::uint6
         const int rr = av_read_frame (fc, pkt.p);
         if (rr < 0)
         {
-            avcodec_send_packet (cc, nullptr); // Dekoder leeren
+            impl->send (nullptr); // Dekoder leeren
             impl->eof = true;
             // restliche Bilder holen
-            while (avcodec_receive_frame (cc, frm.f) == 0)
+            while (impl->receive (frm.f) == 0)
             {
                 const double pts = impl->ptsOf (frm.f);
                 if ((still || pts >= from - half - 1e-9) && (still || pts < to - 1e-6))
@@ -411,7 +479,7 @@ bool VideoDecoder::decodeSegment (PlaybackProgram& prog, double& cur, std::uint6
             break;
         }
         if (pkt.p->stream_index == impl->stream)
-            avcodec_send_packet (cc, pkt.p);
+            impl->send (pkt.p);
         av_packet_unref (pkt.p);
     }
     (void) gotAny;
