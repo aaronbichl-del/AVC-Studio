@@ -116,6 +116,46 @@ $('save').onclick=async()=>{
 refresh();setInterval(refresh,500);
 </script></body></html>)HTML";
 
+// Countdown für die Bühne (nur lesen, ohne Kennwort): große Restzeit des wichtigsten laufenden Cues.
+// ?cue=5 zeigt nur diesen Cue; ?uhr=1 zeigt zusätzlich die Uhrzeit.
+const char* const kCountdown = R"HTML(<!DOCTYPE html>
+<html lang="de"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>AVC Studio – Countdown</title>
+<style>
+html,body{margin:0;height:100%;background:#000;color:#ededed;font-family:system-ui,-apple-system,Segoe UI,sans-serif;overflow:hidden}
+body{display:flex;flex-direction:column;align-items:center;justify-content:center;text-align:center}
+#name{font-size:6vh;color:#9c9c9f;max-width:94vw;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+#time{font:700 30vh ui-monospace,Consolas,monospace;letter-spacing:-.02em;line-height:1;margin:2vh 0}
+#time.warn{color:#facc15}#time.end{color:#ef4444}#time.idle{color:#3a3a3d}#time.pre{color:#60a5fa}
+#bar{width:80vw;height:1.6vh;background:#1b1b1c;border-radius:1vh;overflow:hidden}
+#fill{height:100%;background:#ff8a1f;width:0}
+#more{margin-top:4vh;font-size:3.4vh;color:#9c9c9f;line-height:1.5}
+#clock{position:fixed;top:2vh;right:3vw;font:600 5vh ui-monospace,monospace;color:#67676b}
+</style></head><body>
+<div id="clock"></div><div id="name">–</div><div id="time" class="idle">--:--</div><div id="bar"><div id="fill"></div></div><div id="more"></div>
+<script>
+const q=new URLSearchParams(location.search),only=q.get('cue'),showClock=q.get('uhr');
+const $=id=>document.getElementById(id);
+const fmt=s=>{s=Math.max(0,Math.ceil(s));const h=Math.floor(s/3600),m=Math.floor(s/60)%60,x=s%60;return(h?h+':'+String(m).padStart(2,'0'):m)+':'+String(x).padStart(2,'0')};
+async function tick(){
+  if(showClock)$('clock').textContent=new Date().toLocaleTimeString('de-DE');
+  let r=[];try{r=await (await fetch('/api/countdown',{cache:'no-store'})).json()}catch(e){$('name').textContent='Keine Verbindung';return}
+  if(only)r=r.filter(c=>c.number===only);
+  // wichtigster Cue: endlicher mit der längsten Restzeit, sonst der erste
+  const fin=r.filter(c=>c.remaining>=0||c.phase==='preWait');
+  const main=fin.sort((a,b)=>(b.phase==='preWait'?b.preWaitRemaining:b.remaining)-(a.phase==='preWait'?a.preWaitRemaining:a.remaining))[0]||r[0];
+  const t=$('time');
+  if(!main){$('name').textContent=only?'Cue '+only+' läuft nicht':'Kein Cue läuft';t.textContent='--:--';t.className='idle';$('fill').style.width='0';$('more').textContent='';return}
+  $('name').textContent=(main.number?main.number+'  ':'')+main.name+(main.phase==='paused'?'  (Pause)':'');
+  if(main.phase==='preWait'){t.textContent=fmt(main.preWaitRemaining);t.className='pre';$('fill').style.width='0'}
+  else if(main.remaining<0){t.textContent='∞';t.className='';$('fill').style.width='100%'}
+  else{t.textContent=fmt(main.remaining);t.className=main.remaining<=5?'end':main.remaining<=15?'warn':'';
+    $('fill').style.width=(main.duration>0?Math.min(100,100*main.elapsed/main.duration):0)+'%'}
+  $('more').innerHTML=r.filter(c=>c!==main).slice(0,4).map(c=>`${c.number?c.number+'  ':''}${String(c.name).replace(/[&<>]/g,'')}  ·  ${c.remaining<0?'∞':fmt(c.remaining)}`).join('<br>')}
+tick();setInterval(tick,200);
+</script></body></html>)HTML";
+
     void respond (juce::StreamingSocket& s, int code, const char* type, const std::string& body)
     {
         const char* text = code == 200 ? "OK" : code == 401 ? "Unauthorized" : code == 404 ? "Not Found" : code == 403 ? "Forbidden" : "Bad Request";
@@ -216,6 +256,17 @@ void RemoteServer::serve (juce::StreamingSocket& s)
     if (method == "GET" && (path == "/" || path == "/index.html"))
     {
         respond (s, 200, "text/html; charset=utf-8", kPage);
+        return;
+    }
+    // Countdown-Anzeige: nur lesen, daher ohne Kennwort
+    if (method == "GET" && (path == "/countdown" || path == "/countdown.html"))
+    {
+        respond (s, 200, "text/html; charset=utf-8", kCountdown);
+        return;
+    }
+    if (method == "GET" && path == "/api/countdown")
+    {
+        respond (s, 200, "application/json; charset=utf-8", remote::runningJson (controller).dump());
         return;
     }
     // Kennwort für die Schnittstelle

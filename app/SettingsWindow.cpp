@@ -804,7 +804,7 @@ namespace
             props.add (std::make_unique<CustomProp> (tr ("Adresse"), std::move (addr), 24, [this, addrRaw]
             {
                 const auto a = controller.control().remoteAddress();
-                addrRaw->setText (a.isEmpty() ? tr ("aus") : a, juce::dontSendNotification);
+                addrRaw->setText (a.isEmpty() ? tr ("aus") : a + tr ("   ·   Countdown für die Bühne: ") + a + "/countdown", juce::dontSendNotification);
                 addrRaw->setColour (juce::Label::textColourId, a.isEmpty() ? colours::textDim : colours::accent);
             }));
             // Backup-Rechner: alle Bedienbefehle per OSC spiegeln (gleicher Workspace auf beiden Rechnern)

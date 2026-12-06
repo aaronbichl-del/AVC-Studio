@@ -69,6 +69,7 @@ und unterstützt ASIO-Audiogeräte.
 - Video-Effekte: Helligkeit, Kontrast, Sättigung, Gamma, Invertieren, Einfärben
 
 **Betriebssicherheit**
+- Countdown für die Bühne im Browser (Adresse der Fernbedienung + /countdown): große Restzeit, Warnfarben, optional Uhrzeit
 - Probennotizen per Taste (Strg+Umschalt+N) am laufenden Cue, später abhaken oder als PDF weitergeben
 - Cue-Liste als PDF (zum Drucken für Inspizienz, Ton, Licht) oder CSV für Excel exportieren (Strg+P)
 - Show-Protokoll für die Abendmeldung: jeder Bedienbefehl mit Uhrzeit, Quelle und Fehlern als CSV (Ordner „Show-Protokolle“ neben dem Workspace)
