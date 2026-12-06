@@ -360,6 +360,85 @@ void CueListView::mouseDown (const juce::MouseEvent& e)
     if (e.y < kHeaderHeight && e.mods.isPopupMenu()) showColumnMenu();
 }
 
+juce::String CueListView::getTooltip ()
+{
+    const auto p = getMouseXYRelative();
+    if (p.y >= kHeaderHeight) return {};
+    const auto c = columns (list.getVisibleRowWidth(), kHeaderHeight);
+    const juce::String more = tr ("\nRechtsklick: Spalten ein- oder ausblenden");
+    if (c.status.contains (p)) return tr ("Zustand: ▶ Standby (nächster Cue für GO), grüner Punkt läuft, gelb Pre-Wait, ❚❚ pausiert, ⚠ defekt") + more;
+    if (c.number.contains (p)) return tr ("Cue-Nummer – Taste N bearbeitet sie") + more;
+    if (c.name.contains (p)) return tr ("Name mit Cue-Typ – Taste Q bearbeitet ihn") + more;
+    if (c.target.contains (p)) return tr ("Datei eines Medien-Cues oder Ziel eines Steuer-Cues – Taste T") + more;
+    if (c.preWait.contains (p)) return tr ("Wartezeit vor dem Start der Aktion – Taste E") + more;
+    if (c.action.contains (p)) return tr ("Dauer der Aktion; während des Laufens die verbleibende Zeit – Taste D") + more;
+    if (c.postWait.contains (p)) return tr ("Wartezeit bis zum nächsten Cue bei Auto-Continue – Taste W") + more;
+    if (c.notes.contains (p)) return tr ("Erste Zeile der Notizen – Taste O") + more;
+    if (c.cont.contains (p)) return tr ("Fortsetzung: Pfeil = Auto-Continue, Pfeil mit Strich = Auto-Follow – Taste C") + more;
+    return {};
+}
+
+juce::String CueListView::getTooltipForRow (int rowIndex)
+{
+    if (rowIndex < 0 || rowIndex >= (int) rows.size()) return {};
+    // Mausposition in Zeilenkoordinaten (die Liste beginnt unter der Kopfzeile)
+    const auto p = list.getMouseXYRelative();
+    const int rowY = list.getRowPosition (rowIndex, true).getY();
+    const auto cols = columns (list.getVisibleRowWidth(), list.getRowHeight());
+    const juce::Point<int> rp (p.x, p.y - rowY);
+
+    app::ShowController::Guard gl (controller.modelLock());
+    const Row& row = rows[(size_t) rowIndex];
+    const Cue& c = *row.cue;
+    auto& eng = controller.engine();
+
+    if (cols.status.contains (rp))
+    {
+        juce::StringArray lines;
+        if (eng.playhead (selection.list) == c.id) lines.add (tr ("Standby: startet beim nächsten GO"));
+        bool found = false;
+        for (auto& r : eng.running (controller.now()))
+            if (r.cue == c.id)
+            {
+                found = true;
+                lines.add (r.phase == RunPhase::Paused ? tr ("Pausiert") : r.phase == RunPhase::PreWait ? tr ("Wartet (Pre-Wait)")
+                         : r.phase == RunPhase::PostWait ? tr ("Post-Wait läuft") : tr ("Läuft"));
+            }
+        if (! found && c.type == CueType::Group && eng.isActive (c)) lines.add (tr ("Gruppe aktiv"));
+        if (auto b = broken.find (c.id); b != broken.end()) lines.add (tr ("Defekt: ") + b->second);
+        else if (! found && eng.loadedOffset (c.id)) lines.add (tr ("Geladen – startet ohne Verzögerung"));
+        if (! c.armed) lines.add (tr ("Deaktiviert – wird beim GO übersprungen"));
+        return lines.joinIntoString ("\n");
+    }
+    if (cols.cont.contains (rp))
+    {
+        if (c.continueMode == ContinueMode::AutoContinue) return tr ("Auto-Continue: der nächste Cue startet nach dem Post-Wait");
+        if (c.continueMode == ContinueMode::AutoFollow) return tr ("Auto-Follow: der nächste Cue startet, wenn dieser endet");
+        return {};
+    }
+    if (cols.name.contains (rp))
+    {
+        // Gruppen-Dreieck, Typ-Abzeichen und Markierung liegen links im Namensfeld
+        int x = cols.name.getX() + row.depth * 16;
+        if (c.type == CueType::Group)
+        {
+            if (rp.x < x + 16) return collapsed.count (c.id) ? tr ("Gruppe aufklappen") : tr ("Gruppe zuklappen");
+            x += 16;
+        }
+        else if (row.depth > 0)
+            x += 4;
+        if (rp.x >= x && rp.x < x + 26)
+        {
+            juce::String t = juce::String::fromUTF8 (displayName (c.type)) + tr ("-Cue");
+            if (c.type == CueType::Group) t << "  [" << groupModeShort (c.group.mode) << "]";
+            return t;
+        }
+        x += 34;
+        if (c.flagged && rp.x >= x && rp.x < x + 8) return tr ("Markiert (Taste F oder Probennotiz)");
+    }
+    return {};
+}
+
 void CueListView::showColumnMenu ()
 {
     ListColumns cur;

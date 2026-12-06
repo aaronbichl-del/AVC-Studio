@@ -84,6 +84,10 @@ private:
 
     app::ShowController& controller;
     juce::ApplicationCommandManager& commands;
+    // Erklärtexte beim Verweilen mit der Maus – ein Fenster für die ganze App (auch Einstellungen und Werkzeugfenster)
+    juce::TooltipWindow tooltipWindow { nullptr, 700 };
+    juce::String commandTip (juce::CommandID id, const juce::String& text) const; // Text plus aktuelles Tastenkürzel
+    std::function<juce::String()> tipFor (juce::CommandID id, juce::String text) { return [this, id, text] { return commandTip (id, text); }; }
     Selection selection;
     HeaderBar header;
     StatusBar statusBar;

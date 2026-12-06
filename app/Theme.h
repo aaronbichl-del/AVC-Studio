@@ -102,6 +102,37 @@ inline bool parseDb (const juce::String& text, double& out)
     return true;
 }
 
+// Tastenkürzel deutsch beschriftet, z. B. „Strg+Umschalt+P“, „Leertaste“, „Esc“
+inline juce::String keyText (const juce::KeyPress& k)
+{
+    juce::String s;
+    const auto m = k.getModifiers();
+    if (m.isCtrlDown()) s << tr ("Strg+");
+    if (m.isAltDown()) s << "Alt+";
+    if (m.isShiftDown()) s << tr ("Umschalt+");
+    using KP = juce::KeyPress;
+    const int c = k.getKeyCode();
+    static const std::pair<int, const char*> names[] = {
+        { KP::spaceKey, "Leertaste" }, { KP::escapeKey, "Esc" }, { KP::returnKey, "Eingabe" }, { KP::tabKey, "Tab" },
+        { KP::backspaceKey, "Rücktaste" }, { KP::deleteKey, "Entf" }, { KP::insertKey, "Einfg" },
+        { KP::upKey, "↑" }, { KP::downKey, "↓" }, { KP::leftKey, "←" }, { KP::rightKey, "→" },
+        { KP::pageUpKey, "Bild ↑" }, { KP::pageDownKey, "Bild ↓" }, { KP::homeKey, "Pos1" }, { KP::endKey, "Ende" } };
+    for (auto& [code, name] : names)
+        if (c == code) return s + tr (name);
+    for (int i = 1; i <= 24; ++i)
+        if (c == KP::F1Key + i - 1) return s + "F" + juce::String (i);
+    return s + juce::String::charToString ((juce::juce_wchar) juce::CharacterFunctions::toUpperCase ((juce::juce_wchar) (c > 0 ? c : k.getTextCharacter())));
+}
+
+// Erklärtext plus Tastenkürzel („Startet den Standby-Cue  (Leertaste)“)
+inline juce::String tipWithKeys (const juce::String& text, const juce::Array<juce::KeyPress>& keys)
+{
+    if (keys.isEmpty()) return text;
+    juce::StringArray k;
+    for (auto& key : keys) k.addIfNotAlreadyThere (keyText (key));
+    return text + "  (" + k.joinIntoString (tr (" oder ")) + ")";
+}
+
 class LookAndFeel : public juce::LookAndFeel_V4
 {
 public:
@@ -139,5 +170,6 @@ public:
     juce::Font getAlertWindowMessageFont () override { return uiFont (15.0f); }
     juce::Font getAlertWindowTitleFont () override { return uiFont (18.0f, Weight::Bold); }
     void drawTooltip (juce::Graphics&, const juce::String&, int w, int h) override;
+    juce::Rectangle<int> getTooltipBounds (const juce::String&, juce::Point<int> screenPos, juce::Rectangle<int> parentArea) override;
 };
 } // namespace avc::ui

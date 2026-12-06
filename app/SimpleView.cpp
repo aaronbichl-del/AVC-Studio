@@ -12,6 +12,13 @@ SimpleView::SimpleView (app::ShowController& c) : controller (c)
     prev.onClick = [this] { app::ShowController::Guard g (controller.modelLock()); controller.engine().playheadPrevious (listId()); };
     next.onClick = [this] { app::ShowController::Guard g (controller.modelLock()); controller.engine().playheadNext (listId()); };
     leave.onClick = [this] { if (onLeave) onLeave(); };
+    play.setTooltip (tr ("Startet den nächsten Cue (wie GO)"));
+    pause.setTooltip (tr ("Hält alles an, was gerade läuft"));
+    resume.setTooltip (tr ("Lässt alles Angehaltene weiterlaufen"));
+    stop.setTooltip (tr ("Blendet alles aus und stoppt"));
+    prev.setTooltip (tr ("Einen Cue zurück, ohne etwas zu starten"));
+    next.setTooltip (tr ("Einen Cue weiter, ohne etwas zu starten"));
+    leave.setTooltip (tr ("Zur vollständigen Oberfläche wechseln"));
     for (juce::Component* b : std::initializer_list<juce::Component*> { &play, &pause, &resume, &stop, &prev, &next, &leave })
     {
         b->setWantsKeyboardFocus (false); // Leertaste bleibt GO

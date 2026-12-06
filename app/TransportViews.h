@@ -14,6 +14,8 @@ class GoButton : public juce::Button
 {
 public:
     GoButton() : juce::Button ("GO") {}
+    std::function<juce::String()> tooltipText;
+    juce::String getTooltip () override { return tooltipText ? tooltipText() : juce::Button::getTooltip(); }
     void paintButton (juce::Graphics& g, bool over, bool down) override;
     bool armed = true; // false: Ende der Liste
 };
@@ -26,6 +28,15 @@ public:
     void resized () override;
 
     std::function<void()> onGo, onPanic, onPauseAll, onResumeAll;
+    // Erklärtexte der Knöpfe (MainComponent kennt die Tastenbelegung)
+    void setTooltips (std::function<juce::String()> goTip, std::function<juce::String()> panicTip,
+                      std::function<juce::String()> pauseTip, std::function<juce::String()> resumeTip)
+    {
+        go.tooltipText = std::move (goTip);
+        panic.tooltipText = std::move (panicTip);
+        pauseAll.tooltipText = std::move (pauseTip);
+        resumeAll.tooltipText = std::move (resumeTip);
+    }
 
 private:
     void timerCallback () override;
@@ -44,11 +55,12 @@ private:
     int activeCount = 0;
 };
 
-class ActiveCuesPanel : public juce::Component, private juce::Timer
+class ActiveCuesPanel : public juce::Component, public juce::TooltipClient, private juce::Timer
 {
 public:
     ActiveCuesPanel (app::ShowController& controller, Selection& selection);
     void paint (juce::Graphics&) override;
+    juce::String getTooltip () override;
     void mouseDown (const juce::MouseEvent&) override;
 
 private:
@@ -86,11 +98,12 @@ private:
     Selection& selection;
 };
 
-class StatusBar : public juce::Component, private juce::Timer
+class StatusBar : public juce::Component, public juce::TooltipClient, private juce::Timer
 {
 public:
     explicit StatusBar (app::ShowController& controller);
     void paint (juce::Graphics&) override;
+    juce::String getTooltip () override; // Erklärung zum Bereich unter der Maus
     void mouseUp (const juce::MouseEvent&) override { if (onClick) onClick(); }
     std::function<void()> onClick;
 
@@ -99,6 +112,7 @@ private:
     app::ShowController& controller;
     juce::String device, workspace;
     int problems = 0, cueCount = 0, listCount = 0;
+    juce::Rectangle<int> deviceArea, countArea, overrideArea, backupArea, problemArea, workspaceArea; // aus paint()
     int tick = 0;
 };
 } // namespace avc::ui

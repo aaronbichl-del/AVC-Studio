@@ -13,6 +13,7 @@
 namespace avc::ui
 {
 class CueListView : public juce::Component,
+                    public juce::TooltipClient,
                     private juce::ListBoxModel,
                     public juce::DragAndDropTarget,
                     public juce::FileDragAndDropTarget,
@@ -53,6 +54,7 @@ public:
     void filesDropped (const juce::StringArray& files, int x, int y) override;
 
     void showColumnMenu (); // Spalten ein-/ausblenden (Rechtsklick auf die Kopfzeile oder Menü)
+    juce::String getTooltip () override; // Kopfzeile: Bedeutung der Spalte
 
 private:
     struct Row
@@ -73,6 +75,7 @@ private:
     void listBoxItemDoubleClicked (int row, const juce::MouseEvent&) override;
     void backgroundClicked (const juce::MouseEvent&) override;
     juce::var getDragSourceDescription (const juce::SparseSet<int>& rows) override;
+    juce::String getTooltipForRow (int row) override; // Symbole der Zeile erklären
 
     void changeListenerCallback (juce::ChangeBroadcaster*) override;
     void timerCallback () override;

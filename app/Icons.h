@@ -246,6 +246,9 @@ public:
     bool showBackground = true;
     juce::Colour background { 0xff242426 }; // Grundfarbe der Fläche
     float labelSize = 14.0f;
+    // Erklärtext beim Verweilen mit der Maus, jedes Mal neu erzeugt (z. B. mit dem aktuellen Tastenkürzel)
+    std::function<juce::String()> tooltipText;
+    juce::String getTooltip () override { return tooltipText ? tooltipText() : juce::Button::getTooltip(); }
 
     void paintButton (juce::Graphics& g, bool over, bool down) override
     {

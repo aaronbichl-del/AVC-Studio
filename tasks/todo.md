@@ -191,3 +191,14 @@ Reihenfolge: kleine Lücken zuerst, je Punkt Test + CI-Prüfung, dann Download-O
   selbst gebautem Test-Plugin (Zustand, Umgehen, 4 Kanäle), MIDI-Datei-Länge, Oberflächen per Bildschirmfoto.
 - Startbildschirm 5 s mit animiertem Logo; neues Programmsymbol.
 - Offen: Zusammenarbeit mehrerer Rechner, Licht-Bibliothek, NDI, mehrere Audiogeräte, Abnahme am Windows-Rechner.
+
+## Erklärungen beim Verweilen mit der Maus (06.12.2026)
+
+- [x] Ursache: es gab kein `juce::TooltipWindow` – gesetzte Tooltips erschienen nie. Jetzt ein Fenster für die ganze App (700 ms).
+- [x] Werkzeugleiste, GO/STOP/Pause/Weiter, Video-Ausgabe, Show-Modus, Einstellungen: Erklärung plus aktuelles Tastenkürzel
+      (live aus der Tastenbelegung, deutsch beschriftet: „Strg+Umschalt+P“).
+- [x] Cue-Liste: Spaltenköpfe (mit Bearbeitungstaste), Zustandssymbol (Standby, läuft, pausiert, geladen, defekt mit Grund),
+      Typ-Abzeichen, Gruppen-Dreieck, Markierung, Fortsetzungspfeil.
+- [x] Statuszeile (Audiogerät, Probleme, Backup, Übersteuerungen), laufende Cues (Pause/Stopp), einfache Bedienung.
+- [x] Mehrzeilige Tooltips: Größe aus demselben umgebrochenen Layout wie das Zeichnen (vorher abgeschnitten).
+- [x] Geprüft unter Xvfb mit XTest-Mausbewegung und Bildschirmfotos.

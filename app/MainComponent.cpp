@@ -52,6 +52,38 @@ namespace cmd
     }
 } // namespace cmd
 
+namespace
+{
+    // Kurzbeschreibung je Cue-Typ für die Werkzeugleiste
+    juce::String cueTypeHint (CueType t)
+    {
+        switch (t)
+        {
+            case CueType::Audio:   return tr ("spielt eine Audiodatei über einen Audio-Patch");
+            case CueType::Video:   return tr ("spielt Video oder ein Standbild auf einer Video-Stage");
+            case CueType::Text:    return tr ("blendet gestalteten Text auf einer Video-Stage ein");
+            case CueType::Camera:  return tr ("zeigt eine Live-Quelle: Kamera, NDI, Spout oder Webseite");
+            case CueType::Fade:    return tr ("blendet Pegel, Geometrie oder Licht des Ziel-Cues auf neue Werte");
+            case CueType::Group:   return tr ("fasst Cues zusammen (nacheinander, gleichzeitig, zufällig oder als Playlist)");
+            case CueType::Memo:    return tr ("Notiz in der Liste, tut nichts");
+            case CueType::Wait:    return tr ("wartet nur seine Dauer ab");
+            case CueType::Start:   return tr ("startet den Ziel-Cue");
+            case CueType::Stop:    return tr ("stoppt den Ziel-Cue");
+            case CueType::Light:   return tr ("setzt Scheinwerfer über Art-Net/sACN, mit Fadezeit");
+            case CueType::Network: return tr ("sendet OSC- oder Text-Nachrichten an andere Geräte");
+            case CueType::Midi:    return tr ("sendet MIDI, MSC oder SysEx");
+            default:               return {};
+        }
+    }
+} // namespace
+
+juce::String MainComponent::commandTip (juce::CommandID id, const juce::String& text) const
+{
+    juce::Array<juce::KeyPress> keys;
+    if (auto* km = commands.getKeyMappings()) keys = km->getKeyPressesAssignedToCommand (id);
+    return tipWithKeys (text, keys);
+}
+
 MainComponent::MainComponent (app::ShowController& c, juce::ApplicationCommandManager& cm)
     : controller (c), commands (cm), header (c, selection), statusBar (c), cueList (c, selection), cartView (c, selection),
       activePanel (c, selection), inspector (c, selection)
@@ -63,6 +95,10 @@ MainComponent::MainComponent (app::ShowController& c, juce::ApplicationCommandMa
     header.onPanic = [this] { commands.invokeDirectly (cmd::playPanic, true); };
     header.onPauseAll = [this] { controller.pauseAll(); };
     header.onResumeAll = [this] { controller.resumeAll(); };
+    header.setTooltips (tipFor (cmd::playGo, tr ("GO: startet den Standby-Cue und rückt den Playhead weiter")),
+                        tipFor (cmd::playPanic, tr ("Alle laufenden Cues ausblenden und stoppen; zweimal = sofort")),
+                        tipFor (cmd::playPauseAll, tr ("Alle laufenden Cues pausieren")),
+                        tipFor (cmd::playResumeAll, tr ("Alle pausierten Cues fortsetzen")));
     addAndMakeVisible (header);
     statusBar.onClick = [this] { commands.invokeDirectly (cmd::viewStatus, true); };
     // Backup hat übernommen: unübersehbar melden; zurück in Bereitschaft nur bewusst
@@ -80,7 +116,7 @@ MainComponent::MainComponent (app::ShowController& c, juce::ApplicationCommandMa
     listTabs.setMinimumTabScaleFactor (0.6);
     addAndMakeVisible (listTabs);
     addListButton.showBackground = false;
-    addListButton.setTooltip (tr ("Neue Cue-Liste oder neues Cart"));
+    addListButton.setTooltip (tr ("Neue Cue-Liste oder neues Cue-Cart anlegen"));
     addListButton.onClick = [this]
     {
         juce::PopupMenu m;
@@ -103,7 +139,7 @@ MainComponent::MainComponent (app::ShowController& c, juce::ApplicationCommandMa
     for (auto [id, type] : newCues)
     {
         auto b = std::make_unique<icons::IconButton> (juce::String::fromUTF8 (displayName (type)), icons::iconFor (type), icons::colourFor (type));
-        b->setTooltip (tr ("Neuer ") + juce::String::fromUTF8 (displayName (type)) + tr ("-Cue"));
+        b->tooltipText = tipFor (id, tr ("Neuer ") + juce::String::fromUTF8 (displayName (type)) + tr ("-Cue: ") + cueTypeHint (type));
         b->onClick = [this, id = id] { commands.invokeDirectly (id, true); };
         b->setWantsKeyboardFocus (false);
         addAndMakeVisible (*b);
@@ -113,7 +149,9 @@ MainComponent::MainComponent (app::ShowController& c, juce::ApplicationCommandMa
     outputsButton.onClick = [this] { commands.invokeDirectly (cmd::viewOutputs, true); };
     showModeButton.label = tr ("Show-Modus");
     showModeButton.onClick = [this] { commands.invokeDirectly (cmd::viewShowMode, true); };
-    settingsButton.setTooltip (tr ("Einstellungen"));
+    outputsButton.tooltipText = tipFor (cmd::viewOutputs, tr ("Video-Ausgänge aller Stages ein- oder ausblenden"));
+    showModeButton.tooltipText = tipFor (cmd::viewShowMode, tr ("Show-Modus: sperrt jede Bearbeitung für die Vorstellung; GO und Stopp bleiben bedienbar"));
+    settingsButton.tooltipText = tipFor (cmd::viewSettings, tr ("Einstellungen: Audio, Video-Stages, Show Control, Licht, Workspace"));
     settingsButton.onClick = [this] { commands.invokeDirectly (cmd::viewSettings, true); };
     for (auto* b : { &outputsButton, &showModeButton, &settingsButton })
     {

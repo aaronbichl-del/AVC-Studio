@@ -47,10 +47,10 @@ HeaderBar::HeaderBar (app::ShowController& c, Selection& s) : controller (c), se
     panic.onClick = [this] { if (onPanic) onPanic(); };
     panic.setTooltip (tr ("Alles ausblenden und stoppen (Esc, zweimal = sofort)"));
     pauseAll.label = tr ("Pause");
-    pauseAll.setTooltip (tr ("Alle laufenden Cues pausieren (P)"));
+    pauseAll.setTooltip (tr ("Alle laufenden Cues pausieren"));
     pauseAll.onClick = [this] { if (onPauseAll) onPauseAll(); };
     resumeAll.label = tr ("Weiter");
-    resumeAll.setTooltip (tr ("Alle pausierten Cues fortsetzen (R)"));
+    resumeAll.setTooltip (tr ("Alle pausierten Cues fortsetzen"));
     resumeAll.onClick = [this] { if (onResumeAll) onResumeAll(); };
     for (juce::Button* b : std::initializer_list<juce::Button*> { &go, &panic, &pauseAll, &resumeAll })
     {
@@ -397,6 +397,21 @@ void ActiveCuesPanel::mouseDown (const juce::MouseEvent& e)
             selection.setSingle (en.cue);
 }
 
+juce::String ActiveCuesPanel::getTooltip ()
+{
+    const auto p = getMouseXYRelative();
+    for (auto& en : entries)
+    {
+        if (en.stopBtn.contains (p)) return tr ("Diesen Cue sofort stoppen");
+        if (en.pauseBtn.contains (p))
+            return en.info.phase == RunPhase::Paused ? tr ("Diesen Cue fortsetzen") : tr ("Diesen Cue pausieren");
+        if (en.pauseBtn.getY() - 8 <= p.y && p.y <= en.pauseBtn.getY() + 56)
+            return tr ("Laufender Cue mit verstrichener und verbleibender Zeit – Klick wählt ihn aus");
+    }
+    if (p.y >= getHeight() - 176) return tr ("Pegel der Geräteausgänge (Spitzenwert bleibt kurz stehen)");
+    return {};
+}
+
 // ===================================================================== Cue-Cart
 
 CartView::CartView (app::ShowController& c, Selection& s) : controller (c), selection (s)
@@ -599,6 +614,9 @@ void StatusBar::paint (juce::Graphics& g)
 
     auto right = r.removeFromRight (360);
     auto prob = right.removeFromRight (160);
+    problemArea = prob;
+    workspaceArea = right;
+    backupArea = overrideArea = {};
     icons::draw (g, problems > 0 ? Icon::Warning : Icon::Arm, prob.removeFromLeft (16).toFloat().withSizeKeepingCentre (14, 14),
                  problems > 0 ? colours::preWait : colours::running);
     prob.removeFromLeft (6);
@@ -612,6 +630,7 @@ void StatusBar::paint (juce::Graphics& g)
     if (const auto bs = controller.backupState(); bs != BS::Off)
     {
         auto b = r.removeFromRight (230);
+        backupArea = b;
         const auto col = bs == BS::Active ? colours::panic : bs == BS::Standby ? colours::paused : colours::preWait;
         g.setColour (col.withAlpha (bs == BS::Active ? 1.0f : 0.22f));
         g.fillRoundedRectangle (b.toFloat().reduced (4.0f, 5.0f), 4.0f);
@@ -623,6 +642,7 @@ void StatusBar::paint (juce::Graphics& g)
     if (controller.control().overrides.any())
     {
         auto ov = r.removeFromRight (150);
+        overrideArea = ov;
         g.setColour (colours::panic);
         g.fillRoundedRectangle (ov.toFloat().reduced (0.0f, 5.0f), 4.0f);
         g.setColour (juce::Colours::white);
@@ -633,11 +653,37 @@ void StatusBar::paint (juce::Graphics& g)
     g.drawText (juce::String (cueCount) + (cueCount == 1 ? tr (" Cue in ") : tr (" Cues in ")) + juce::String (listCount)
                     + (listCount == 1 ? tr (" Liste") : tr (" Listen")),
                 r.withSizeKeepingCentre (260, r.getHeight()), juce::Justification::centred);
+    countArea = r.withSizeKeepingCentre (260, r.getHeight());
     auto dev = r.removeFromLeft (std::max (0, r.getWidth() / 2 - 140));
+    deviceArea = dev;
     g.setColour (controller.devices().getCurrentAudioDevice() != nullptr ? colours::running : colours::preWait);
     g.fillEllipse (dev.removeFromLeft (8).toFloat().withSizeKeepingCentre (7, 7));
     dev.removeFromLeft (8);
     g.setColour (colours::textDim);
     g.drawText (device, dev, juce::Justification::centredLeft, true);
+}
+
+juce::String StatusBar::getTooltip ()
+{
+    const auto p = getMouseXYRelative();
+    using BS = app::ShowController::BackupState;
+    if (problemArea.contains (p))
+        return problems == 0 ? tr ("Alle Mediendateien und Ziele sind vorhanden. Klick öffnet Status, Warnungen und Protokoll.")
+                             : tr ("Cues mit fehlender Datei oder fehlendem Ziel. Klick öffnet Status, Warnungen und Protokoll mit den Einzelheiten.");
+    if (backupArea.contains (p))
+    {
+        const auto bs = controller.backupState();
+        return bs == BS::Active ? tr ("Der Hauptrechner ist ausgefallen; dieser Backup-Rechner spielt Ton und Licht.")
+             : bs == BS::Standby ? tr ("Backup-Rechner in Bereitschaft: läuft mit, bleibt aber stumm, bis der Hauptrechner ausfällt.")
+                                 : tr ("Backup-Rechner hat noch kein Lebenszeichen vom Hauptrechner empfangen und bleibt deshalb hörbar.");
+    }
+    if (overrideArea.contains (p))
+        return tr ("Mindestens eine Ausgabeart (MIDI, Netzwerk, Timecode oder DMX) ist stummgeschaltet – Fenster → Übersteuerungen.");
+    if (countArea.contains (p)) return tr ("Anzahl der Cues und Cue-Listen in diesem Workspace");
+    if (deviceArea.contains (p))
+        return controller.devices().getCurrentAudioDevice() != nullptr ? tr ("Aktuelles Audiogerät (grün = geöffnet). Ändern unter Einstellungen → Audiogerät.")
+                                                                       : tr ("Kein Audiogerät geöffnet – der Ton bleibt stumm. Einstellungen → Audiogerät.");
+    if (workspaceArea.contains (p)) return tr ("Name der geöffneten Workspace-Datei");
+    return {};
 }
 } // namespace avc::ui

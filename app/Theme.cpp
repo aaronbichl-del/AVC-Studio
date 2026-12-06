@@ -297,14 +297,39 @@ void LookAndFeel::drawStretchableLayoutResizerBar (juce::Graphics& g, int w, int
     else g.fillRoundedRectangle ((float) w * 0.5f - 18.0f, (float) h * 0.5f - 1.0f, 36.0f, 2.0f, 1.0f);
 }
 
+namespace
+{
+    // Tooltip-Text umbrechen (höchstens maxWidth breit); Größe und Zeichnen nutzen dasselbe Layout
+    juce::TextLayout tooltipLayout (const juce::String& text, float maxWidth)
+    {
+        juce::AttributedString s;
+        s.setJustification (juce::Justification::topLeft);
+        s.setWordWrap (juce::AttributedString::byWord);
+        s.append (text, uiFont (13.5f), colours::text);
+        juce::TextLayout tl;
+        tl.createLayoutWithBalancedLineLengths (s, maxWidth);
+        return tl;
+    }
+    constexpr float kTipMaxWidth = 440.0f, kTipPadX = 9.0f, kTipPadY = 5.0f;
+}
+
+juce::Rectangle<int> LookAndFeel::getTooltipBounds (const juce::String& text, juce::Point<int> screenPos, juce::Rectangle<int> parentArea)
+{
+    const auto tl = tooltipLayout (text, kTipMaxWidth);
+    const int w = (int) std::ceil (tl.getWidth() + 2.0f * kTipPadX) + 1;
+    const int h = (int) std::ceil (tl.getHeight() + 2.0f * kTipPadY) + 1;
+    return juce::Rectangle<int> (screenPos.x > parentArea.getCentreX() ? screenPos.x - (w + 12) : screenPos.x + 24,
+                                 screenPos.y > parentArea.getCentreY() ? screenPos.y - (h + 6) : screenPos.y + 6, w, h)
+        .constrainedWithin (parentArea);
+}
+
 void LookAndFeel::drawTooltip (juce::Graphics& g, const juce::String& text, int w, int h)
 {
     g.setColour (colours::panelLight);
     g.fillRoundedRectangle (0.0f, 0.0f, (float) w, (float) h, 4.0f);
     g.setColour (colours::outlineLight);
     g.drawRoundedRectangle (0.5f, 0.5f, (float) w - 1.0f, (float) h - 1.0f, 4.0f, 1.0f);
-    g.setColour (colours::text);
-    g.setFont (uiFont (13.5f));
-    g.drawFittedText (text, 8, 2, w - 16, h - 4, juce::Justification::centredLeft, 3);
+    const auto tl = tooltipLayout (text, kTipMaxWidth);
+    tl.draw (g, juce::Rectangle<float> (kTipPadX, kTipPadY, (float) w - 2.0f * kTipPadX, (float) h - 2.0f * kTipPadY));
 }
 } // namespace avc::ui
