@@ -9,6 +9,7 @@
 #include "VideoTests.h"
 #include "LightTests.h"
 #include "SyncTests.h"
+#include "LoadTests.h"
 
 int main (int argc, char** argv)
 {
