@@ -597,10 +597,13 @@ void ShowController::timerCallback ()
 {
     checkWallClock();
     publishSync();
+    updateBackupState();
     if (showControl != nullptr)
     {
         showControl->tick();
-        dmxEngine.outputSuspended.store (showControl->overrides.dmx.load());
+        const auto bs = backupStateValue.load();
+        const bool standby = bs == BackupState::Standby;
+        dmxEngine.outputSuspended.store (showControl->overrides.dmx.load() || standby);
     }
     const auto ms = juce::Time::getMillisecondCounter();
     if (dirty && ms - lastAutosave > 30000)
@@ -958,6 +961,62 @@ bool ShowController::applyRemoteWorkspace (const std::string& json, juce::String
     log (tr ("Workspace vom Hauptrechner übernommen"));
     sendSynchronousChangeMessage();
     return true;
+}
+
+// ===================================================================== Backup-Übernahme
+
+void ShowController::backupHeartbeat ()
+{
+    lastHeartbeatMs.store (juce::Time::getMillisecondCounter());
+}
+
+void ShowController::backupBackToStandby ()
+{
+    if (backupStateValue.load() == BackupState::Active)
+    {
+        backupStateValue.store (BackupState::WaitingForPrimary);
+        log (tr ("Backup zurück in Bereitschaft"));
+        updateBackupState();
+    }
+}
+
+void ShowController::updateBackupState ()
+{
+    ControlSettings c;
+    {
+        Guard g (lock);
+        c = ws.settings.control;
+    }
+    const auto ms = juce::Time::getMillisecondCounter();
+    // Hauptrechner: Lebenszeichen an den Backup (alle 250 ms über die OSC-Spiegelung)
+    if (c.backupEnabled && ! c.backupReceive && ms - lastHeartbeatSentMs >= 250)
+    {
+        lastHeartbeatSentMs = ms;
+        mirror ("/avc/heartbeat");
+    }
+    // Backup: Zustand aus den Lebenszeichen ableiten
+    auto state = backupStateValue.load();
+    if (! c.backupReceive || ! c.backupTakeover)
+        state = BackupState::Off;
+    else
+    {
+        const auto last = lastHeartbeatMs.load();
+        const bool fresh = last != 0 && ms - last < (juce::uint32) (c.backupTimeout * 1000.0);
+        if (state == BackupState::Off) state = BackupState::WaitingForPrimary;
+        if (state == BackupState::WaitingForPrimary && fresh) state = BackupState::Standby;
+        else if (state == BackupState::Standby && ! fresh)
+        {
+            state = BackupState::Active;
+            log (tr ("BACKUP ÜBERNIMMT: kein Lebenszeichen vom Hauptrechner seit ") + juce::String (c.backupTimeout, 1) + " s");
+            SourceScope src ("Backup-Automatik");
+            showEvent (tr ("Backup übernimmt"), {}, tr ("Hauptrechner ausgefallen"));
+            if (onBackupTakeover) juce::MessageManager::callAsync ([this, a = std::weak_ptr<bool> (alive)] { if (auto p = a.lock(); p && *p && onBackupTakeover) onBackupTakeover(); });
+        }
+    }
+    backupStateValue.store (state);
+    // stumm nur, solange der Hauptrechner nachweislich läuft; ohne Lebenszeichen bleibt der Backup hörbar
+    // (fällt der Hauptrechner vor dem Start des Backups aus, darf der Backup nicht schweigen)
+    audioEngine.outputMuted.store (state == BackupState::Standby);
 }
 
 // ===================================================================== Show-Protokoll

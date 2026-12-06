@@ -331,7 +331,7 @@ void AudioEngine::updatePatchHolder (const std::string& patchId, bool fxChanged)
     if (patchKeep.size() > 4 * (size_t) kMaxPatches) patchKeep.erase (patchKeep.begin());
 }
 
-void AudioEngine::renderPatchEffects (float* const* outputs, int numOutputs, int numSamples)
+void AudioEngine::renderPatchEffects (float* const* outputs, int numOutputs, int numSamples, float sinkGain)
 {
     if (rtPatches == nullptr) return;
     // Zusatzgeräte: mehrere Patches können dasselbe Gerät nutzen → je Gerät einmal leeren, sammeln, einmal anhängen
@@ -359,7 +359,8 @@ void AudioEngine::renderPatchEffects (float* const* outputs, int numOutputs, int
             float* dst = nullptr;
             if (sink != nullptr) dst = route.device < sink->channels() ? sink->channel (route.device) : nullptr;
             else dst = route.device < numOutputs ? outputs[route.device] : nullptr;
-            if (dst != nullptr) juce::FloatVectorOperations::addWithMultiply (dst, ch[(size_t) route.cueOutput], route.gain, numSamples);
+            const float g = sink != nullptr ? route.gain * sinkGain : route.gain; // Hauptgerät wird danach gesamt gedämpft
+            if (dst != nullptr && g != 0.0f) juce::FloatVectorOperations::addWithMultiply (dst, ch[(size_t) route.cueOutput], g, numSamples);
         }
         for (int c = 0; c < p->channels; ++c) juce::FloatVectorOperations::clear (ch[(size_t) c], numSamples);
         p->used = false;
@@ -1094,10 +1095,20 @@ void AudioEngine::process (const float* const* inputs, int numInputs, float* con
     }
     activeCount.store (numActive, std::memory_order_relaxed);
 
-    renderPatchEffects (outputs, std::min (numOutputs, kMaxDeviceOutputs), numSamples);
+    // Stummschaltung (Backup in Bereitschaft): Zusatzgeräte im Patch-Pfad, Hauptgerät unten
+    const float muteFrom = muteGain, muteTo = outputMuted.load (std::memory_order_relaxed) ? 0.0f : 1.0f;
+    muteGain = muteTo;
+    renderPatchEffects (outputs, std::min (numOutputs, kMaxDeviceOutputs), numSamples, muteTo);
 
     if (auto* m = masterFx.load (std::memory_order_acquire))
         m->process (outputs, std::min (numOutputs, kMaxDeviceOutputs), numSamples);
+    if (muteFrom != 1.0f || muteTo != 1.0f)
+        for (int c = 0; c < std::min (numOutputs, kMaxDeviceOutputs); ++c)
+            if (outputs[c] != nullptr)
+            {
+                if (muteFrom == muteTo) juce::FloatVectorOperations::multiply (outputs[c], muteTo, numSamples);
+                else for (int i = 0; i < numSamples; ++i) outputs[c][i] *= muteFrom + (muteTo - muteFrom) * (float) i / (float) numSamples;
+            }
 
     for (int c = 0; c < std::min (numOutputs, kMaxDeviceOutputs); ++c)
     {

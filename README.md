@@ -50,7 +50,8 @@ und unterstützt ASIO-Audiogeräte.
 - Übersteuerungen (MIDI, MSC, SysEx, Netzwerk, Timecode, Art-Net) und Timecode-Statusfenster
 - Fernbedienung im Browser (Tablet/Handy im selben Netz, optional mit Kennwort): GO, Stopp, Playhead und Cues bearbeiten (Name, Zeiten, Pegel, Geometrie …; im Show-Modus gesperrt)
 - Backup-Rechner: alle Bedienbefehle werden per OSC gespiegelt, jede Workspace-Änderung per TCP (OSC-Port + 1) übertragen;
-  der Backup übernimmt sie ohne Unterbrechung und sichert sie in seine eigene Datei (Medien in gleicher Ordnerstruktur ablegen)
+  der Backup übernimmt sie ohne Unterbrechung und sichert sie in seine eigene Datei (Medien in gleicher Ordnerstruktur ablegen); fällt der Hauptrechner aus
+  (keine Lebenszeichen mehr), schaltet der stumm mitlaufende Backup Ton und Licht automatisch frei
 - Einfache Bedienoberfläche für Laien (GO, Stop, Pause, Panik; Strg+Umschalt+E)
 - Elgato Stream Deck: eigenes Plugin (GO mit Standby-Anzeige, STOP, Pause, Playhead, einzelne Cues mit Zustand,
   eigene OSC-Befehle, Drehregler am Stream Deck +) – siehe `streamdeck/LIESMICH.md`

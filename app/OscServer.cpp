@@ -124,6 +124,7 @@ void OscServer::handle (const OscMessage& m, const juce::String& ip, int port)
     else if (cmd == "resume") controller.resumeAll();
     else if (cmd == "reset") controller.stopAll();
     else if (cmd == "thump") { isQuery = true; data = "\"thump\""; }
+    else if (cmd == "avc" && parts.size() >= 2 && parts[1] == "heartbeat") { controller.backupHeartbeat(); return; } // Lebenszeichen vom Hauptrechner
     else if (cmd == "version") { isQuery = true; data = nlohmann::json (std::string ("AVC Studio ") + JUCE_APPLICATION_VERSION_STRING).dump(); }
     else if (cmd == "workspaces")
     {

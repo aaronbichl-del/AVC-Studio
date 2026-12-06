@@ -65,6 +65,16 @@ MainComponent::MainComponent (app::ShowController& c, juce::ApplicationCommandMa
     header.onResumeAll = [this] { controller.resumeAll(); };
     addAndMakeVisible (header);
     statusBar.onClick = [this] { commands.invokeDirectly (cmd::viewStatus, true); };
+    // Backup hat übernommen: unübersehbar melden; zurück in Bereitschaft nur bewusst
+    controller.onBackupTakeover = [this]
+    {
+        auto* w = new juce::AlertWindow (tr ("BACKUP AKTIV"),
+            tr ("Vom Hauptrechner kommt kein Lebenszeichen mehr. Dieser Rechner hat Ton und Licht übernommen und spielt weiter.\n\n"
+                "Erst zurück in Bereitschaft schalten, wenn der Hauptrechner wieder sicher läuft."), juce::MessageBoxIconType::WarningIcon);
+        w->addButton (tr ("Aktiv bleiben"), 0, juce::KeyPress (juce::KeyPress::escapeKey));
+        w->addButton (tr ("Zurück in Bereitschaft"), 1);
+        w->enterModalState (true, juce::ModalCallbackFunction::create ([this] (int r) { if (r == 1) controller.backupBackToStandby(); }), true);
+    };
     addAndMakeVisible (statusBar);
 
     listTabs.setMinimumTabScaleFactor (0.6);

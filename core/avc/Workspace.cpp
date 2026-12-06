@@ -928,7 +928,8 @@ std::string Workspace::toJson (bool pretty) const
                                        { "mscBroadcastDevice", ctl.mscBroadcastDevice }, { "mscBroadcastFormat", ctl.mscBroadcastFormat },
                                        { "remote", ctl.remoteEnabled }, { "remotePort", ctl.remotePort }, { "remotePin", ctl.remotePin },
                                        { "backup", ctl.backupEnabled }, { "backupHost", ctl.backupHost }, { "backupPort", ctl.backupPort },
-                                       { "backupSync", ctl.backupSync }, { "backupReceive", ctl.backupReceive } } } } },
+                                       { "backupSync", ctl.backupSync }, { "backupReceive", ctl.backupReceive },
+                                       { "backupTakeover", ctl.backupTakeover }, { "backupTimeout", ctl.backupTimeout } } } } },
         { "lists", lj }
     };
     if (! rehearsalNotes.empty())
@@ -1095,6 +1096,8 @@ bool Workspace::fromJson (const std::string& text, std::string& error)
         s.control.backupPort = std::clamp (get (cj, "backupPort", 53000), 1, 65535);
         s.control.backupSync = get (cj, "backupSync", true);
         s.control.backupReceive = get (cj, "backupReceive", false);
+        s.control.backupTakeover = get (cj, "backupTakeover", true);
+        s.control.backupTimeout = std::clamp (get (cj, "backupTimeout", 1.5), 0.3, 30.0);
         s.control.midiInput = get<std::string> (cj, "midiInput", "");
         s.control.midiOutput = get<std::string> (cj, "midiOutput", "");
         s.control.mscReceive = get (cj, "mscReceive", true);

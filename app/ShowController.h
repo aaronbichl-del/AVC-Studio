@@ -32,6 +32,7 @@ class ShowController : public juce::ChangeBroadcaster,
                        private juce::AsyncUpdater
 {
 public:
+    enum class BackupState { Off, WaitingForPrimary, Standby, Active }; // Rolle als Backup-Rechner
     ShowController();
     ~ShowController() override;
 
@@ -124,6 +125,13 @@ public:
 
     bool showMode = false;         // Show-Modus: Bearbeiten gesperrt
 
+    // ---- Backup-Übernahme: Hauptrechner sendet Lebenszeichen; der Backup hält Ton und Licht stumm,
+    // bis sie ausbleiben, dann übernimmt er (bleibt aktiv, bis man ihn zurück in Bereitschaft setzt)
+    BackupState backupState () const { return backupStateValue.load(); }
+    void backupHeartbeat ();          // Lebenszeichen empfangen (OSC /avc/heartbeat)
+    void backupBackToStandby ();      // nach einer Übernahme: wieder stumm mitlaufen
+    std::function<void()> onBackupTakeover; // Oberfläche: Warnung zeigen
+
     // ---- Protokoll (Statusfenster)
     struct LogLine
     {
@@ -184,6 +192,11 @@ private:
     void configureSync ();
     void publishSync ();
     std::shared_ptr<bool> alive = std::make_shared<bool> (true); // für Rückrufe aus Empfangsthreads
+    std::atomic<BackupState> backupStateValue { BackupState::Off };
+    std::atomic<juce::uint32> lastHeartbeatMs { 0 };
+    juce::uint32 lastHeartbeatSentMs = 0;
+    void updateBackupState ();
+
     // Vom Hauptrechner übertragenen Workspace übernehmen, ohne laufende Cues anzuhalten
     bool applyRemoteWorkspace (const std::string& json, juce::String& error);
     void mirror (const juce::String& oscText);           // Backup-Rechner spiegeln

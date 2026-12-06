@@ -827,6 +827,17 @@ namespace
                 [get] { return get().backupSync; }, [change] (bool b) { change ("Workspace abgleichen", [b] (ControlSettings& s) { s.backupSync = b; }); }));
             props.add (std::make_unique<BoolProp> (tr ("Dieser Rechner ist Backup"), tr ("Workspace vom Hauptrechner übernehmen (OSC-Port + 1)"),
                 [get] { return get().backupReceive; }, [change] (bool b) { change ("Backup-Rolle", [b] (ControlSettings& s) { s.backupReceive = b; }); }));
+            props.add (std::make_unique<BoolProp> (tr ("Automatisch übernehmen"), tr ("Backup: Ton und Licht stumm, bis der Hauptrechner ausfällt"),
+                [get] { return get().backupTakeover; }, [change] (bool b) { change ("Automatische Übernahme", [b] (ControlSettings& s) { s.backupTakeover = b; }); }));
+            props.add (std::make_unique<TextProp> (tr ("Übernahme nach (s)"),
+                [get] { return juce::String (get().backupTimeout, 1); },
+                [change] (const juce::String& t)
+                {
+                    const double v = t.replaceCharacter (',', '.').getDoubleValue();
+                    if (v < 0.3 || v > 30.0) return false;
+                    change ("Übernahmezeit", [v] (ControlSettings& s) { s.backupTimeout = v; });
+                    return true;
+                }));
             props.add (std::make_unique<BoolProp> (tr ("Timecode"), tr ("MTC/LTC empfangen und Timecode-Auslöser auswerten"),
                 [get] { return get().timecodeEnabled; }, [change] (bool b) { change ("Timecode", [b] (ControlSettings& s) { s.timecodeEnabled = b; }); }));
             props.add (std::make_unique<TextProp> (tr ("LTC-Eingang"),

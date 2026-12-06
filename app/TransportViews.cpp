@@ -607,6 +607,19 @@ void StatusBar::paint (juce::Graphics& g)
     g.setColour (colours::textDim);
     g.drawText (workspace, right.withTrimmedRight (18), juce::Justification::centredRight, true);
 
+    // Backup-Rolle: Bereitschaft (blau), wartet auf Hauptrechner (gelb), aktiv nach Übernahme (rot)
+    using BS = app::ShowController::BackupState;
+    if (const auto bs = controller.backupState(); bs != BS::Off)
+    {
+        auto b = r.removeFromRight (230);
+        const auto col = bs == BS::Active ? colours::panic : bs == BS::Standby ? colours::paused : colours::preWait;
+        g.setColour (col.withAlpha (bs == BS::Active ? 1.0f : 0.22f));
+        g.fillRoundedRectangle (b.toFloat().reduced (4.0f, 5.0f), 4.0f);
+        g.setColour (bs == BS::Active ? juce::Colours::white : col);
+        g.drawText (bs == BS::Active ? tr ("BACKUP AKTIV") : bs == BS::Standby ? tr ("Backup bereit (stumm)") : tr ("Wartet auf Hauptrechner (Ton an)"),
+                    b, juce::Justification::centred);
+        r.removeFromRight (8);
+    }
     if (controller.control().overrides.any())
     {
         auto ov = r.removeFromRight (150);

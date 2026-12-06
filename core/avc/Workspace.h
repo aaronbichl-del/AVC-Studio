@@ -138,11 +138,14 @@ struct ControlSettings
     int backupPort = 53000;
     bool backupSync = true;        // Workspace bei jeder Änderung an den Backup-Rechner übertragen (TCP, OSC-Port + 1)
     bool backupReceive = false;    // dieser Rechner ist Backup: Workspace vom Hauptrechner übernehmen
+    bool backupTakeover = true;    // Backup: Ton und Licht stumm, solange der Hauptrechner Lebenszeichen sendet; bei Ausfall freigeben
+    double backupTimeout = 1.5;    // Sekunden ohne Lebenszeichen bis zur Übernahme
     // Backup-Rolle gehört zum Rechner, nicht zum übertragenen Workspace
     void keepBackupRole (const ControlSettings& local)
     {
         backupEnabled = local.backupEnabled; backupHost = local.backupHost; backupPort = local.backupPort;
         backupSync = local.backupSync; backupReceive = local.backupReceive;
+        backupTakeover = local.backupTakeover; backupTimeout = local.backupTimeout;
     }
 };
 

@@ -688,3 +688,21 @@ TEST_CASE ("Audio: Sprung zum nächsten Slice verlässt eine Endlosschleife sofo
     REQUIRE (end.has_value());
     CHECK (*end == doctest::Approx (2.5).epsilon (0.01)); // letzter Abschnitt 2–3 s ab 1,5 s
 }
+
+TEST_CASE ("Audio: Stummschalten (Backup in Bereitschaft) blendet weich, Cues laufen weiter")
+{
+    using namespace audiotest;
+    Renderer r (2, 256);
+    REQUIRE (r.engine.start (1, setupFor (makeDc (2.0, 2, 0.5f)), 0.0, 0.0));
+    r.renderUntil (0.1);
+    CHECK (r.out.getSample (0, 4000) == doctest::Approx (0.5f));
+    r.engine.outputMuted.store (true);
+    r.renderUntil (0.2);
+    const int muteStart = (int) std::lround (0.1 * kSr);
+    CHECK (r.out.getSample (0, muteStart + 512) == 0.0f);                      // nach einem Block still
+    CHECK (r.maxJump (0, muteStart, muteStart + 256) < 0.01f);                  // ohne Knacken
+    CHECK (r.engine.activeVoiceCount() == 1);
+    r.engine.outputMuted.store (false);
+    r.renderUntil (0.3);
+    CHECK (r.out.getSample (0, (int) std::lround (0.29 * kSr)) == doctest::Approx (0.5f));
+}

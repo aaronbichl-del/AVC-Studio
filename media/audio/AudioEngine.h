@@ -158,6 +158,11 @@ private:
         std::shared_ptr<EffectProcessor> fx;
     };
     std::vector<float> fxScratch; // Cue-Ausgänge einer Stimme mit Effekten
+public:
+    // Alle Ausgänge stumm (Backup in Bereitschaft); weich ein- und ausgeblendet, Cues laufen weiter
+    std::atomic<bool> outputMuted { false };
+private:
+    float muteGain = 1.0f; // nur Audio-Thread
     std::atomic<EffectProcessor*> masterFx { nullptr };
     std::vector<std::shared_ptr<EffectProcessor>> masterKeep;
     // Patch-Effekte: Summenbus je Patch, nach den Effekten über die Routen verteilt
@@ -176,7 +181,7 @@ private:
     std::map<std::string, PatchWant> patchWant; // gewünschte Bearbeitung je Patch-Kennung (nie im Audio-Thread)
     std::mutex patchLock;                       // schützt patchWant und patchKeep (Bedien- und Geräte-Thread)
     void updatePatchHolder (const std::string& patchId, bool fxChanged);
-    void renderPatchEffects (float* const* outputs, int numOutputs, int numSamples);
+    void renderPatchEffects (float* const* outputs, int numOutputs, int numSamples, float sinkGain = 1.0f);
     std::array<Slot, kMaxVoices> slots;
     std::map<InstanceId, double> finished;
     std::map<std::string, int> patchIndex;
