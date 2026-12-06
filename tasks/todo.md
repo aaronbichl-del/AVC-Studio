@@ -67,7 +67,7 @@ Kern-Grundsatz: Der Audio-Takt ist die Master-Uhr. Cue-Starts werden sampelgenau
 - [x] Workspace-Statusfenster (Warnungen: fehlende Dateien, kaputte Cues)
 - [x] Dateisuche für fehlende Medien, „Workspace sammeln“ (alle Medien in einen Ordner)
 - [x] Absturzsicherheit: Autosave, Wiederherstellung, Log-Datei
-- [ ] Lasttest: 50 gleichzeitige Audio-Cues, 4 Videos parallel in 1080p
+- [x] Lasttest: 50 gleichzeitige Audio-Cues, 4 Videos parallel in 1080p (siehe J)
 
 ### M6 – Prüfung
 - [x] Alle Unit-Tests grün (lokal und CI)
@@ -84,8 +84,8 @@ Kern-Grundsatz: Der Audio-Takt ist die Master-Uhr. Cue-Starts werden sampelgenau
 - [x] LTC: Timecode-Cues senden LTC über einen Audio-Ausgang; LTC-Empfang an einem Geräteeingang; echtes Drop-Frame
 - [x] Kamera-Cues: Live-Bild (DirectShow), geteilte Geräte, Geometrie/Effekte/Fades wie Video, Testbild
 - [x] Objekt-Audio: Klangobjekte im Raum, Lautsprecherpositionen je Patch, Positions-Fades, Raumansicht zum Ziehen
-- [ ] NDI (braucht das proprietäre NDI-SDK; Entscheidung des Nutzers)
-- [ ] Mehrere Audiogeräte gleichzeitig (ASIO erlaubt nur einen Treiber je Programm; Weg über Aggregat-Treiber)
+- [x] NDI (Laufzeit wird dynamisch geladen, siehe H)
+- [x] Mehrere Audiogeräte gleichzeitig (siehe G)
 
 ## Abgleich mit dem QLab-5-Handbuch (05.12.2026) – fehlt noch
 
@@ -109,7 +109,7 @@ Werkzeuge
 - [x] Cue-Eigenschaften einfügen (Auswahl, welche Eigenschaften)
 - [x] Cue-Folge aufnehmen (Record Cue Sequence), verwandte Cues hervorheben, Ziel-Cues anspringen
 - [x] Workspace-Vorlagen
-- [ ] Licht-Bibliothek (Gerätedefinitionen mit Parametern), Auto-Patch
+- [x] Licht-Bibliothek (Gerätedefinitionen mit Parametern), Auto-Patch (siehe F)
 
 ## Vollausbau „alles, was QLab hat“ (05.12.2026, Auftrag: „es muss perfekt werden“)
 
@@ -126,7 +126,9 @@ Reihenfolge: kleine Lücken zuerst, je Punkt Test + CI-Prüfung, dann Download-O
 - [x] J Lasttest (tests/LoadTests.h): 50 Stereo-Audio-Cues mit Rate/SRC auf 16 Ausgängen = 15 % Echtzeit auf 2 Kernen; 4 × 1080p30 gleichzeitig: 0 von 916 Abfragen zu spät. Messung auf dem Show-Rechner unter Windows steht noch aus.
 - [x] K Stream Deck: Drehregler „Pegel / Geometrie“ (Pegel je Ausgang, Position, Größe, Drehung, Deckkraft; drücken = Grundwert) über neue QLab-kompatible OSC-Eigenschaften inkl. relativ /+ /- – Kerntest, OSC-Live-Probe und Plugin gegen laufende App geprüft
 - [ ] L Bedienung und Aufbau so nah an QLab 5 wie rechtlich möglich (Fensteraufbau, Tastenkürzel, Spalten, Inspector-Reiter, Abläufe; keine Namen, Logos, Symbole oder Grafiken von Figure 53)
-- [ ] M Wünsche aus der QLab-Gemeinde (Auftrag 05.12., 22:11):
+  - [x] Tastenkürzel und Inline-Bearbeitung wie QLab, eigener Trigger-Reiter, Tastenbelegung, Statuszeile
+  - [x] Spalten ein-/ausblenden (Rechtsklick auf die Kopfzeile, Fenster → Spalten…), eigene Notizen-Spalte; je Workspace gespeichert
+- [x] M Wünsche aus der QLab-Gemeinde (Auftrag 05.12., 22:11):
   - [x] Browser als Video-Eingang: Kamera-Cue → Webseite (web:URL), kopfloses Edge/Chrome über DevTools, Alpha erhalten, Ton über das Standard-Audiogerät von Windows – Test und Live-Bild geprüft
   - [x] NDI als Eingang (siehe H)
   - [x] Loop-Crossfade für Audio (Überblendzeit am Loop-Punkt; Zeit & Loops → Loop-Überblendung)

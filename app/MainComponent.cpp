@@ -29,7 +29,7 @@ namespace cmd
         qEditNumber = 0x7000, qEditName, qEditNotes, qEditTarget, qEditPreWait, qEditAction, qEditPostWait, qCycleContinue, qFlag,
         qDeleteNumbers, qMoveUp, qMoveDown, qLoadSelected, qSelectNext, qSelectPrev, qPlayheadNextSeq, qPlayheadPrevSeq,
         qExpandAll, qCollapseAll, qEditMode, qShowModeOn, qSelectCue, qPlayheadToCue, qLevelsFromTarget, qGeometryFromTarget,
-        qToggleInspector, qToggleSidebar, qPanicSelected, qSliceNext, qSlicePrev, qSimpleMode
+        qToggleInspector, qToggleSidebar, qPanicSelected, qSliceNext, qSlicePrev, qSimpleMode, qColumns
     };
 
     CueType typeFor (juce::CommandID id)
@@ -403,7 +403,7 @@ void MainComponent::getAllCommands (juce::Array<juce::CommandID>& c)
                   qEditNumber, qEditName, qEditNotes, qEditTarget, qEditPreWait, qEditAction, qEditPostWait, qCycleContinue, qFlag,
                   qDeleteNumbers, qMoveUp, qMoveDown, qLoadSelected, qSelectNext, qSelectPrev, qPlayheadNextSeq, qPlayheadPrevSeq,
                   qExpandAll, qCollapseAll, qEditMode, qShowModeOn, qSelectCue, qPlayheadToCue, qLevelsFromTarget, qGeometryFromTarget,
-                  qToggleInspector, qToggleSidebar, qPanicSelected, qSliceNext, qSlicePrev, qSimpleMode });
+                  qToggleInspector, qToggleSidebar, qPanicSelected, qSliceNext, qSlicePrev, qSimpleMode, qColumns });
 }
 
 void MainComponent::getCommandInfo (juce::CommandID id, juce::ApplicationCommandInfo& info)
@@ -545,6 +545,7 @@ void MainComponent::getCommandInfo (juce::CommandID id, juce::ApplicationCommand
         case qGeometryFromTarget: set ("Geometrie vom Ziel übernehmen (Fade-Cue)", "Werkzeuge", edit && sel); info.addDefaultKeypress ('v', ctrl | alt | shift); break;
         case qToggleInspector: set ("Inspector", "Fenster"); info.setTicked (! inspectorHidden); info.addDefaultKeypress ('i', ctrl); break;
         case qToggleSidebar: set ("Listen und laufende Cues", "Fenster"); info.setTicked (! sidebarHidden); info.addDefaultKeypress ('l', ctrl); break;
+        case qColumns: set ("Spalten…", "Fenster"); break;
         case qSimpleMode: set ("Einfache Bedienung (Play/Pause/Stop)", "Fenster"); info.setTicked (simpleView != nullptr); info.addDefaultKeypress ('e', ctrl | shift); break;
         case qSliceNext: set ("Laufende Auswahl: zum nächsten Slice springen", "Wiedergabe", sel); info.addDefaultKeypress (KP::rightKey, alt); break;
         case qSlicePrev: set ("Laufende Auswahl: zum vorherigen Slice springen", "Wiedergabe", sel); info.addDefaultKeypress (KP::leftKey, alt); break;
@@ -739,6 +740,7 @@ bool MainComponent::perform (const InvocationInfo& info)
         case qLevelsFromTarget: inspector.fadeFromTarget (true); break;
         case qGeometryFromTarget: inspector.fadeFromTarget (false); break;
         case qToggleInspector: inspectorHidden = ! inspectorHidden; inspector.setVisible (! inspectorHidden); resized(); repaint(); break;
+        case qColumns: cueList.showColumnMenu(); break;
         case qSimpleMode:
             if (simpleView == nullptr) setSimpleMode (true);
             else simpleView->onLeave();
@@ -865,7 +867,7 @@ juce::PopupMenu MainComponent::getMenuForIndex (int index, const juce::String&)
             break;
         case 5:
             add (viewSettings); add (viewStatus); add (viewDashboard); add (viewOverrides); add (viewTimecode); m.addSeparator();
-            add (qSimpleMode); add (qToggleInspector); add (qToggleSidebar); add (qSelectCue); add (qExpandAll); add (qCollapseAll); m.addSeparator();
+            add (qSimpleMode); add (qColumns); add (qToggleInspector); add (qToggleSidebar); add (qSelectCue); add (qExpandAll); add (qCollapseAll); m.addSeparator();
             add (viewOutputs); add (qEditMode); add (qShowModeOn); add (viewShowMode); add (viewFollowPlayhead);
             break;
         default: break;

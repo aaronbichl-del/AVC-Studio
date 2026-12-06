@@ -153,8 +153,15 @@ struct LockSettings
     bool isLocked () const { return ! passcodeHash.empty(); }
 };
 
+// sichtbare Spalten der Cue-Liste (Rechtsklick auf die Kopfzeile)
+struct ListColumns
+{
+    bool target = true, preWait = true, action = true, postWait = true, notes = false;
+};
+
 struct WorkspaceSettings
 {
+    ListColumns columns;
     bool startSimple = false; // beim Öffnen die einfache Bedienoberfläche zeigen (Play/Pause/Stop für Laien)
     std::map<CueType, std::string> cueTemplates; // Vorlage je Cue-Typ (ein Cue im Format „avc-studio-cues“)
     LockSettings lock;

@@ -1461,3 +1461,18 @@ TEST_CASE ("Cue-Eigenschaften: Pegel und Geometrie nach QLab-Namen lesen und set
     REQUIRE (setCueProperty (t, { "translationY" }, -40.0));
     CHECK (t.text.geometry.translateY == -40.0);
 }
+
+TEST_CASE ("Workspace: sichtbare Spalten werden gespeichert")
+{
+    auto w = std::make_unique<Workspace>();
+    CHECK (w->settings.columns.target);
+    CHECK_FALSE (w->settings.columns.notes);
+    w->settings.columns.notes = true;
+    w->settings.columns.preWait = false;
+    auto r = std::make_unique<Workspace> (false);
+    std::string err;
+    REQUIRE (r->fromJson (w->toJson (false), err));
+    CHECK (r->settings.columns.notes);
+    CHECK_FALSE (r->settings.columns.preWait);
+    CHECK (r->settings.columns.postWait);
+}

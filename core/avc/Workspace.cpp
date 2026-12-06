@@ -914,6 +914,8 @@ std::string Workspace::toJson (bool pretty) const
                         { "deviceOutputs", settings.deviceOutputs }, { "deviceInputs", settings.deviceInputs },
                         { "networkPatches", nps }, { "masterEffects", effectsToJson (settings.masterEffects) },
                         { "templates", templates }, { "startSimple", settings.startSimple },
+                        { "columns", { { "target", settings.columns.target }, { "preWait", settings.columns.preWait }, { "action", settings.columns.action },
+                                       { "postWait", settings.columns.postWait }, { "notes", settings.columns.notes } } },
                         { "lock", { { "passcode", settings.lock.passcodeHash }, { "protectSettings", settings.lock.protectSettings } } },
                         { "light", { { "artnet", settings.light.artnet }, { "sacn", settings.light.sacn },
                                      { "artnetHost", settings.light.artnetHost }, { "fixtures", fixtures },
@@ -1055,6 +1057,15 @@ bool Workspace::fromJson (const std::string& text, std::string& error)
             if (parseEnum (key, type) && t.is_object()) s.cueTemplates[type] = t.dump();
         }
     s.startSimple = get (sj, "startSimple", false);
+    if (sj.contains ("columns") && sj["columns"].is_object())
+    {
+        const auto& cj = sj["columns"];
+        s.columns.target = get (cj, "target", true);
+        s.columns.preWait = get (cj, "preWait", true);
+        s.columns.action = get (cj, "action", true);
+        s.columns.postWait = get (cj, "postWait", true);
+        s.columns.notes = get (cj, "notes", false);
+    }
     if (auto kj = sj.value ("lock", json::object()); kj.is_object())
     {
         s.lock.passcodeHash = get<std::string> (kj, "passcode", "");

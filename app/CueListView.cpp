@@ -336,16 +336,56 @@ juce::var CueListView::getDragSourceDescription (const juce::SparseSet<int>&)
 CueListView::Columns CueListView::columns (int width, int height) const
 {
     Columns c;
+    ListColumns show;
+    {
+        app::ShowController::Guard g (controller.modelLock());
+        show = controller.workspace().settings.columns;
+    }
     juce::Rectangle<int> r (0, 0, width, height);
     c.status = r.removeFromLeft (34);
     c.number = r.removeFromLeft (64);
     c.cont = r.removeFromRight (26);
-    c.postWait = r.removeFromRight (84);
-    c.action = r.removeFromRight (112);
-    c.preWait = r.removeFromRight (84);
-    c.target = r.removeFromRight (juce::jlimit (90, 260, r.getWidth() / 3));
+    // ausgeblendete Spalten bekommen die Breite 0 (an ihrer Stelle, damit nichts verrutscht)
+    c.postWait = r.removeFromRight (show.postWait ? 84 : 0);
+    c.action = r.removeFromRight (show.action ? 112 : 0);
+    c.preWait = r.removeFromRight (show.preWait ? 84 : 0);
+    c.target = r.removeFromRight (show.target ? juce::jlimit (90, 260, r.getWidth() / 3) : 0);
+    c.notes = r.removeFromRight (show.notes ? juce::jlimit (90, 320, r.getWidth() / 2) : 0);
     c.name = r;
     return c;
+}
+
+void CueListView::mouseDown (const juce::MouseEvent& e)
+{
+    if (e.y < kHeaderHeight && e.mods.isPopupMenu()) showColumnMenu();
+}
+
+void CueListView::showColumnMenu ()
+{
+    ListColumns cur;
+    {
+        app::ShowController::Guard g (controller.modelLock());
+        cur = controller.workspace().settings.columns;
+    }
+    juce::PopupMenu m;
+    m.addSectionHeader (tr ("Spalten"));
+    m.addItem (1, tr ("Ziel / Datei"), true, cur.target);
+    m.addItem (2, tr ("Pre-Wait"), true, cur.preWait);
+    m.addItem (3, tr ("Aktion"), true, cur.action);
+    m.addItem (4, tr ("Post-Wait"), true, cur.postWait);
+    m.addItem (5, tr ("Notizen"), true, cur.notes);
+    m.showMenuAsync (juce::PopupMenu::Options().withTargetComponent (this).withMousePosition(), [this, safe = juce::Component::SafePointer<CueListView> (this)] (int id)
+    {
+        if (safe == nullptr || id <= 0) return;
+        controller.edit (tr ("Spalten ändern"), [id] (Workspace& w)
+        {
+            auto& c = w.settings.columns;
+            bool* flags[] = { &c.target, &c.preWait, &c.action, &c.postWait, &c.notes };
+            *flags[id - 1] = ! *flags[id - 1];
+        });
+        list.updateContent();
+        repaint();
+    });
 }
 
 void CueListView::resized ()
@@ -367,6 +407,7 @@ void CueListView::paint (juce::Graphics& g)
     label (c.preWait, "Pre-Wait", juce::Justification::centredRight);
     label (c.action, "Aktion", juce::Justification::centredRight);
     label (c.postWait, "Post-Wait", juce::Justification::centredRight);
+    label (c.notes, "Notizen");
 
     // Laufzeitzustand einmal je Bild abfragen
     runInfo.clear();
@@ -516,7 +557,13 @@ void CueListView::paintListBoxItem (int rowIndex, juce::Graphics& g, int width, 
     {
         // erste Notizzeile als Hinweis
         juce::String note = juce::String::fromUTF8 (c.notes.c_str()).upToFirstOccurrenceOf ("\n", false, false);
-        if (note.isNotEmpty() && c.type == CueType::Memo && c.name.empty()) title = note;
+        if (note.isNotEmpty() && c.type == CueType::Memo && c.name.empty() && cols.notes.isEmpty()) title = note;
+        if (! cols.notes.isEmpty() && note.isNotEmpty())
+        {
+            g.setColour (colours::textDim);
+            g.setFont (uiFont (13.5f));
+            g.drawText (note, cols.notes.reduced (6, 0), juce::Justification::centredLeft, true);
+        }
     }
     g.setColour (textCol);
     g.setFont (c.armed ? uiFont (15.0f, c.type == CueType::Group ? Weight::Bold : Weight::Regular) : uiFont (15.0f).italicised());

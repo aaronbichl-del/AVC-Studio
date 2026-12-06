@@ -52,6 +52,8 @@ public:
     void fileDragExit (const juce::StringArray&) override;
     void filesDropped (const juce::StringArray& files, int x, int y) override;
 
+    void showColumnMenu (); // Spalten ein-/ausblenden (Rechtsklick auf die Kopfzeile oder Menü)
+
 private:
     struct Row
     {
@@ -60,9 +62,10 @@ private:
     };
     struct Columns
     {
-        juce::Rectangle<int> status, number, name, target, preWait, action, postWait, cont;
+        juce::Rectangle<int> status, number, name, target, preWait, action, postWait, cont, notes;
     };
 
+    void mouseDown (const juce::MouseEvent&) override; // Rechtsklick auf die Kopfzeile: Spalten wählen
     int getNumRows () override { return (int) rows.size(); }
     void paintListBoxItem (int row, juce::Graphics&, int width, int height, bool selected) override;
     void selectedRowsChanged (int lastRow) override;
