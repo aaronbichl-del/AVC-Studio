@@ -149,7 +149,7 @@ Reihenfolge: kleine Lücken zuerst, je Punkt Test + CI-Prüfung, dann Download-O
   - [x] O4 Cue-Liste exportieren (Datei → Strg+P): PDF (A4 quer, Seitenzahlen, Umbruch langer Notizen, Umlaute) und CSV für Excel; eigener kleiner PDF-Erzeuger im Kern – Kerntest, qpdf/pdftotext und Export aus der App geprüft
   - [x] O5 Probennotizen: Strg+Umschalt+N am zuletzt gestarteten laufenden Cue (sonst Standby), Cue wird markiert; Fenster (Strg+Umschalt+M) zum Abhaken, Löschen, Springen, als PDF; im Workspace gespeichert – Ablauf per XTest-Klicks geprüft
   - [x] O6 Countdown-Anzeige: Browserseite <Fernbedienung>/countdown (ohne Kennwort, nur lesen), große Restzeit des wichtigsten laufenden Cues, Farbe gelb ab 15 s, rot ab 5 s, Pre-Wait blau, Fortschrittsbalken; ?cue=5 und ?uhr=1 – per Chrome-Bildschirmfoto geprüft
-  - [ ] O7 Lautheit (LUFS) messen und Einspieler angleichen
+  - [x] O7 Lautheit angleichen (Werkzeuge): Messung nach ITU-R BS.1770-4 / EBU R 128 (K-Filter, Gates), fortlaufend auch für gestreamte Dateien; Trim auf Ziel-LUFS, Spitze bleibt unter −1 dBFS; Auswahl oder alle Audio-Cues – EBU-Referenz (±0,1 LU bei 44,1/48/96 kHz) und Ablauf in der App geprüft
   - [ ] O8 Probenmodus „ab hier“: Zustand (Licht, Pegel, laufende Loops) bis zum gewählten Cue herstellen
   - [ ] O9 Automatische Übernahme durch den Backup bei Ausfall des Hauptrechners
   - [ ] O10 Ansage im Talkback (gesprochener Hinweis vor Cues auf eigenem Ausgang)

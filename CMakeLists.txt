@@ -26,6 +26,7 @@ add_library(avc_core STATIC
     core/avc/CueProperties.cpp core/avc/CueProperties.h
     core/avc/CueEdit.cpp core/avc/CueEdit.h
     core/avc/CueSheet.cpp core/avc/CueSheet.h
+    core/avc/Loudness.cpp core/avc/Loudness.h
     core/avc/Workspace.cpp core/avc/Workspace.h
     core/avc/Engine.cpp core/avc/Engine.h
     core/avc/LightCommand.cpp core/avc/LightCommand.h

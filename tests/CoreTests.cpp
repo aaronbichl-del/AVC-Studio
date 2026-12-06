@@ -8,6 +8,7 @@
 #include "avc/CueProperties.h"
 #include "avc/CueEdit.h"
 #include "avc/CueSheet.h"
+#include "avc/Loudness.h"
 #include "avc/MidiFilePlayback.h"
 #include "avc/Osc.h"
 #include "avc/StageMath.h"
@@ -1600,4 +1601,48 @@ TEST_CASE ("Workspace: Probennotizen werden gespeichert")
     CHECK (r->rehearsalNotes[0].id == n.id);
     auto empty = std::make_unique<Workspace>();
     CHECK (empty->toJson (false).find ("rehearsalNotes") == std::string::npos); // alte Dateien bleiben gleich
+}
+
+TEST_CASE ("Lautheit nach BS.1770: EBU-Referenz (Stereo-Sinus 1 kHz, −23 dBFS → −23 LUFS)")
+{
+    for (double rate : { 44100.0, 48000.0, 96000.0 })
+    {
+        const int n = (int) (rate * 20);
+        const float a = (float) std::pow (10.0, -23.0 / 20.0);
+        std::vector<float> l ((size_t) n), r ((size_t) n);
+        for (int i = 0; i < n; ++i) l[(size_t) i] = r[(size_t) i] = a * (float) std::sin (2.0 * 3.14159265358979 * 1000.0 * i / rate);
+        const double lufs = integratedLoudness ({ l.data(), r.data() }, n, rate);
+        INFO ("Rate " << rate << ": " << lufs);
+        CHECK (lufs == doctest::Approx (-23.0).epsilon (0.004)); // ±0,1 LU
+        // EBU 3341 Fall 2: −33 dBFS → −33 LUFS
+        for (auto& x : l) x *= (float) std::pow (10.0, -10.0 / 20.0);
+        for (auto& x : r) x *= (float) std::pow (10.0, -10.0 / 20.0);
+        CHECK (integratedLoudness ({ l.data(), r.data() }, n, rate) == doctest::Approx (-33.0).epsilon (0.004));
+    }
+    // Stille und Gate: lange Stille ändert die integrierte Lautheit nicht
+    const double rate = 48000.0;
+    const int n = (int) rate * 10;
+    std::vector<float> tone ((size_t) n * 2, 0.0f);
+    for (int i = 0; i < n; ++i) tone[(size_t) i] = 0.1f * (float) std::sin (2.0 * 3.14159265358979 * 1000.0 * i / rate);
+    const double withSilence = integratedLoudness ({ tone.data() }, n * 2, rate);
+    const double without = integratedLoudness ({ tone.data() }, n, rate);
+    CHECK (withSilence == doctest::Approx (without).epsilon (0.01));
+    std::vector<float> silence ((size_t) n, 0.0f);
+    CHECK (std::isinf (integratedLoudness ({ silence.data() }, n, rate)));
+    // Trim: Ziel −23, gemessen −30 → +7 dB, aber Spitze −3 dBFS erlaubt nur +2 dB bis −1 dBFS
+    CHECK (loudnessTrim (-30.0, -23.0, -12.0) == doctest::Approx (7.0));
+    CHECK (loudnessTrim (-30.0, -23.0, -3.0) == doctest::Approx (2.0));
+    CHECK (samplePeakDb ({ tone.data() }, n) == doctest::Approx (-20.0).epsilon (0.001));
+
+    // fortlaufend in ungleichen Blöcken = auf einmal
+    LoudnessMeter m (1, rate);
+    for (int done = 0; done < n * 2;)
+    {
+        const int len = std::min (n * 2 - done, 997 + (done % 3) * 4000);
+        const float* p = tone.data() + done;
+        m.process (&p, len);
+        done += len;
+    }
+    CHECK (m.integrated() == doctest::Approx (withSilence).epsilon (1e-9));
+    CHECK (m.peakDb() == doctest::Approx (-20.0).epsilon (0.001));
 }
