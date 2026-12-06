@@ -931,6 +931,13 @@ std::string Workspace::toJson (bool pretty) const
                                        { "backupSync", ctl.backupSync }, { "backupReceive", ctl.backupReceive } } } } },
         { "lists", lj }
     };
+    if (! rehearsalNotes.empty())
+    {
+        json notes = json::array();
+        for (auto& n : rehearsalNotes)
+            notes.push_back ({ { "id", n.id }, { "cue", n.cue }, { "cueLabel", n.cueLabel }, { "time", n.time }, { "text", n.text }, { "done", n.done } });
+        root["rehearsalNotes"] = notes;
+    }
     return root.dump (pretty ? 2 : -1);
 }
 
@@ -1111,6 +1118,18 @@ bool Workspace::fromJson (const std::string& text, std::string& error)
 
     lists = std::move (newLists);
     settings = std::move (s);
+    rehearsalNotes.clear();
+    for (auto& nj : root.value ("rehearsalNotes", json::array()))
+    {
+        RehearsalNote n;
+        n.id = get<std::string> (nj, "id", makeId());
+        n.cue = get<std::string> (nj, "cue", "");
+        n.cueLabel = get<std::string> (nj, "cueLabel", "");
+        n.time = get<std::string> (nj, "time", "");
+        n.text = get<std::string> (nj, "text", "");
+        n.done = get (nj, "done", false);
+        rehearsalNotes.push_back (std::move (n));
+    }
     return true;
 }
 

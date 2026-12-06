@@ -8,6 +8,7 @@
 #include "Inspector.h"
 #include "SettingsWindow.h"
 #include "Preflight.h"
+#include "RehearsalNotes.h"
 #include "TransportViews.h"
 #include "ToolWindows.h"
 #include "ControlWindows.h"
@@ -104,6 +105,7 @@ private:
     void setSimpleMode (bool on);
     std::unique_ptr<StatusWindow> statusWindow;
     std::unique_ptr<PreflightWindow> preflightWindow;
+    std::unique_ptr<RehearsalNotesWindow> notesWindow;
     std::unique_ptr<juce::DocumentWindow> dashboardWindow;
     std::unique_ptr<FindWindow> findWindow;
     std::unique_ptr<LauncherWindow> launcherWindow;

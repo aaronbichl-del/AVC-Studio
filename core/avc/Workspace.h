@@ -184,6 +184,17 @@ struct WorkspaceSettings
     ControlSettings control;
 };
 
+// Probennotiz: während der Probe per Taste am laufenden Cue festgehalten, später abgearbeitet
+struct RehearsalNote
+{
+    std::string id = makeId();
+    std::string cue;          // Cue-Kennung (leer = allgemein)
+    std::string cueLabel;     // Nummer und Name beim Notieren (falls der Cue später gelöscht wird)
+    std::string time;         // „TT.MM.JJJJ HH:MM“
+    std::string text;
+    bool done = false;
+};
+
 class Workspace
 {
 public:
@@ -192,6 +203,7 @@ public:
 
     std::vector<std::unique_ptr<Cue>> lists; // CueList- und CueCart-Cues
     WorkspaceSettings settings;
+    std::vector<RehearsalNote> rehearsalNotes;
     std::string filePath;                    // leer = noch nicht gespeichert
 
     Cue* find (const CueId& id) const;

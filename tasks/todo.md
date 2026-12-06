@@ -147,7 +147,7 @@ Reihenfolge: kleine Lücken zuerst, je Punkt Test + CI-Prüfung, dann Download-O
   - [x] O2 Show-Protokoll: GO, Stopp, Pause, Cue-Befehle mit Uhrzeit (ms), Quelle (Bedienung, OSC, MIDI, Timecode, Uhrzeit, Script, Fernbedienung) und Fehler; laufend als CSV (Excel-tauglich) in „Show-Protokolle“ neben dem Workspace, eine Datei je Tag; Datei → Show-Protokolle öffnen – live per OSC geprüft
   - [x] O3 Medien einsammeln: gab es schon (Status → „Workspace mit Medien sammeln …“), jetzt auch mit Masken der Video-Ausgänge
   - [x] O4 Cue-Liste exportieren (Datei → Strg+P): PDF (A4 quer, Seitenzahlen, Umbruch langer Notizen, Umlaute) und CSV für Excel; eigener kleiner PDF-Erzeuger im Kern – Kerntest, qpdf/pdftotext und Export aus der App geprüft
-  - [ ] O5 Probennotizen per Taste am laufenden Cue, Liste zum Abarbeiten
+  - [x] O5 Probennotizen: Strg+Umschalt+N am zuletzt gestarteten laufenden Cue (sonst Standby), Cue wird markiert; Fenster (Strg+Umschalt+M) zum Abhaken, Löschen, Springen, als PDF; im Workspace gespeichert – Ablauf per XTest-Klicks geprüft
   - [ ] O6 Countdown-Anzeige für die Bühne (Browserseite mit Restzeit)
   - [ ] O7 Lautheit (LUFS) messen und Einspieler angleichen
   - [ ] O8 Probenmodus „ab hier“: Zustand (Licht, Pegel, laufende Loops) bis zum gewählten Cue herstellen

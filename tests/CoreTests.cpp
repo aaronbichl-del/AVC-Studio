@@ -1584,3 +1584,20 @@ TEST_CASE ("Cue-Liste als CSV und PDF (Umlaute, Gruppen, Seitenumbruch)")
     CHECK (SimplePdf::textWidth ("Hallo", 10) == doctest::Approx ((722 + 556 + 222 + 222 + 556) * 10 / 1000.0));
     CHECK (SimplePdf::fit ("Ein sehr langer Name", 40, 10).find ("\xe2\x80\xa6") != std::string::npos);
 }
+
+TEST_CASE ("Workspace: Probennotizen werden gespeichert")
+{
+    auto w = std::make_unique<Workspace>();
+    RehearsalNote n;
+    n.cue = "abc"; n.cueLabel = "5  Gewitter"; n.time = "06.12.2026 19:42"; n.text = "2 s früher, „leiser“"; n.done = true;
+    w->rehearsalNotes.push_back (n);
+    auto r = std::make_unique<Workspace> (false);
+    std::string err;
+    REQUIRE (r->fromJson (w->toJson (false), err));
+    REQUIRE (r->rehearsalNotes.size() == 1);
+    CHECK (r->rehearsalNotes[0].text == n.text);
+    CHECK (r->rehearsalNotes[0].done);
+    CHECK (r->rehearsalNotes[0].id == n.id);
+    auto empty = std::make_unique<Workspace>();
+    CHECK (empty->toJson (false).find ("rehearsalNotes") == std::string::npos); // alte Dateien bleiben gleich
+}
