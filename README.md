@@ -69,6 +69,7 @@ und unterstützt ASIO-Audiogeräte.
 - Video-Effekte: Helligkeit, Kontrast, Sättigung, Gamma, Invertieren, Einfärben
 
 **Betriebssicherheit**
+- Cue-Liste als PDF (zum Drucken für Inspizienz, Ton, Licht) oder CSV für Excel exportieren (Strg+P)
 - Show-Protokoll für die Abendmeldung: jeder Bedienbefehl mit Uhrzeit, Quelle und Fehlern als CSV (Ordner „Show-Protokolle“ neben dem Workspace)
 - Vorab-Prüfung vor Einlass (Strg+Umschalt+P): Ampel für Audiogeräte, Dateien, Bildschirme, Licht, MIDI, Backup-Rechner und Speicherstand
 - Werkzeuge: Suchen/Ersetzen, Launcher (Strg+K), Cue-Eigenschaften einfügen, Fade zurücknehmen, Werte vom Ziel,

@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 #include "MainComponent.h"
 
+#include <avc/CueSheet.h>
+
 #include <avc/CueTools.h>
 
 #include "ShowControl.h"
@@ -29,7 +31,7 @@ namespace cmd
         qEditNumber = 0x7000, qEditName, qEditNotes, qEditTarget, qEditPreWait, qEditAction, qEditPostWait, qCycleContinue, qFlag,
         qDeleteNumbers, qMoveUp, qMoveDown, qLoadSelected, qSelectNext, qSelectPrev, qPlayheadNextSeq, qPlayheadPrevSeq,
         qExpandAll, qCollapseAll, qEditMode, qShowModeOn, qSelectCue, qPlayheadToCue, qLevelsFromTarget, qGeometryFromTarget,
-        qToggleInspector, qToggleSidebar, qPanicSelected, qSliceNext, qSlicePrev, qSimpleMode, qColumns, qPreflight, qShowLogs
+        qToggleInspector, qToggleSidebar, qPanicSelected, qSliceNext, qSlicePrev, qSimpleMode, qColumns, qPreflight, qShowLogs, qExportSheet
     };
 
     CueType typeFor (juce::CommandID id)
@@ -403,7 +405,7 @@ void MainComponent::getAllCommands (juce::Array<juce::CommandID>& c)
                   qEditNumber, qEditName, qEditNotes, qEditTarget, qEditPreWait, qEditAction, qEditPostWait, qCycleContinue, qFlag,
                   qDeleteNumbers, qMoveUp, qMoveDown, qLoadSelected, qSelectNext, qSelectPrev, qPlayheadNextSeq, qPlayheadPrevSeq,
                   qExpandAll, qCollapseAll, qEditMode, qShowModeOn, qSelectCue, qPlayheadToCue, qLevelsFromTarget, qGeometryFromTarget,
-                  qToggleInspector, qToggleSidebar, qPanicSelected, qSliceNext, qSlicePrev, qSimpleMode, qColumns, qPreflight, qShowLogs });
+                  qToggleInspector, qToggleSidebar, qPanicSelected, qSliceNext, qSlicePrev, qSimpleMode, qColumns, qPreflight, qShowLogs, qExportSheet });
 }
 
 void MainComponent::getCommandInfo (juce::CommandID id, juce::ApplicationCommandInfo& info)
@@ -547,6 +549,7 @@ void MainComponent::getCommandInfo (juce::CommandID id, juce::ApplicationCommand
         case qToggleSidebar: set ("Listen und laufende Cues", "Fenster"); info.setTicked (! sidebarHidden); info.addDefaultKeypress ('l', ctrl); break;
         case qColumns: set ("Spalten…", "Fenster"); break;
         case qShowLogs: set ("Show-Protokolle öffnen", "Datei"); break;
+        case qExportSheet: set ("Cue-Liste exportieren (PDF/CSV) …", "Datei"); info.addDefaultKeypress ('p', ctrl); break;
         case qPreflight: set ("Vorab-Prüfung …", "Werkzeuge"); info.addDefaultKeypress ('p', ctrl | shift); break;
         case qSimpleMode: set ("Einfache Bedienung (Play/Pause/Stop)", "Fenster"); info.setTicked (simpleView != nullptr); info.addDefaultKeypress ('e', ctrl | shift); break;
         case qSliceNext: set ("Laufende Auswahl: zum nächsten Slice springen", "Wiedergabe", sel); info.addDefaultKeypress (KP::rightKey, alt); break;
@@ -743,6 +746,39 @@ bool MainComponent::perform (const InvocationInfo& info)
         case qGeometryFromTarget: inspector.fadeFromTarget (false); break;
         case qToggleInspector: inspectorHidden = ! inspectorHidden; inspector.setVisible (! inspectorHidden); resized(); repaint(); break;
         case qColumns: cueList.showColumnMenu(); break;
+        case qExportSheet:
+        {
+            const auto base = controller.currentFile() == juce::File()
+                                  ? juce::File::getSpecialLocation (juce::File::userDocumentsDirectory).getChildFile ("Cue-Liste.pdf")
+                                  : controller.currentFile().withFileExtension ("pdf");
+            chooser = std::make_unique<juce::FileChooser> (tr ("Cue-Liste exportieren (PDF zum Drucken, CSV für Excel)"), base, "*.pdf;*.csv");
+            chooser->launchAsync (juce::FileBrowserComponent::saveMode | juce::FileBrowserComponent::canSelectFiles
+                                      | juce::FileBrowserComponent::warnAboutOverwriting,
+                [this] (const juce::FileChooser& fc)
+                {
+                    auto file = fc.getResult();
+                    if (file == juce::File()) return;
+                    if (! file.hasFileExtension ("pdf") && ! file.hasFileExtension ("csv")) file = file.withFileExtension ("pdf");
+                    std::string data;
+                    {
+                        app::ShowController::Guard g (controller.modelLock());
+                        auto& w = controller.workspace();
+                        int count = 0;
+                        w.forEach ([&] (Cue& c) { if (! isContainer (c.type) || c.type == CueType::Group) ++count; });
+                        const auto title = controller.currentFile() == juce::File() ? tr ("Cue-Liste") : controller.currentFile().getFileNameWithoutExtension();
+                        const auto subtitle = tr ("Stand ") + juce::Time::getCurrentTime().formatted ("%d.%m.%Y, %H:%M") + "  ·  " + juce::String (count) + tr (" Cues");
+                        data = file.hasFileExtension ("csv") ? cueSheetCsv (w) : cueSheetPdf (w, title.toStdString(), subtitle.toStdString());
+                    }
+                    if (file.replaceWithData (data.data(), data.size()))
+                    {
+                        controller.log (tr ("Cue-Liste exportiert: ") + file.getFullPathName());
+                        file.startAsProcess(); // gleich öffnen (PDF-Anzeige bzw. Excel)
+                    }
+                    else
+                        juce::AlertWindow::showMessageBoxAsync (juce::MessageBoxIconType::WarningIcon, tr ("Export fehlgeschlagen"), file.getFullPathName());
+                });
+            break;
+        }
         case qShowLogs:
         {
             const auto folder = controller.showLogFolder();
@@ -849,7 +885,7 @@ juce::PopupMenu MainComponent::getMenuForIndex (int index, const juce::String&)
                 templates.addItem (f.getFileNameWithoutExtension(), ! controller.showMode, false, [this, f] { newFromTemplate (f); });
             if (templates.getNumItems() == 0) templates.addItem (tr ("Keine Vorlagen – „Als Vorlage speichern …“"), false, false, [] {});
             m.addSubMenu (tr ("Neu aus Vorlage"), templates);
-            add (fileOpen); m.addSeparator(); add (fileSave); add (fileSaveAs); add (fileSaveTemplate); m.addSeparator(); add (qShowLogs);
+            add (fileOpen); m.addSeparator(); add (fileSave); add (fileSaveAs); add (fileSaveTemplate); m.addSeparator(); add (qExportSheet); add (qShowLogs);
             break;
         }
         case 1:

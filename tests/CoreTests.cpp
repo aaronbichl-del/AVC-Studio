@@ -7,6 +7,7 @@
 #include "avc/CueTools.h"
 #include "avc/CueProperties.h"
 #include "avc/CueEdit.h"
+#include "avc/CueSheet.h"
 #include "avc/MidiFilePlayback.h"
 #include "avc/Osc.h"
 #include "avc/StageMath.h"
@@ -17,6 +18,7 @@
 
 #include <cstdio>
 #include <filesystem>
+#include <fstream>
 #include <map>
 
 using namespace avc;
@@ -1534,4 +1536,51 @@ TEST_CASE ("Cue bearbeiten über JSON (Fernbedienung): Felder, Prüfung, alles o
     REQUIRE (applyCueEdit (*w, a, { { "level", nullptr } }, err));
     CHECK (std::isinf (a.audio.mainDb));
     CHECK (editableCueFields (a)["level"].is_null());
+}
+
+TEST_CASE ("Cue-Liste als CSV und PDF (Umlaute, Gruppen, Seitenumbruch)")
+{
+    auto w = std::make_unique<Workspace> (false);
+    auto& list = *w->lists.emplace_back (std::make_unique<Cue>());
+    list.type = CueType::CueList;
+    list.name = "Hauptliste";
+    for (int i = 1; i <= 60; ++i)
+    {
+        auto& c = *list.children.emplace_back (std::make_unique<Cue>());
+        c.type = i % 3 == 0 ? CueType::Fade : CueType::Audio;
+        c.number = std::to_string (i);
+        c.name = i == 1 ? "Ouvertüre – „Größe“; Teil 1" : "Cue " + std::to_string (i);
+        c.audio.file = "C:\\Show\\Medien\\Einspieler " + std::to_string (i) + ".wav";
+        c.audio.timing.fileDuration = 65.5;
+        c.preWait = i == 2 ? 1.25 : 0.0;
+        c.notes = i == 1 ? "Auf Zeichen der Inspizienz; Saallicht muss aus sein, bevor die Musik beginnt – bitte mit Ton absprechen" : "";
+    }
+    auto& g = *list.children.emplace_back (std::make_unique<Cue>());
+    g.type = CueType::Group; g.number = "61"; g.name = "Szene";
+    auto& child = *g.children.emplace_back (std::make_unique<Cue>());
+    child.type = CueType::Memo; child.number = "61.1"; child.name = "Kind";
+
+    const auto rows = cueSheetRows (*w);
+    REQUIRE (rows.size() == 1 + 61 + 1);
+    CHECK (rows[0].listHeader);
+    CHECK (rows[1].cells[3] == "Einspieler 1.wav");
+    CHECK (rows[2].cells[4] == "0:01,25");
+    CHECK (rows[1].cells[5] == "1:05,50");
+    CHECK (rows.back().depth == 1);
+
+    const auto csv = cueSheetCsv (*w);
+    CHECK (csv.rfind ("\xef\xbb\xbf" "Liste;Nr.;Name", 0) == 0);
+    CHECK (csv.find ("\"Ouvertüre – „Größe“; Teil 1\"") != std::string::npos); // Semikolon im Namen → Anführungszeichen
+
+    const auto pdf = cueSheetPdf (*w, "Testshow", "Stand 06.12.2026");
+    CHECK (pdf.rfind ("%PDF-1.4", 0) == 0);
+    CHECK (pdf.find ("/Count 3") != std::string::npos); // 63 Zeilen + Kopf → mehrere Seiten
+    CHECK (pdf.find ("{{SEITEN}}") == std::string::npos);  // Seitenzahl eingesetzt
+    CHECK (pdf.find ("Seite 1 von 3") != std::string::npos);
+    CHECK (pdf.find ("Ouvert\\374re") != std::string::npos); // ü als WinAnsi
+    const auto path = std::filesystem::temp_directory_path() / "avc-cueliste-test.pdf";
+    std::ofstream (path, std::ios::binary) << pdf;
+
+    CHECK (SimplePdf::textWidth ("Hallo", 10) == doctest::Approx ((722 + 556 + 222 + 222 + 556) * 10 / 1000.0));
+    CHECK (SimplePdf::fit ("Ein sehr langer Name", 40, 10).find ("\xe2\x80\xa6") != std::string::npos);
 }
