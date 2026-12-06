@@ -144,7 +144,7 @@ Reihenfolge: kleine Lücken zuerst, je Punkt Test + CI-Prüfung, dann Download-O
 
 - [ ] O Nützliches über QLab hinaus (Auftrag 06.12., 06:27 – „alles“):
   - [x] O1 Vorab-Prüfung (Werkzeuge → Vorab-Prüfung, Strg+Umschalt+P): Ampel mit Audiogerät(en), Dateien, Zielen, Bildschirmen, NDI/Spout, Licht, MIDI-Eingang, Backup (TCP), Speicherstand, Plattenplatz, Show-Modus – per Bildschirmfoto geprüft
-  - [ ] O2 Show-Protokoll (jeder GO/Stopp mit Uhrzeit und Quelle, Fehler; Export für die Abendmeldung)
+  - [x] O2 Show-Protokoll: GO, Stopp, Pause, Cue-Befehle mit Uhrzeit (ms), Quelle (Bedienung, OSC, MIDI, Timecode, Uhrzeit, Script, Fernbedienung) und Fehler; laufend als CSV (Excel-tauglich) in „Show-Protokolle“ neben dem Workspace, eine Datei je Tag; Datei → Show-Protokolle öffnen – live per OSC geprüft
   - [x] O3 Medien einsammeln: gab es schon (Status → „Workspace mit Medien sammeln …“), jetzt auch mit Masken der Video-Ausgänge
   - [ ] O4 Cue-Liste drucken/exportieren (PDF und CSV)
   - [ ] O5 Probennotizen per Taste am laufenden Cue, Liste zum Abarbeiten

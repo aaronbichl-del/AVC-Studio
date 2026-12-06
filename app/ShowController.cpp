@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 #include "ShowController.h"
 #include "WorkspaceSync.h"
+
+#include <mutex>
 #include "ExtraAudioDevices.h"
 
 #include <avc/CueTools.h>
@@ -292,6 +294,7 @@ void ShowController::panicCue (const CueId& id)
     Guard g (lock);
     cueEngine->panicCue (id, now());
     mirrorCue (id, "panic");
+    showEvent (tr ("Cue ausblenden"), id);
 }
 
 // ----------------------------------------------------------------- Bearbeiten
@@ -627,6 +630,9 @@ void ShowController::go (const CueId& listId)
         showControl->broadcastGo (c->number);
     if (! ph.empty())
     {
+        juce::String why;
+        if (const Cue* c = ws.find (ph); c != nullptr && isMediaCue (c->type)) why = juce::String::fromUTF8 (appHost->brokenReason (*c).c_str());
+        showEvent ("GO", ph, why);
         // Backup: erst denselben Playhead setzen, dann GO in derselben Liste
         mirror ("/playhead \"" + juce::String (ph) + "\"");
         mirror (listId == mainListId() ? juce::String ("/go") : "/cue_id/" + juce::String (listId) + "/start");
@@ -668,6 +674,7 @@ void ShowController::checkWallClock ()
         ws.forEach ([&] (Cue& c) { if (wallClockDue (c, lastWallClock, secs, weekday)) due.push_back (c.id); });
     }
     lastWallClock = secs;
+    SourceScope src ("Uhrzeit");
     for (auto& id : due)
     {
         log (tr ("Uhrzeit-Auslöser: ") + juce::String::fromUTF8 (id.c_str()));
@@ -682,6 +689,7 @@ void ShowController::panic ()
     stopAudition();
     if (showControl != nullptr) showControl->broadcastAllOff();
     mirror ("/panic");
+    showEvent (tr ("STOP (alles ausblenden)"), {});
 }
 
 void ShowController::stopAll ()
@@ -691,6 +699,7 @@ void ShowController::stopAll ()
     stopAudition();
     if (showControl != nullptr) showControl->broadcastAllOff();
     mirror ("/hardStop");
+    showEvent (tr ("Sofort stoppen"), {});
 }
 
 void ShowController::pauseAll ()
@@ -698,6 +707,7 @@ void ShowController::pauseAll ()
     Guard g (lock);
     cueEngine->pauseAll (now());
     mirror ("/pause");
+    showEvent (tr ("Alles pausieren"), {});
 }
 
 void ShowController::resumeAll ()
@@ -705,6 +715,7 @@ void ShowController::resumeAll ()
     Guard g (lock);
     cueEngine->resumeAll (now());
     mirror ("/resume");
+    showEvent (tr ("Alles fortsetzen"), {});
 }
 
 void ShowController::startCue (const CueId& id)
@@ -713,6 +724,9 @@ void ShowController::startCue (const CueId& id)
     if (recording) recorded.push_back ({ id, now() });
     cueEngine->startCue (id, now());
     mirrorCue (id, "start");
+    juce::String why;
+    if (const Cue* c = ws.find (id); c != nullptr && isMediaCue (c->type)) why = juce::String::fromUTF8 (appHost->brokenReason (*c).c_str());
+    showEvent (tr ("Cue starten"), id, why);
 }
 
 void ShowController::stopCue (const CueId& id)
@@ -720,6 +734,7 @@ void ShowController::stopCue (const CueId& id)
     Guard g (lock);
     cueEngine->stopCue (id, now());
     mirrorCue (id, "stop");
+    showEvent (tr ("Cue stoppen"), id);
 }
 
 void ShowController::jumpToSlice (const CueId& id, int slice, bool relative)
@@ -749,6 +764,7 @@ void ShowController::pauseOrResumeCue (const CueId& id)
     else
         cueEngine->pauseCue (id, now());
     mirrorCue (id, "togglePause");
+    showEvent (tr ("Cue Pause/Weiter"), id);
 }
 
 void ShowController::loadCue (const CueId& id, double time)
@@ -917,6 +933,53 @@ bool ShowController::applyRemoteWorkspace (const std::string& json, juce::String
     log (tr ("Workspace vom Hauptrechner übernommen"));
     sendSynchronousChangeMessage();
     return true;
+}
+
+// ===================================================================== Show-Protokoll
+
+thread_local const char* ShowController::currentSource = nullptr;
+
+juce::File ShowController::showLogFolder () const
+{
+    const auto f = currentFile();
+    return (f == juce::File() ? juce::File::getSpecialLocation (juce::File::userDocumentsDirectory).getChildFile ("AVC Studio")
+                              : f.getParentDirectory()).getChildFile ("Show-Protokolle");
+}
+
+juce::File ShowController::showLogFile () const
+{
+    const auto name = currentFile() == juce::File() ? juce::String ("Ohne Namen") : currentFile().getFileNameWithoutExtension();
+    return showLogFolder().getChildFile (juce::Time::getCurrentTime().formatted ("%Y-%m-%d ") + name + ".csv");
+}
+
+void ShowController::showEvent (const juce::String& what, const CueId& cue, const juce::String& error)
+{
+    juce::String number, name;
+    {
+        Guard g (lock);
+        if (const Cue* c = cue.empty() ? nullptr : ws.find (cue))
+        {
+            number = juce::String::fromUTF8 (c->number.c_str());
+            name = juce::String::fromUTF8 (c->displayName().c_str());
+        }
+    }
+    auto csv = [] (juce::String t) { return t.containsAnyOf (";\"\n") ? "\"" + t.replace ("\"", "\"\"").replace ("\n", " ") + "\"" : t; };
+    const auto now = juce::Time::getCurrentTime();
+    const juce::String source = currentSource != nullptr ? juce::String::fromUTF8 (currentSource) : tr ("Bedienung");
+    const auto line = now.formatted ("%H:%M:%S.") + juce::String (now.getMilliseconds()).paddedLeft ('0', 3) + ";" + csv (what) + ";"
+                      + csv (number) + ";" + csv (name) + ";" + csv (source) + ";" + csv (error) + "\r\n";
+    static std::mutex fileLock;
+    std::lock_guard<std::mutex> fl (fileLock);
+    const auto file = showLogFile();
+    if (! file.existsAsFile())
+    {
+        file.getParentDirectory().createDirectory();
+        // UTF-8 mit BOM und Semikolon: öffnet direkt in Excel
+        file.replaceWithText (juce::String::fromUTF8 ("\xef\xbb\xbf") + "Uhrzeit;Ereignis;Nr.;Cue;Quelle;Fehler\r\n", false, false, nullptr);
+    }
+    juce::FileOutputStream out (file);
+    if (out.openedOk()) out.writeText (line, false, false, nullptr);
+    if (error.isNotEmpty()) log (tr ("Show-Protokoll: ") + what + " " + number + " – " + error);
 }
 
 void ShowController::log (const juce::String& text)

@@ -29,7 +29,7 @@ namespace cmd
         qEditNumber = 0x7000, qEditName, qEditNotes, qEditTarget, qEditPreWait, qEditAction, qEditPostWait, qCycleContinue, qFlag,
         qDeleteNumbers, qMoveUp, qMoveDown, qLoadSelected, qSelectNext, qSelectPrev, qPlayheadNextSeq, qPlayheadPrevSeq,
         qExpandAll, qCollapseAll, qEditMode, qShowModeOn, qSelectCue, qPlayheadToCue, qLevelsFromTarget, qGeometryFromTarget,
-        qToggleInspector, qToggleSidebar, qPanicSelected, qSliceNext, qSlicePrev, qSimpleMode, qColumns, qPreflight
+        qToggleInspector, qToggleSidebar, qPanicSelected, qSliceNext, qSlicePrev, qSimpleMode, qColumns, qPreflight, qShowLogs
     };
 
     CueType typeFor (juce::CommandID id)
@@ -403,7 +403,7 @@ void MainComponent::getAllCommands (juce::Array<juce::CommandID>& c)
                   qEditNumber, qEditName, qEditNotes, qEditTarget, qEditPreWait, qEditAction, qEditPostWait, qCycleContinue, qFlag,
                   qDeleteNumbers, qMoveUp, qMoveDown, qLoadSelected, qSelectNext, qSelectPrev, qPlayheadNextSeq, qPlayheadPrevSeq,
                   qExpandAll, qCollapseAll, qEditMode, qShowModeOn, qSelectCue, qPlayheadToCue, qLevelsFromTarget, qGeometryFromTarget,
-                  qToggleInspector, qToggleSidebar, qPanicSelected, qSliceNext, qSlicePrev, qSimpleMode, qColumns, qPreflight });
+                  qToggleInspector, qToggleSidebar, qPanicSelected, qSliceNext, qSlicePrev, qSimpleMode, qColumns, qPreflight, qShowLogs });
 }
 
 void MainComponent::getCommandInfo (juce::CommandID id, juce::ApplicationCommandInfo& info)
@@ -546,6 +546,7 @@ void MainComponent::getCommandInfo (juce::CommandID id, juce::ApplicationCommand
         case qToggleInspector: set ("Inspector", "Fenster"); info.setTicked (! inspectorHidden); info.addDefaultKeypress ('i', ctrl); break;
         case qToggleSidebar: set ("Listen und laufende Cues", "Fenster"); info.setTicked (! sidebarHidden); info.addDefaultKeypress ('l', ctrl); break;
         case qColumns: set ("Spalten…", "Fenster"); break;
+        case qShowLogs: set ("Show-Protokolle öffnen", "Datei"); break;
         case qPreflight: set ("Vorab-Prüfung …", "Werkzeuge"); info.addDefaultKeypress ('p', ctrl | shift); break;
         case qSimpleMode: set ("Einfache Bedienung (Play/Pause/Stop)", "Fenster"); info.setTicked (simpleView != nullptr); info.addDefaultKeypress ('e', ctrl | shift); break;
         case qSliceNext: set ("Laufende Auswahl: zum nächsten Slice springen", "Wiedergabe", sel); info.addDefaultKeypress (KP::rightKey, alt); break;
@@ -742,6 +743,14 @@ bool MainComponent::perform (const InvocationInfo& info)
         case qGeometryFromTarget: inspector.fadeFromTarget (false); break;
         case qToggleInspector: inspectorHidden = ! inspectorHidden; inspector.setVisible (! inspectorHidden); resized(); repaint(); break;
         case qColumns: cueList.showColumnMenu(); break;
+        case qShowLogs:
+        {
+            const auto folder = controller.showLogFolder();
+            folder.createDirectory();
+            const auto today = controller.showLogFile();
+            (today.existsAsFile() ? today : folder).revealToUser();
+            break;
+        }
         case qPreflight:
             if (preflightWindow == nullptr) preflightWindow = std::make_unique<PreflightWindow> (controller);
             else preflightWindow->recheck();
@@ -840,7 +849,7 @@ juce::PopupMenu MainComponent::getMenuForIndex (int index, const juce::String&)
                 templates.addItem (f.getFileNameWithoutExtension(), ! controller.showMode, false, [this, f] { newFromTemplate (f); });
             if (templates.getNumItems() == 0) templates.addItem (tr ("Keine Vorlagen – „Als Vorlage speichern …“"), false, false, [] {});
             m.addSubMenu (tr ("Neu aus Vorlage"), templates);
-            add (fileOpen); m.addSeparator(); add (fileSave); add (fileSaveAs); add (fileSaveTemplate);
+            add (fileOpen); m.addSeparator(); add (fileSave); add (fileSaveAs); add (fileSaveTemplate); m.addSeparator(); add (qShowLogs);
             break;
         }
         case 1:

@@ -131,6 +131,19 @@ public:
     std::vector<LogLine> logLines () const;
     void log (const juce::String& text);
 
+    // ---- Show-Protokoll: jeder Bedienbefehl mit Uhrzeit und Quelle, laufend als CSV gesichert
+    // (Ordner „Show-Protokolle“ neben dem Workspace, eine Datei je Tag) – für die Abendmeldung
+    struct SourceScope // Quelle der folgenden Befehle im aktuellen Thread („OSC“, „MIDI“, „Fernbedienung“ …)
+    {
+        explicit SourceScope (const char* s) : prev (currentSource) { currentSource = s; }
+        ~SourceScope () { currentSource = prev; }
+        const char* prev;
+    };
+    static thread_local const char* currentSource;
+    juce::File showLogFolder () const;
+    juce::File showLogFile () const;
+    void showEvent (const juce::String& what, const CueId& cue, const juce::String& error = {});
+
     double cpuLoad () const { return deviceManager.getCpuUsage(); }
 
 private:

@@ -780,6 +780,7 @@ void ShowControl::handleIncomingMidiMessage (juce::MidiInput*, const juce::MidiM
 
 void ShowControl::handleMidiOnMessageThread (const juce::MidiMessage& m)
 {
+    ShowController::SourceScope src ("MIDI");
     noteIncoming ("MIDI " + m.getDescription());
     int hours, minutes, seconds, frames;
     juce::MidiMessage::SmpteTimecodeType type;
@@ -864,6 +865,7 @@ void ShowControl::pollLtc ()
 
 void ShowControl::handleTimecode (double seconds)
 {
+    ShowController::SourceScope src ("Timecode");
     if (overrides.timecode.load()) return;
     double prev;
     {
@@ -890,6 +892,7 @@ void ShowControl::handleTimecode (double seconds)
 
 void ShowControl::runScript (const std::string& code, const std::string& cueName)
 {
+    ShowController::SourceScope src ("Script");
     juce::JavascriptEngine js;
     js.maximumExecutionTime = juce::RelativeTime::seconds (2.0);
     auto* api = new juce::DynamicObject();

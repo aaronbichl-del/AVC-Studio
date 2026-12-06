@@ -96,6 +96,7 @@ OscServer::Client& OscServer::client (const juce::String& ip, int port)
 
 void OscServer::handle (const OscMessage& m, const juce::String& ip, int port)
 {
+    ShowController::SourceScope src ("OSC");
     const bool local = isLocalAddress (ip);
     if (isSuspended && isSuspended (local)) return;
     if (onIncoming) onIncoming ("OSC " + u8 (m.address) + " (" + ip + ")");

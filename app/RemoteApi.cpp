@@ -165,6 +165,7 @@ bool command (ShowController& c, const std::string& cmd, const std::string& cue)
     if (global.count (cmd) == 0 && cmd != "start" && cmd != "stopCue" && cmd != "standby" && cmd != "pauseCue") return false;
     juce::MessageManager::callAsync ([&c, cmd, id]
     {
+        ShowController::SourceScope src ("Fernbedienung");
         if (cmd == "go") c.go (c.mainListId());
         else if (cmd == "panic") c.panic();
         else if (cmd == "stop") c.stopAll();
