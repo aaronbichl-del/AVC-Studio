@@ -809,37 +809,19 @@ void Inspector::buildNetwork (PropPage& p)
             { app::ShowController::Guard g (controller.modelLock()); id = controller.workspace().settings.networkPatches[(size_t) i].id; }
             write (tr ("Ziel ändern"), [id] (Cue& c) { c.network.patch = id; }, nullptr);
         }));
-    // Kurzeingabe für die Show-Verbindung: nur die Szene bzw. der Snapshot (Nummer oder Name)
-    p.add (std::make_unique<TextProp> (tr ("Szene / Snapshot"),
+    // Kurzeingabe für die Show-Verbindung: nur die Szenennummer
+    p.add (std::make_unique<TextProp> (tr ("Avantis-Szene"),
         [this]
         {
             const auto m = read<juce::String> ([] (const Cue& c) { return juce::String::fromUTF8 (c.network.message.c_str()); });
-            if (m.startsWith ("/scene ")) return m.substring (7).trim();
-            if (m.startsWith ("/rackwerk/snapshot ")) return m.substring (19).trim().unquoted();
-            return juce::String();
+            const int scene = m.startsWith ("/scene ") ? parseAvantisScene (m.toStdString()) : 0;
+            return scene > 0 ? juce::String (scene) : juce::String();
         },
         [this] (const juce::String& t)
         {
-            bool desk = false;
-            {
-                app::ShowController::Guard g (controller.modelLock());
-                const Cue* c = controller.workspace().find (cueId);
-                const auto* patch = c != nullptr ? controller.workspace().findNetworkPatch (c->network.patch) : nullptr;
-                desk = patch != nullptr && patch->avantis;
-            }
-            const auto v = t.trim();
-            juce::String m;
-            if (desk)
-            {
-                if (parseAvantisScene (v.toStdString()) == 0) return false;
-                m = "/scene " + juce::String (parseAvantisScene (v.toStdString()));
-            }
-            else
-            {
-                if (v.isEmpty() || v.containsChar ('"')) return false;
-                m = "/rackwerk/snapshot " + (v.containsOnly ("0123456789") ? v : v.quoted());
-            }
-            const auto text = m.toStdString();
+            const int scene = parseAvantisScene (t.trim().toStdString());
+            if (scene == 0) return false;
+            const auto text = "/scene " + std::to_string (scene);
             write (tr ("Nachricht ändern"), [text] (Cue& c) { c.network.message = text; }, nullptr);
             return true;
         }));

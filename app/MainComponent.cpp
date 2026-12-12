@@ -588,7 +588,7 @@ void MainComponent::getCommandInfo (juce::CommandID id, juce::ApplicationCommand
         case cueGroup: set ("Gruppen-Cue", "Cue", edit); info.addDefaultKeypress ('0', ctrl); break;
         case cueMemo: set ("Memo-Cue", "Cue", edit); break;
         case cueWait: set ("Wait-Cue", "Cue", edit); break;
-        case cueShowScene: set ("Show-Szene (Avantis + Super Rack)", "Cue", edit); break;
+        case cueShowScene: set ("Pult-Szene (Avantis)", "Cue", edit); break;
         case cueStart: set ("Start-Cue", "Cue", edit); break;
         case cueStop: set ("Stop-Cue", "Cue", edit); break;
         case cuePause: set ("Pause-Cue", "Cue", edit); break;
@@ -1356,19 +1356,16 @@ void MainComponent::groupSelected ()
     if (! groupId.empty()) selection.setSingle (groupId);
 }
 
-// Gruppe aus zwei Netzwerk-Cues: Pult-Szene (Avantis) und Snapshot im Super Rack, beide mit demselben GO
+// Netzwerk-Cue, der eine Szene an der Avantis abruft; legt das Netzwerk-Ziel beim ersten Mal an
 void MainComponent::newShowScene ()
 {
     const CueId listId = selection.list, after = selection.primary();
     CueId created;
-    controller.edit (tr ("Neue Show-Szene"), [&] (Workspace& w)
+    controller.edit (tr ("Neue Pult-Szene"), [&] (Workspace& w)
     {
-        std::string desk, rack;
+        std::string desk;
         for (auto& p : w.settings.networkPatches)
-        {
-            if (p.avantis && desk.empty()) desk = p.id;
-            if (p.name == "Super Rack") rack = p.id;
-        }
+            if (p.avantis) { desk = p.id; break; }
         if (desk.empty())
         {
             NetworkPatch p;
@@ -1381,14 +1378,6 @@ void MainComponent::newShowScene ()
             w.settings.networkPatches.push_back (p);
             desk = p.id;
         }
-        if (rack.empty())
-        {
-            NetworkPatch p;
-            p.name = "Super Rack";
-            p.port = 53100;
-            w.settings.networkPatches.push_back (p);
-            rack = p.id;
-        }
 
         Cue* list = w.find (listId);
         if (list == nullptr || list->type != CueType::CueList) list = w.lists.front().get();
@@ -1400,21 +1389,12 @@ void MainComponent::newShowScene ()
             index = sel->indexInParent() + 1;
         }
 
-        auto g = makeCue (CueType::Group);
-        g->group.mode = GroupMode::Timeline;
-        g->name = tr ("Show-Szene").toStdString();
-        g->number = w.nextNumber (index > 0 ? parent->children[(size_t) index - 1].get() : nullptr);
-        auto add = [&] (const char* name, const std::string& patch, const char* message)
-        {
-            auto c = makeCue (CueType::Network);
-            c->name = name;
-            c->network.patch = patch;
-            c->network.message = message;
-            g->addChild (std::move (c));
-        };
-        add ("Pult-Szene", desk, "/scene 1");
-        add ("Super-Rack-Snapshot", rack, "/rackwerk/snapshot 1");
-        created = parent->addChild (std::move (g), index)->id;
+        auto c = makeCue (CueType::Network);
+        c->name = "Pult-Szene";
+        c->number = w.nextNumber (index > 0 ? parent->children[(size_t) index - 1].get() : nullptr);
+        c->network.patch = desk;
+        c->network.message = "/scene 1";
+        created = parent->addChild (std::move (c), index)->id;
     });
     controller.applyPatchesAndStages();
     if (! created.empty())

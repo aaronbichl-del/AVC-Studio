@@ -300,3 +300,7 @@ Reihenfolge: kleine Lücken zuerst, je Punkt Test + CI-Prüfung, dann Download-O
 ### Überprüfung
 - Kern 63 Testfälle / 1971 Prüfungen (ASan/UBSan), RackwerkTests bestanden.
 - Unter Xvfb: ein GO sendet `bb 00 01 cb 01` (Szene 130, Kanal 12) an ein nachgestelltes Pult und lädt im Super Rack Snapshot 1.
+
+## Super Rack aus der Show-Verbindung entfernt (12.12.2026)
+- [x] Cue → „Pult-Szene (Avantis)“: einzelner Netzwerk-Cue, Feld „Avantis-Szene“
+- [ ] Push auf main, CI-Lauf prüfen
