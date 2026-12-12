@@ -235,10 +235,24 @@ Reihenfolge: kleine Lücken zuerst, je Punkt Test + CI-Prüfung, dann Download-O
 - `MainComponent.cpp` Syntaxprüfung in Ordnung. Inno-Skript und Windows-Teil (taskkill, Neustart) prüft der CI-Lauf; an echter Stream-Deck-Software noch zu testen.
 ## Sieben Punkte vom 12.12.2026
 
-- [ ] 1. Schleife (Loop) gut sichtbar in der Werkzeugleiste: Knopf schaltet Endlosschleife des gewählten Audio-/Video-Cues.
-- [ ] 2. JPEG im Video-Cue: Ursache finden (Test mit echten Kamera-JPEGs: progressiv, EXIF-Drehung, 4:2:2/4:4:4, groß), beheben, Test.
-- [ ] 3. Pfeil ↓ in der Cue-Liste darf den Fokus nicht in den Inspector unten wechseln.
-- [ ] 4. Abstürze beim Hineinziehen von Dateien: Ablauf prüfen (Ordner, viele Dateien, unbekannte Typen, ziehen während Wiedergabe), beheben, Test.
-- [ ] 5. Spielplan (Kalender): Showstart an einzelnen Tagen, in ausgewählten Wochen oder ganzjährig zu Uhrzeiten; Fenster mit Monatskalender.
-- [ ] 6. Anzahl der Memo-Spalten vor der Cue-Nummer einstellbar (0–n).
-- [ ] 7. Zuverlässigkeit: Absturzschutz rund um Datei-Laden, Tests unter ASan, Lasttest.
+- [x] 1. Schleife: Knopf „Schleife“ in der Werkzeugleiste (leuchtet orange, Strg+Umschalt+L, Menü Cue); Audio, Video, MIDI-Datei,
+      Playlist-Gruppen; erkennt auch endlose Slices und beendet sie beim Ausschalten.
+- [x] 2. JPEG im Video-Cue: Ursache Seek vor dem ersten Lesen (Bild-Demuxer) → nie ein Bild; behoben für alle Standbilder.
+      EXIF-Drehung, Fotos > 8192 px werden verkleinert. Test mit progressiv, CMYK, Graustufen, 4:4:4, 4032×3024, 9000×6000, .JPG.
+- [x] 3. Pfeiltasten: Fokus sprang in den Viewport des Inspectors. Bedienelemente nehmen keinen Fokus mehr, Klick außerhalb von
+      Textfeldern und Return/Esc geben ihn an die Liste zurück; Eingaben gehen beim Cue-Wechsel nicht verloren.
+- [x] 4. Abstürze: Zellbearbeitung löschte ihr Eingabefeld im eigenen Rückruf (nachgewiesen mit gdb); Inspector-Neuaufbau asynchron;
+      Ordner lassen sich hineinziehen; Prüfhilfe AVC_TEST_DROP für Stresstest unter ASan.
+- [x] 5. Spielplan (Werkzeuge → Spielplan, Strg+Umschalt+K): Tage/Wochen anklicken oder regelmäßig an Wochentagen (ganzjährig,
+      Zeitraum, Ausnahmen); Aktion GO oder bestimmter Cue; nächster Start in der Statuszeile; Backup in Bereitschaft startet nicht.
+- [x] 6. Memo-Spalten vor der Nummer: 0–6 (Rechtsklick auf die Kopfzeile), benennbar, Doppelklick bearbeitet, auch im Inspector.
+- [x] 7. Zuverlässigkeit: Ausnahmen (Speichermangel, FFmpeg) in Audio-Lade- und Video-Dekoder-Threads abgefangen → Cue defekt statt
+      Absturz; riesige Fotos verkleinert; Shader-Quelltext ASCII.
+
+### Überprüfung (12.12.2026)
+- Kern 58 Testfälle / 1885 Prüfungen (ASan/UBSan), Medien 45 Testfälle grün (Browser-Test ausgelassen), Standbilder mit 8 Fotovarianten.
+- Ganze App mit AddressSanitizer: 30 Runden Hineinziehen (Ordner, Umlaute, kaputte/leere Dateien, HAP, 9000-px-Foto) mit GO,
+  Rückgängig und Löschen dazwischen – keine Speicherfehler; Bedienabläufe (Memo-Zellen, Spielplan, Schleife) ebenso.
+- Unter Xvfb per XTest: ↓ nach Klick in Inspector-Fläche, Reiter und Felder; Return/Esc; Spielplan-Kalender (KW, Wochentag,
+  Ausnahme); Memo-Spalten; JPEG-Cue mit EXIF-Drehung per GO in der Video-Vorschau.
+- Windows-CI für den ersten Teil grün (48927172072).

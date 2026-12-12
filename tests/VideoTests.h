@@ -443,9 +443,19 @@ inline void checkStill (const std::string& path)
     cue.video.imageDuration = 2.0;
     ve.prepare (cue, 0.0);
     ve.start (1, cue, 0.0, 0.0);
-    auto f = avc_video_test::layerFrame (ve, "s1", 0.5);
+    // große Fotos (progressiv, 12 MP) brauchen im Debug-Build und auf CI-Rechnern länger
+    avc::media::VideoFramePtr f;
+    for (int i = 0; i < 1000 && f == nullptr; ++i)
+    {
+        auto layers = ve.layersFor ("s1", 0.5);
+        if (! layers.empty()) f = layers[0].frame;
+        else std::this_thread::sleep_for (std::chrono::milliseconds (10));
+    }
     REQUIRE (f != nullptr);
-    CHECK ((std::int64_t) f->width * f->height == (std::int64_t) mi.width * mi.height);
+    if (std::max (mi.width, mi.height) > avc::media::VideoDecoder::kMaxStillSize) // riesige Fotos werden verkleinert
+        CHECK (std::max (f->width, f->height) == avc::media::VideoDecoder::kMaxStillSize);
+    else
+        CHECK ((std::int64_t) f->width * f->height == (std::int64_t) mi.width * mi.height);
     if (path.find ("exif") != std::string::npos) // Hochkant-Foto mit EXIF-Drehung: steht aufrecht
         CHECK (f->height > f->width);
     CHECK (f->rgba.size() == (size_t) f->width * (size_t) f->height * 4);

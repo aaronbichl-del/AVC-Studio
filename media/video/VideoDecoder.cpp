@@ -296,52 +296,64 @@ void VideoDecoder::threadLoop ()
             hist = devamps;
         }
 
-        if (still)
+        // Kein Absturz bei Speichermangel oder Fehlern in FFmpeg: Video endet, die Show läuft weiter
+        try
         {
-            // Standbild: einmal dekodieren
-            double base = 0.0;
-            PlaybackProgram prog;
-            MediaTiming st;
-            st.fileDuration = 1.0;
-            prog.setup (st);
-            bool needFrame;
+            if (still)
             {
-                std::lock_guard<std::mutex> g (lock);
-                needFrame = last == nullptr && ring.empty();
+                // Standbild: einmal dekodieren
+                double base = 0.0;
+                PlaybackProgram prog;
+                MediaTiming st;
+                st.fileDuration = 1.0;
+                prog.setup (st);
+                bool needFrame;
+                {
+                    std::lock_guard<std::mutex> g (lock);
+                    needFrame = last == nullptr && ring.empty();
+                }
+                if (needFrame)
+                    decodeSegment (prog, base, gen);
+                endStamp.store (0.0);
             }
-            if (needFrame)
-                decodeSegment (prog, base, gen);
-            endStamp.store (0.0);
+            else
+            {
+                PlaybackProgram prog;
+                prog.setup (t);
+                // Devamp-Verlauf nachspielen, dann an die Startposition
+                double replayed = 0.0;
+                std::stable_sort (hist.begin(), hist.end(), [] (const ProgramEvent& a, const ProgramEvent& b) { return a.at < b.at; });
+                for (auto& ev : hist)
+                {
+                    if (ev.at > startElapsed + 1e-9) break;
+                    prog.advance (ev.at - replayed, [] (double, double) {});
+                    if (ev.jump) prog.jumpToSegment (ev.slice, ev.relative);
+                    else prog.devamp (ev.mode);
+                    replayed = ev.at;
+                }
+                prog.advance (std::max (0.0, startElapsed - replayed), [] (double, double) {});
+                double cur = startElapsed;
+                impl->contPos = -1.0; // nach Neustart immer seeken
+                while (! prog.finished() && ! shouldRestart (gen))
+                {
+                    if (! decodeSegment (prog, cur, gen))
+                        break;
+                }
+                if (! shouldRestart (gen) && prog.finished())
+                {
+                    endStamp.store (cur);
+                    std::lock_guard<std::mutex> g (lock);
+                    fresh.notify_all();
+                }
+            }
         }
-        else
+        catch (...)
         {
-            PlaybackProgram prog;
-            prog.setup (t);
-            // Devamp-Verlauf nachspielen, dann an die Startposition
-            double replayed = 0.0;
-            std::stable_sort (hist.begin(), hist.end(), [] (const ProgramEvent& a, const ProgramEvent& b) { return a.at < b.at; });
-            for (auto& ev : hist)
-            {
-                if (ev.at > startElapsed + 1e-9) break;
-                prog.advance (ev.at - replayed, [] (double, double) {});
-                if (ev.jump) prog.jumpToSegment (ev.slice, ev.relative);
-                else prog.devamp (ev.mode);
-                replayed = ev.at;
-            }
-            prog.advance (std::max (0.0, startElapsed - replayed), [] (double, double) {});
-            double cur = startElapsed;
-            impl->contPos = -1.0; // nach Neustart immer seeken
-            while (! prog.finished() && ! shouldRestart (gen))
-            {
-                if (! decodeSegment (prog, cur, gen))
-                    break;
-            }
-            if (! shouldRestart (gen) && prog.finished())
-            {
-                endStamp.store (cur);
-                std::lock_guard<std::mutex> g (lock);
-                fresh.notify_all();
-            }
+            failed.store (true);
+            endStamp.store (std::max (0.0, startElapsed));
+            std::lock_guard<std::mutex> g (lock);
+            ring.clear();
+            fresh.notify_all();
         }
 
         // warten auf Neustart oder Ende
@@ -386,6 +398,16 @@ bool VideoDecoder::decodeSegment (PlaybackProgram& prog, double& cur, std::uint6
         {
             out->compressed = (int) reinterpret_cast<std::intptr_t> (f->opaque);
             out->rgba.assign (f->data[0], f->data[0] + f->linesize[0]);
+        }
+        else if (still && (f->width > kMaxStillSize || f->height > kMaxStillSize))
+        {
+            // sehr große Fotos auf höchstens kMaxStillSize px verkleinern (Speicher, Texturgrenze der Grafikkarte)
+            const double k = (double) kMaxStillSize / std::max (f->width, f->height);
+            out->width = std::max (1, (int) std::lround (f->width * k));
+            out->height = std::max (1, (int) std::lround (f->height * k));
+            if (! ff::toRgba (f, impl->sws, out->rgba, out->width, out->height))
+                return false;
+            ff::applyOrientation (f, out->width, out->height, out->rgba);
         }
         else if (! ff::toRgba (f, impl->sws, out->rgba))
             return false;

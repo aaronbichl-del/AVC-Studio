@@ -2,6 +2,8 @@
 #include "AudioData.h"
 
 #include <algorithm>
+#include <new>
+#include <stdexcept>
 #include <chrono>
 
 namespace avc::media
@@ -122,7 +124,11 @@ AudioDataPtr AudioFileCache::loadNow (const std::string& path, std::string& erro
         if (it != entries.end() && it->second.state == State::Ready)
             return it->second.data;
     }
-    auto data = decode (path, error);
+    AudioDataPtr data;
+    try { data = decode (path, error); }
+    catch (const std::bad_alloc&) { error = "Nicht genug Arbeitsspeicher für diese Datei"; }
+    catch (const std::exception& ex) { error = std::string ("Datei kann nicht gelesen werden: ") + ex.what(); }
+    catch (...) { error = "Datei kann nicht gelesen werden"; }
     const juce::File f = fileOf (path);
     std::lock_guard<std::mutex> g (lock);
     auto& e = entries[path];
@@ -240,7 +246,12 @@ void AudioFileCache::workerLoop ()
             ++busy;
         }
         std::string error;
-        auto data = decode (path, error);
+        AudioDataPtr data;
+        // Kein Absturz bei Speichermangel oder kaputten Dateien: der Cue wird als defekt gemeldet
+        try { data = decode (path, error); }
+        catch (const std::bad_alloc&) { data = nullptr; error = "Nicht genug Arbeitsspeicher für diese Datei"; }
+        catch (const std::exception& ex) { data = nullptr; error = std::string ("Datei kann nicht gelesen werden: ") + ex.what(); }
+        catch (...) { data = nullptr; error = "Datei kann nicht gelesen werden"; }
         const juce::File f = fileOf (path);
         {
             std::lock_guard<std::mutex> g (lock);

@@ -56,6 +56,8 @@ public:
     VideoFramePtr lastFrame ();
 
     bool isStill () const { return still; }
+    bool hasFailed () const { return failed.load(); }
+    static constexpr int kMaxStillSize = 8192; // größere Fotos werden verkleinert
     int width () const { return w; }
     int height () const { return h; }
     double fileDuration () const { return duration; }
@@ -100,6 +102,7 @@ private:
     double consumerAt = 0.0;
     std::atomic<std::uint64_t> generation { 0 };
     std::atomic<bool> quit { false };
+    std::atomic<bool> failed { false }; // Dekodieren abgebrochen (Speichermangel o. Ä.)
     std::atomic<double> endStamp { -1.0 };
     std::atomic<std::uint64_t> serials { 1 };
 };

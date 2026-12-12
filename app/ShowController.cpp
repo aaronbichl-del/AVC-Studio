@@ -847,6 +847,33 @@ void ShowController::addMediaFiles (const juce::StringArray& paths, Cue* insertA
     const juce::StringArray videoExt { "mov", "mp4", "m4v", "avi", "mkv", "mxf", "mpg", "mpeg", "webm", "png", "jpg", "jpeg", "bmp", "tif", "tiff", "gif" };
     const CueId afterId = insertAfter != nullptr ? insertAfter->id : CueId {};
     const CueId listId = list != nullptr ? list->id : CueId {};
+    // Ordner aufklappen: enthaltene Dateien nach Namen sortiert (höchstens kMaxDrop, damit nichts hängt)
+    constexpr int kMaxDrop = 500;
+    juce::StringArray expanded;
+    for (auto& p : paths)
+    {
+        const juce::File f (p);
+        if (f.isDirectory())
+        {
+            auto inside = f.findChildFiles (juce::File::findFiles, true, "*", juce::File::FollowSymlinks::no);
+            std::sort (inside.begin(), inside.end(), [] (const juce::File& a, const juce::File& b)
+                       { return a.getFullPathName().compareNatural (b.getFullPathName()) < 0; });
+            for (auto& c : inside)
+            {
+                const auto ext = c.getFileExtension().trimCharactersAtStart (".").toLowerCase();
+                if (audioExt.contains (ext) || videoExt.contains (ext) || ext == "mid" || ext == "midi" || ext == "smf")
+                    expanded.add (c.getFullPathName());
+            }
+        }
+        else
+            expanded.add (p);
+    }
+    if (expanded.size() > kMaxDrop)
+    {
+        log (tr ("Dateien hinzufügen: nur die ersten ") + juce::String (kMaxDrop) + tr (" von ") + juce::String (expanded.size()) + tr (" Dateien übernommen"));
+        expanded.removeRange (kMaxDrop, expanded.size());
+    }
+    if (expanded.isEmpty()) return;
     edit (tr ("Dateien hinzufügen"), [&] (Workspace& w)
     {
         Cue* after = w.find (afterId);
@@ -855,7 +882,7 @@ void ShowController::addMediaFiles (const juce::StringArray& paths, Cue* insertA
         if (parent == nullptr) return;
         int index = after != nullptr ? after->indexInParent() + 1 : (int) parent->children.size();
         Cue* prev = after;
-        for (auto& p : paths)
+        for (auto& p : expanded)
         {
             const juce::File f (p);
             const auto ext = f.getFileExtension().trimCharactersAtStart (".").toLowerCase();

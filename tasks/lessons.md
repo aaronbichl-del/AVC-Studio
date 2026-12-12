@@ -37,3 +37,13 @@
 - JUCE-Tooltips erscheinen nur, wenn irgendwo ein `juce::TooltipWindow` existiert. Nach dem Setzen von Tooltips immer per Bildschirmfoto mit Maus-Verweilen prüfen. Eigene `drawTooltip` braucht eine passende `getTooltipBounds`, sonst wird mehrzeiliger Text abgeschnitten.
 - Ersetzen per Python-Slice (`s[s.index(A):s.index(B)]`): B muss *nach* A gesucht werden (`s.index(B, i)`), sonst ist der Slice leer und `replace('', …)` setzt den Text an den Dateianfang. Nach jeder Ersetzung `git diff --stat` ansehen.
 - Zusatz-Plugins (Stream Deck usw.) nicht per „Datei öffnen“ aus dem Setup installieren – das hängt von Dateizuordnungen ab. Dateien direkt in den Plugin-Ordner der Zielsoftware kopieren und die Software neu starten.
+- Eingabefelder nie im eigenen Rückruf löschen: `controller.edit` meldet synchron, die Liste baut neu auf und löschte das
+  TextEditor-Objekt, dessen `onReturnKey` gerade lief (Absturz). Regel: Felder „zurückziehen“ (ausblenden, asynchron freigeben),
+  Neuaufbau des Inspectors auf Änderungsmeldungen hin nur asynchron.
+- JUCE-Viewports, Knöpfe und Klappmenüs nehmen standardmäßig den Tastaturfokus und schlucken Pfeiltasten/Leertaste.
+  Regel: Im Hauptfenster haben nur Textfelder Fokus; ein globaler Mauszuhörer gibt ihn sonst an die Liste zurück.
+  JUCE meldet `onFocusLost` verzögert – offene Eingaben vor einem Neuaufbau selbst übernehmen.
+- Standbilder: Bei FFmpegs Bild-Demuxer nie vor dem ersten Lesen suchen (`av_seek_frame` springt hinter das einzige Bild).
+  Neue Medienarten immer mit einem echten Ende-zu-Ende-Test (Probe → Dekoder → Engine liefert Bild) absichern.
+- Shader-Quelltext nur ASCII (auch Kommentare): JUCE-Assertion, manche Treiber lehnen sonst den Shader ab.
+- Hintergrund-Threads, die Dateien dekodieren, fangen alle Ausnahmen (bad_alloc!) – sonst beendet Windows das Programm.
