@@ -88,6 +88,8 @@ und unterstützt ASIO-Audiogeräte.
 - Statusfenster mit allen Problemen (fehlende Dateien, fehlende Ziele) und Protokoll
 - Fehlende Dateien in einem Ordner suchen; Workspace samt Medien in einen Ordner sammeln
 - Doppel-GO-Schutz (einstellbare Mindestzeit zwischen zwei GOs)
+- Showbetrieb: kein Standby oder Bildschirmschoner; fällt das Audiogerät aus, wird gewarnt und nicht still auf ein anderes gewechselt;
+  GO wartet nie auf eine Datei (ein noch ladender Ton startet, sobald er da ist)
 
 ### Neu: Wünsche aus der QLab-Community
 

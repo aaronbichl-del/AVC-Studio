@@ -31,7 +31,9 @@ namespace
             info.setText (tr ("Für ASIO-Geräte den Typ „ASIO“ wählen. Kleinere Puffer = weniger Verzögerung."), juce::dontSendNotification);
             info.setColour (juce::Label::textColourId, colours::textDim);
             addAndMakeVisible (info);
+            controller.setChoosingDevice (true);
         }
+        ~DevicePage () override { controller.setChoosingDevice (false); }
         void resized () override
         {
             auto r = getLocalBounds().reduced (10);

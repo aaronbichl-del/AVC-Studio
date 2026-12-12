@@ -112,8 +112,7 @@ std::string AppHost::brokenReason (const Cue& c)
         case CueType::Audio:
         {
             if (c.audio.file.empty()) return "Keine Audiodatei gewählt";
-            const juce::File f = fileOf (c.audio.file);
-            if (! f.existsAsFile()) return "Datei fehlt";
+            if (! fileStatus.exists (c.audio.file)) return "Datei fehlt";
             std::string err;
             auto st = files.state (c.audio.file, &err);
             if (st == media::AudioFileCache::State::Error)
@@ -138,7 +137,7 @@ std::string AppHost::brokenReason (const Cue& c)
             return {};
         case CueType::MidiFile:
             if (c.midiFile.file.empty()) return "Keine Datei gewählt";
-            if (! juce::File (juce::String::fromUTF8 (c.midiFile.file.c_str())).existsAsFile()) return "Datei fehlt";
+            if (! fileStatus.exists (c.midiFile.file)) return "Datei fehlt";
             return control != nullptr ? control->brokenReason (c) : "Show Control nicht verfügbar";
         case CueType::Timecode:
             if (c.timecode.output == TimecodeOutput::Ltc)
@@ -206,12 +205,6 @@ void AppHost::start (InstanceId id, const Cue& c, double atTime, double offset)
     {
         auto s = audioSetup (c);
         s.data = files.get (c.audio.file);
-        if (s.data == nullptr)
-        {
-            // noch nicht geladen: einmalig blockierend laden (sollte durch Vorladen nicht vorkommen)
-            std::string err;
-            s.data = files.loadNow (c.audio.file, err);
-        }
         if (! c.audio.effects.empty())
         {
             // freie Effektkette (nur im Pool gehalten) für diese Stimme nehmen
@@ -225,6 +218,14 @@ void AppHost::start (InstanceId id, const Cue& c, double atTime, double offset)
                     }
             if (s.effects == nullptr && log)
                 log (juce::String::fromUTF8 ("Effekte nicht bereit für Cue ") + juce::String::fromUTF8 (c.number.c_str()) + juce::String::fromUTF8 (" – spielt ohne Effekte"));
+        }
+        if (s.data == nullptr)
+        {
+            // noch nicht geladen: nie hier dekodieren (GO, Stopp und Fades müssen weiterlaufen)
+            files.prioritize (c.audio.file);
+            waiting[id] = { std::shared_ptr<const Cue> (c.clone (false)), s, offset, false, {} };
+            if (log) log (juce::String::fromUTF8 ("Datei lädt noch, Cue ") + juce::String::fromUTF8 (c.number.c_str()) + juce::String::fromUTF8 (" startet gleich danach"));
+            return;
         }
         audio.start (id, s, atTime, offset);
         scheduleIntegratedFades (id, c, atTime, offset);
@@ -339,8 +340,37 @@ void AppHost::audition (InstanceId id, const Cue& c, double atTime)
         audio.start (id, s, atTime, 0.0);
 }
 
+void AppHost::poll (double now)
+{
+    for (auto it = waiting.begin(); it != waiting.end();)
+    {
+        if (it->second.paused) { ++it; continue; }
+        const auto& file = it->second.cue->audio.file;
+        std::string err;
+        auto data = files.get (file);
+        if (data == nullptr && files.state (file, &err) != media::AudioFileCache::State::Error) { ++it; continue; }
+
+        // erst austragen: ab hier gehen Fades direkt an die Stimme
+        const InstanceId id = it->first;
+        Waiting w = std::move (it->second);
+        it = waiting.erase (it);
+        if (data == nullptr) // finishedAt beendet den Cue, weil keine Stimme läuft
+        {
+            if (log) log (juce::String::fromUTF8 ("Cue ") + juce::String::fromUTF8 (w.cue->number.c_str()) + juce::String::fromUTF8 (" spielt nicht: ") + juce::String::fromUTF8 (err.c_str()));
+            continue;
+        }
+        w.setup.data = data;
+        const double at = now + 0.03;
+        audio.start (id, w.setup, at, w.offset);
+        scheduleIntegratedFades (id, *w.cue, at, w.offset);
+        for (auto& r : w.ramps) audio.automate (id, r); // zuletzt: Fade-Cues gehen vor
+        for (auto& command : w.commands) command();
+    }
+}
+
 void AppHost::stop (InstanceId id, double at)
 {
+    waiting.erase (id);
     audio.stop (id, at);
     video.stop (id, at);
     if (control != nullptr) { control->stopTimecode (id, at); control->stopMidiFile (id, at); control->stopValueFade (id, at); }
@@ -349,6 +379,7 @@ void AppHost::stop (InstanceId id, double at)
 
 void AppHost::pause (InstanceId id, double at)
 {
+    if (auto w = waiting.find (id); w != waiting.end()) w->second.paused = true;
     audio.pause (id, at);
     video.pause (id, at);
     if (control != nullptr) { control->pauseTimecode (id, at); control->pauseMidiFile (id, at); control->pauseValueFade (id, at); }
@@ -357,6 +388,7 @@ void AppHost::pause (InstanceId id, double at)
 
 void AppHost::resume (InstanceId id, double at)
 {
+    if (auto w = waiting.find (id); w != waiting.end()) w->second.paused = false;
     audio.resume (id, at);
     video.resume (id, at);
     if (control != nullptr) { control->resumeTimecode (id, at); control->resumeMidiFile (id, at); control->resumeValueFade (id, at); }
@@ -365,6 +397,7 @@ void AppHost::resume (InstanceId id, double at)
 
 void AppHost::automate (InstanceId id, const ParamRamp& r)
 {
+    if (auto w = waiting.find (id); w != waiting.end()) { w->second.ramps.push_back (r); return; }
     if (r.param.isAudio())
         audio.automate (id, r);
     else if (r.param.kind == ParamId::Kind::Rate)
@@ -382,18 +415,28 @@ void AppHost::automate (InstanceId id, const ParamRamp& r)
 
 void AppHost::devamp (InstanceId id, DevampMode m, double at)
 {
+    if (auto w = waiting.find (id); w != waiting.end()) { w->second.commands.push_back ([this, id, m, at] { audio.devamp (id, m, at); }); return; }
     audio.devamp (id, m, at);
     video.devamp (id, m, at);
 }
 
 void AppHost::jumpToSlice (InstanceId id, int slice, bool relative, double at)
 {
+    if (auto w = waiting.find (id); w != waiting.end()) { w->second.commands.push_back ([this, id, slice, relative, at] { audio.jumpToSlice (id, slice, relative, at); }); return; }
     audio.jumpToSlice (id, slice, relative, at);
     video.jumpToSlice (id, slice, relative, at);
 }
 
 void AppHost::cueEdited (InstanceId id, const Cue& c)
 {
+    if (auto w = waiting.find (id); w != waiting.end())
+    {
+        auto setup = audioSetup (c);
+        setup.effects = w->second.setup.effects;
+        w->second.setup = setup;
+        w->second.cue = std::shared_ptr<const Cue> (c.clone (false));
+        return;
+    }
     if (c.type == CueType::Audio || c.type == CueType::Video)
         audio.updateLevels (id, audioSetup (c));
     if (c.type == CueType::Mic)
@@ -410,6 +453,7 @@ void AppHost::cueEdited (InstanceId id, const Cue& c)
 
 std::optional<double> AppHost::finishedAt (InstanceId id)
 {
+    if (waiting.count (id) > 0) return std::nullopt;
     auto it = kinds.find (id);
     const CueType t = it != kinds.end() ? it->second : CueType::Audio;
     std::optional<double> r;

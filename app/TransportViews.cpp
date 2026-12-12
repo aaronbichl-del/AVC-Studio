@@ -585,7 +585,8 @@ void StatusBar::timerCallback ()
         device = d->getTypeName() + ": " + d->getName() + "   " + juce::String (d->getCurrentSampleRate() / 1000.0, 1) + " kHz   "
                  + juce::String (d->getCurrentBufferSizeSamples()) + tr (" Samples   CPU ") + juce::String (juce::roundToInt (controller.cpuLoad() * 100.0)) + " %";
     else
-        device = tr ("Kein Audiogerät – interner Takt");
+        device = controller.lostDevice().isEmpty() ? tr ("Kein Audiogerät – interner Takt")
+                                                    : tr ("AUDIOGERÄT FEHLT: ") + controller.lostDevice() + tr (" – kein Ton");
     workspace = controller.title();
     if (tick++ % 4 == 0)
     {

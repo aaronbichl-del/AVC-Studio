@@ -466,7 +466,8 @@ void Engine::beginAction (Instance& in, double at)
         host.start (in.id, c, at, mediaOffset);
         in.didAction = true;
         const double d = c.actionDuration();
-        in.endFromHost = ! std::isfinite (d);
+        in.deferred = host.startDeferred (in.id);
+        in.endFromHost = in.deferred || ! std::isfinite (d); // verspäteter Start: die Wiedergabe meldet das Ende
         in.actionEnd = c.preWait + d;
         return;
     }
@@ -779,7 +780,7 @@ void Engine::panicInstance (Instance& in, double now, double duration)
     if (in.actionDone && in.continueDone)
         return;
     in.continueDone = true; // wartende Folge-Cues fallen weg
-    if (in.media && in.didAction && ! in.actionDone && ! in.pausedAt && duration > 0.0)
+    if (in.media && in.didAction && ! in.actionDone && ! in.pausedAt && ! in.deferred && duration > 0.0) // noch ladend: sofort weg
     {
         if (in.panicking)
             return;
@@ -811,9 +812,15 @@ void Engine::panicInstance (Instance& in, double now, double duration)
 
 void Engine::cleanup ()
 {
-    instances.erase (std::remove_if (instances.begin(), instances.end(), [this] (const std::unique_ptr<Instance>& in)
-                                     { return in->actionDone && in->continueDone && ! hasLiveChildren (in->id); }),
-                     instances.end());
+    // Erst bestimmen, dann entfernen: während remove_if stehen leere Einträge in der Liste,
+    // die hasLiveChildren mitlesen würde (Absturz, wenn zwei Cues zugleich enden)
+    std::vector<InstanceId> gone;
+    for (auto& in : instances)
+        if (in->actionDone && in->continueDone && ! hasLiveChildren (in->id))
+            gone.push_back (in->id);
+    if (gone.empty()) return;
+    std::erase_if (instances, [&gone] (const std::unique_ptr<Instance>& in)
+                   { return std::find (gone.begin(), gone.end(), in->id) != gone.end(); });
 }
 
 // ------------------------------------------------------------------ Takt
@@ -824,7 +831,7 @@ void Engine::fireMarkers (size_t index, double horizon)
 {
     Instance* in = instances[index].get();
     const Cue& c = *in->cue;
-    if (c.type != CueType::Audio && c.type != CueType::Video) return;
+    if (in->deferred || (c.type != CueType::Audio && c.type != CueType::Video)) return;
     const MediaTiming& timing = c.type == CueType::Video ? c.video.timing : c.audio.timing;
     if (timing.rate <= 0.0) return;
     if (in->markerProgram == nullptr)
@@ -944,6 +951,14 @@ void Engine::tick (double now)
                     break;
             }
             in = instances[i].get();
+        }
+
+        // verspätet gestartet: Zeitrechnung an den wirklichen Beginn schieben
+        if (in->deferred && ! in->pausedAt && ! host.startDeferred (in->id))
+        {
+            in->deferred = false;
+            in->endFromHost = ! std::isfinite (in->actionEnd); // ab jetzt wieder planbar (Playlist-Crossfade)
+            in->origin = now - std::max (c.preWait, in->offset);
         }
 
         // Ende der Aktion

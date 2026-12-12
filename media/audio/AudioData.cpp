@@ -60,8 +60,12 @@ AudioDataPtr AudioFileCache::decode (const std::string& path, std::string& error
         return nullptr;
     }
 
-    // Lange WAV/AIFF: streamen (speicherabgebildet), statt alles in den Speicher zu laden
-    if (reader->sampleRate > 0 && (double) reader->lengthInSamples / reader->sampleRate >= streamThreshold.load())
+    // Lange WAV/AIFF: streamen (speicherabgebildet), statt alles in den Speicher zu laden.
+    // Nicht von USB-Stick oder Netzlaufwerk: reißt die Verbindung ab, stürzt das Lesen aus dem Abbild ab –
+    // solche Dateien (bis 1,5 GB im Speicher) werden ganz geladen.
+    const bool removable = (f.isOnRemovableDrive() || ! f.isOnHardDisk())
+                           && reader->lengthInSamples * (juce::int64) reader->numChannels * 4 < (juce::int64) 1500 * 1024 * 1024;
+    if (! removable && reader->sampleRate > 0 && (double) reader->lengthInSamples / reader->sampleRate >= streamThreshold.load())
     {
         const auto ext = f.getFileExtension().toLowerCase();
         std::unique_ptr<juce::MemoryMappedAudioFormatReader> mapped;
@@ -155,6 +159,13 @@ AudioDataPtr AudioFileCache::get (const std::string& path)
         wake.notify_one();
     }
     return nullptr;
+}
+
+void AudioFileCache::prioritize (const std::string& path)
+{
+    std::lock_guard<std::mutex> g (lock);
+    if (auto it = std::find (queue.begin(), queue.end(), path); it != queue.end())
+        std::rotate (queue.begin(), it, it + 1);
 }
 
 AudioFileCache::State AudioFileCache::state (const std::string& path, std::string* error) const

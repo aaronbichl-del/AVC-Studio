@@ -88,7 +88,8 @@ private:
     mutable std::mutex lock;
     std::vector<avc::VideoStage> stages;
     std::map<avc::InstanceId, std::unique_ptr<Instance>> instances;
-    struct Prepared { DecoderPtr decoder; double offset = 0.0; std::string file; };
+    struct Prepared { DecoderPtr decoder; double offset = 0.0; std::string file; std::uint64_t used = 0; };
+    std::uint64_t prepareCounter = 0;
     std::map<avc::CueId, Prepared> prepared;
     struct ProbeEntry { MediaInfo info; long long mtime = 0; long long size = 0; double checked = 0.0; };
     std::map<std::string, ProbeEntry> probes;

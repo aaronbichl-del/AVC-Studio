@@ -1,5 +1,6 @@
 // AVC Studio – Programmstart
 // SPDX-License-Identifier: AGPL-3.0-or-later
+#include "PowerGuard.h"
 #include "MainComponent.h"
 #include "SplashWindow.h"
 #include "Logo.h"
@@ -76,6 +77,8 @@ public:
         juce::LookAndFeel::setDefaultLookAndFeel (&lookAndFeel);
         // Absturzschutz: Bericht bei Absturz; Zustand der letzten Sitzung lesen, bevor die neue den Marker überschreibt
         app::crash::install();
+        app::keepSystemAwake (true);
+        juce::Desktop::setScreenSaverEnabled (false);
         if (juce::SystemStats::getEnvironmentVariable ("AVC_SHOT", {}).isEmpty()
             && juce::SystemStats::getEnvironmentVariable ("AVC_NO_RECOVERY", {}).isEmpty())
             previousSession = app::crash::readPrevious();
@@ -261,6 +264,7 @@ public:
         splash.reset();
         window.reset();
         controller.reset();
+        app::keepSystemAwake (false);
         app::crash::markCleanExit(); // sauber beendet: nächster Start fragt nicht nach Wiederherstellung
         juce::LookAndFeel::setDefaultLookAndFeel (nullptr);
     }

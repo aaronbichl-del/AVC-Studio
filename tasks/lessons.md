@@ -62,3 +62,4 @@
 - Fehler (in der Durchsicht gefunden): Cue-Marker-Zeiten aus Start/Slices berechnet; Loop-Überblendung, Devamp und Sprünge fehlten.
 - Regel: Alles, was an der Dateiposition hängt, über `PlaybackProgram` verfolgen – dieselbe Logik wie die Ton-Engine.
 - Regel: `Inspector::write` wirkt auf alle markierten Cues – Werte je Cue im Lambda berechnen, nie vom primären Cue kopieren.
+- Nie im Prädikat von `remove_if`/`erase_if` dieselbe Liste durchsuchen (verschobene `unique_ptr` sind leer); erst bestimmen, dann entfernen. Dauertest mit Netzbefehlen vor größeren Lieferungen.

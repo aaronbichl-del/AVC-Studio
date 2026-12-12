@@ -1015,7 +1015,8 @@ std::string Workspace::toJson (bool pretty) const
             notes.push_back ({ { "id", n.id }, { "cue", n.cue }, { "cueLabel", n.cueLabel }, { "time", n.time }, { "text", n.text }, { "done", n.done } });
         root["rehearsalNotes"] = notes;
     }
-    return root.dump (pretty ? 2 : -1);
+    // ungültige Zeichen (z. B. aus Dateinamen oder MIDI-Gerätenamen) ersetzen statt abzubrechen
+    return root.dump (pretty ? 2 : -1, ' ', false, json::error_handler_t::replace);
 }
 
 bool Workspace::fromJson (const std::string& text, std::string& error)

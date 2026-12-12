@@ -64,6 +64,8 @@ public:
     // Lädt sofort (blockierend) – für Tests und Werkzeuge
     AudioDataPtr loadNow (const std::string& path, std::string& error);
     State state (const std::string& path, std::string* error = nullptr) const;
+    // wartende Datei als nächste laden (ein Cue braucht sie jetzt)
+    void prioritize (const std::string& path);
     // Wartet, bis alle angeforderten Dateien geladen sind (Tests, Workspace-Öffnen)
     bool waitIdle (int timeoutMs);
     // Datei neu einlesen (z. B. nach Ersetzen oder wenn sie wieder auftaucht)

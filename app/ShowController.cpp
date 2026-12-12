@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
+#include <nlohmann/json.hpp>
 #include "ShowController.h"
 #include "WorkspaceSync.h"
 #include "Speech.h"
@@ -21,6 +22,32 @@
 namespace avc::app
 {
 using ui::tr;
+
+namespace
+{
+    std::array<std::string, 5> settingsParts (const Workspace& w)
+    {
+        Workspace only (false); // nur die Einstellungen schreiben, nicht alle Cues
+        only.settings = w.settings;
+        auto root = nlohmann::json::parse (only.toJson (false), nullptr, false);
+        auto set = root.is_object() ? root.value ("settings", nlohmann::json::object()) : nlohmann::json::object();
+        auto take = [&set] (const char* key)
+        {
+            const auto v = set.value (key, nlohmann::json()).dump();
+            set.erase (key);
+            return v;
+        };
+        std::array<std::string, 5> p;
+        p[0] = take ("patches") + take ("masterEffects") + take ("auditionPatch");
+        p[1] = take ("stages");
+        p[2] = take ("light");
+        p[3] = take ("networkPatches");
+        for (auto* display : { "templates", "columns", "lock", "startSimple", "memoColumns", "schedule", "scheduleWarnMinutes" })
+            set.erase (display);
+        p[4] = set.dump();
+        return p;
+    }
+}
 
 // ----------------------------------------------------------------- Takte
 
@@ -105,6 +132,7 @@ ShowController::ShowController()
     if (err.isNotEmpty())
         log (tr ("Audiogerät: ") + err);
     deviceManager.addAudioCallback (this);
+    deviceManager.addChangeListener (this);
 
     nullAudio = std::make_unique<NullAudioThread> (*this);
     tickThread = std::make_unique<TickThread> (*this);
@@ -122,6 +150,7 @@ ShowController::~ShowController()
     syncSender.reset();
     cancelPendingUpdate();
     stopTimer();
+    deviceManager.removeChangeListener (this);
     tickThread.reset();
     deviceManager.removeAudioCallback (this); // zuerst: der Audio-Thread nutzt showControl
     deviceManager.closeAudioDevice();
@@ -166,6 +195,7 @@ void ShowController::audioDeviceStopped ()
 void ShowController::audioDeviceIOCallbackWithContext (const float* const* inputs, int numInputs, float* const* outputs, int numOutputs,
                                                        int numSamples, const juce::AudioIODeviceCallbackContext&)
 {
+    lastCallbackMs.store (juce::Time::getMillisecondCounter(), std::memory_order_relaxed);
     std::unique_lock<std::mutex> g (processLock, std::try_to_lock);
     if (! g.owns_lock() || ! deviceActive.load())
     {
@@ -182,7 +212,17 @@ void ShowController::audioDeviceIOCallbackWithContext (const float* const* input
 void ShowController::engineTick ()
 {
     Guard g (lock);
+    appHost->poll (engineClock.now()); // Cues, deren Datei beim GO noch geladen hat
     cueEngine->tick (engineClock.now());
+    // Hauptrechner: Lebenszeichen an den Backup, unabhängig von der Oberfläche
+    const auto ms = juce::Time::getMillisecondCounter();
+    const auto& c = ws.settings.control;
+    if (c.backupEnabled && ! c.backupReceive && ms - lastHeartbeatSentMs >= 250
+        && ms - lastUiMs.load() < 3000) // hängt die Oberfläche, soll der Backup übernehmen
+    {
+        lastHeartbeatSentMs = ms;
+        mirror ("/avc/heartbeat");
+    }
 }
 
 void ShowController::applyAudioDevice ()
@@ -205,6 +245,8 @@ void ShowController::applyAudioDevice ()
     setup.inputChannels.clear();
     if (s.deviceInputs > 0)
         setup.inputChannels.setRange (0, s.deviceInputs, true);
+    if (! s.audioDeviceName.empty()) // auch wenn es gerade fehlt: warnen und darauf warten
+        deviceWatch.want (deviceManager.getCurrentAudioDeviceType().toStdString(), s.audioDeviceName);
     const auto err = deviceManager.setAudioDeviceSetup (setup, true);
     if (err.isNotEmpty())
         log (tr ("Audiogerät konnte nicht geöffnet werden: ") + err);
@@ -227,20 +269,73 @@ void ShowController::storeAudioDevice ()
     markDirty();
 }
 
-void ShowController::applyPatchesAndStages ()
+void ShowController::applyPatchesAndStages (bool onlyChanged)
 {
+    bool audio = false;
     {
         Guard g (lock);
-        audioEngine.setPatches (ws.settings.patches);
-        videoEngine.setStages (ws.settings.stages);
-        if (stageManager != nullptr)
-            stageManager->configure (ws.settings.stages);
-        dmxEngine.configure (ws.settings.light);
-        if (showControl != nullptr)
-            showControl->configure (ws.settings);
+        const auto next = settingsParts (ws);
+        const auto changed = [&] (size_t i) { return ! onlyChanged || next[i] != appliedSettings[i]; };
+        audio = changed (0);
+        if (audio) audioEngine.setPatches (ws.settings.patches);
+        if (changed (1))
+        {
+            videoEngine.setStages (ws.settings.stages);
+            if (stageManager != nullptr)
+                stageManager->configure (ws.settings.stages);
+        }
+        if (changed (2)) dmxEngine.configure (ws.settings.light);
+        if (showControl != nullptr && (changed (3) || changed (4)))
+            showControl->configure (ws.settings, changed (4)); // nur Netzwerk-Ziele: MIDI bleibt offen
+        appliedSettings = next;
     }
     configureSync();
-    updateExtraDevices (false); // Geräte öffnen kann dauern: außerhalb der Sperre
+    if (audio) updateExtraDevices (false); // Geräte öffnen kann dauern: außerhalb der Sperre
+}
+
+// Audiogerät fort: nicht still auf ein anderes wechseln, sondern warnen und auf die Rückkehr warten
+void ShowController::watchDevice ()
+{
+    const auto wantedType = juce::String::fromUTF8 (deviceWatch.type().c_str());
+    const auto wantedName = juce::String::fromUTF8 (deviceWatch.name().c_str());
+    juce::AudioIODeviceType* type = nullptr;
+    for (auto* t : deviceManager.getAvailableDeviceTypes())
+        if (t->getTypeName() == wantedType) type = t;
+    const auto ms = juce::Time::getMillisecondCounter();
+    const bool rescan = deviceWatch.lost() && ms - lastReopen >= 2000;
+    if (rescan && type != nullptr) type->scanForDevices();
+    const bool available = wantedName.isEmpty() || (type != nullptr && type->getDeviceNames (false).contains (wantedName));
+
+    auto* d = deviceManager.getCurrentAudioDevice();
+    // offen heißt: es ruft auch wirklich ab (ein abgezogenes ASIO-Gerät bleibt sonst „offen“)
+    const bool open = d != nullptr && d->isOpen() && juce::Time::getMillisecondCounter() - lastCallbackMs.load() < 1000;
+    const auto action = deviceWatch.update (available, open, deviceManager.getCurrentAudioDeviceType().toStdString(),
+                                            open ? deviceManager.getAudioDeviceSetup().outputDeviceName.toStdString() : std::string(), choosingDevice);
+    if (action == DeviceWatch::Action::Lost)
+    {
+        lastReopen = ms;
+        deviceManager.closeAudioDevice();
+        log (tr ("AUDIOGERÄT AUSGEFALLEN: ") + wantedName + tr (" – kein Ton, bis es wieder da ist"));
+        showEvent (tr ("Audiogerät ausgefallen"), {}, wantedName);
+        if (onDeviceLost) onDeviceLost (wantedName);
+    }
+    else if (action == DeviceWatch::Action::Restored)
+        log (tr ("Audiogerät läuft wieder"));
+    else if (action == DeviceWatch::Action::Reopen && rescan)
+    {
+        lastReopen = ms;
+        if (deviceManager.getCurrentAudioDeviceType() != wantedType)
+            deviceManager.setCurrentAudioDeviceType (wantedType, true);
+        if (ws.settings.audioDeviceName == deviceWatch.name())
+            applyAudioDevice();
+        else
+        {
+            auto setup = deviceManager.getAudioDeviceSetup();
+            setup.outputDeviceName = wantedName;
+            const auto err = deviceManager.setAudioDeviceSetup (setup, true);
+            if (err.isNotEmpty()) log (tr ("Audiogerät konnte nicht geöffnet werden: ") + err);
+        }
+    }
 }
 
 bool ShowController::setNetworkPatchEnabled (const std::string& key, bool enabled)
@@ -262,7 +357,7 @@ bool ShowController::setNetworkPatchEnabled (const std::string& key, bool enable
             if (n.id == key || juce::String::fromUTF8 (n.name.c_str()).equalsIgnoreCase (juce::String::fromUTF8 (key.c_str())))
                 n.enabled = enabled;
     });
-    applyPatchesAndStages();
+    applyPatchesAndStages (true);
     log ((enabled ? tr ("Netzwerk-Ziel eingeschaltet: ") : tr ("Netzwerk-Ziel ausgeschaltet: ")) + juce::String::fromUTF8 (key.c_str()));
     return true;
 }
@@ -373,10 +468,21 @@ bool ShowController::redo ()
 juce::String ShowController::undoLabel () const { Guard g (lock); return juce::String::fromUTF8 (undoStack.undoLabel().c_str()); }
 juce::String ShowController::redoLabel () const { Guard g (lock); return juce::String::fromUTF8 (undoStack.redoLabel().c_str()); }
 
-void ShowController::afterWorkspaceReplaced ()
+void ShowController::afterWorkspaceReplaced (bool loaded)
 {
     cueEngine->rebind (now());
-    applyPatchesAndStages();
+    applyPatchesAndStages (! loaded); // Rückgängig/Backup-Abgleich: laufende Ausgaben nicht anfassen
+    if (loaded)
+    {
+        // Audiodaten des vorigen Workspaces freigeben
+        std::vector<std::string> used;
+        ws.forEach ([&used] (Cue& c)
+        {
+            if (c.type == CueType::Audio) used.push_back (c.audio.file);
+            if (c.type == CueType::Video) used.push_back (c.video.file);
+        });
+        fileCache.retainOnly (used);
+    }
     appHost->preload();
     requestEffectRefresh();
 }
@@ -486,7 +592,7 @@ void ShowController::newWorkspace ()
         cueEngine->resetAll (now());
         undoStack.clear();
         dirty = false;
-        afterWorkspaceReplaced();
+        afterWorkspaceReplaced (true);
     }
     sendSynchronousChangeMessage();
 }
@@ -542,7 +648,7 @@ bool ShowController::open (const juce::File& f, juce::String& error, bool asTemp
             ws.filePath.clear(); // als neuer, unbenannter Workspace
         if (ws.settings.lock.isLocked())
             showMode = true;     // geschützte Workspaces öffnen im Show-Modus
-        afterWorkspaceReplaced();
+        afterWorkspaceReplaced (true);
     }
     applyAudioDevice();
     log ((asTemplate ? tr ("Neu aus Vorlage: ") : tr ("Workspace geöffnet: ")) + f.getFullPathName());
@@ -600,11 +706,13 @@ juce::String ShowController::title () const
 
 void ShowController::timerCallback ()
 {
+    lastUiMs.store (juce::Time::getMillisecondCounter());
     checkWallClock();
     updateSession();
     publishSync();
     updateBackupState();
     checkAnnouncements();
+    watchDevice();
     if (showControl != nullptr)
     {
         showControl->tick();
@@ -1221,12 +1329,6 @@ void ShowController::updateBackupState ()
         c = ws.settings.control;
     }
     const auto ms = juce::Time::getMillisecondCounter();
-    // Hauptrechner: Lebenszeichen an den Backup (alle 250 ms über die OSC-Spiegelung)
-    if (c.backupEnabled && ! c.backupReceive && ms - lastHeartbeatSentMs >= 250)
-    {
-        lastHeartbeatSentMs = ms;
-        mirror ("/avc/heartbeat");
-    }
     // Backup: Zustand aus den Lebenszeichen ableiten
     auto state = backupStateValue.load();
     if (! c.backupReceive || ! c.backupTakeover)
@@ -1285,17 +1387,17 @@ void ShowController::showEvent (const juce::String& what, const CueId& cue, cons
     const juce::String source = currentSource != nullptr ? juce::String::fromUTF8 (currentSource) : tr ("Bedienung");
     const auto line = now.formatted ("%H:%M:%S.") + juce::String (now.getMilliseconds()).paddedLeft ('0', 3) + ";" + csv (what) + ";"
                       + csv (number) + ";" + csv (name) + ";" + csv (source) + ";" + csv (error) + "\r\n";
-    static std::mutex fileLock;
-    std::lock_guard<std::mutex> fl (fileLock);
-    const auto file = showLogFile();
-    if (! file.existsAsFile())
+    writer->post ([file = showLogFile(), line]
     {
-        file.getParentDirectory().createDirectory();
-        // UTF-8 mit BOM und Semikolon: öffnet direkt in Excel
-        file.replaceWithText (juce::String::fromUTF8 ("\xef\xbb\xbf") + "Uhrzeit;Ereignis;Nr.;Cue;Quelle;Fehler\r\n", false, false, nullptr);
-    }
-    juce::FileOutputStream out (file);
-    if (out.openedOk()) out.writeText (line, false, false, nullptr);
+        if (! file.existsAsFile())
+        {
+            file.getParentDirectory().createDirectory();
+            // UTF-8 mit BOM und Semikolon: öffnet direkt in Excel
+            file.replaceWithText (juce::String::fromUTF8 ("\xef\xbb\xbf") + "Uhrzeit;Ereignis;Nr.;Cue;Quelle;Fehler\r\n", false, false, nullptr);
+        }
+        juce::FileOutputStream out (file);
+        if (out.openedOk()) out.writeText (line, false, false, nullptr);
+    });
     if (error.isNotEmpty()) log (tr ("Show-Protokoll: ") + what + " " + number + " – " + error);
 }
 
@@ -1307,8 +1409,8 @@ void ShowController::log (const juce::String& text)
         while (logs.size() > 500)
             logs.pop_front();
     }
-    if (fileLogger != nullptr)
-        fileLogger->logMessage (text);
+    if (fileLogger != nullptr && writer != nullptr)
+        writer->post ([l = fileLogger.get(), text] { l->logMessage (text); });
 }
 
 std::vector<ShowController::LogLine> ShowController::logLines () const

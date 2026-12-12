@@ -69,7 +69,7 @@ public:
     ~ShowControl() override;
 
     // Einstellungen übernehmen (OSC-Port, MIDI-Geräte, Netzwerk-Patches)
-    void configure (const WorkspaceSettings& settings);
+    void configure (const WorkspaceSettings& settings, bool devices = true); // devices false: nur Netzwerk-Ziele
 
     // ---- vom Engine-Thread
     std::string brokenReason (const Cue& c) const;
@@ -151,6 +151,8 @@ private:
     juce::String timecodeSource;
     juce::uint32 lastTimecodeMs = 0;
     std::unique_ptr<NetworkSender> net;
+    std::unique_ptr<NetworkSender> backupNet; // eigener Thread: ein hängendes Ziel verzögert kein Lebenszeichen
+    void configureNetwork (const WorkspaceSettings& settings);
     static constexpr const char* kBackupPatch = "__backup";
     std::atomic<bool> backupOn { false };
     std::vector<NetworkPatch> networkPatches;

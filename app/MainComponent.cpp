@@ -113,6 +113,12 @@ MainComponent::MainComponent (app::ShowController& c, juce::ApplicationCommandMa
     addAndMakeVisible (header);
     statusBar.onClick = [this] { commands.invokeDirectly (cmd::viewStatus, true); };
     statusBar.onScheduleClick = [this] { commands.invokeDirectly (cmd::qSchedule, true); };
+    controller.onDeviceLost = [] (const juce::String& name)
+    {
+        juce::AlertWindow::showMessageBoxAsync (juce::MessageBoxIconType::WarningIcon, tr ("AUDIOGERÄT AUSGEFALLEN"),
+            name + tr (" ist nicht mehr da. Es wird NICHT auf ein anderes Gerät gewechselt – bis es zurück ist, kommt kein Ton. "
+                      "Kabel und Strom prüfen; das Gerät wird automatisch wieder geöffnet. Ein anderes Gerät kann in den Einstellungen gewählt werden."));
+    };
     // Backup hat übernommen: unübersehbar melden; zurück in Bereitschaft nur bewusst
     controller.onBackupTakeover = [this]
     {

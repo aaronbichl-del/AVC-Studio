@@ -239,7 +239,10 @@ void VideoEngine::prepare (const avc::Cue& cue, double offset)
         std::lock_guard<std::mutex> g (lock);
         auto it = prepared.find (cue.id);
         if (it != prepared.end() && it->second.file == cue.video.file && std::abs (it->second.offset - offset) < 1e-6)
+        {
+            it->second.used = ++prepareCounter;
             return;
+        }
     }
     std::string err;
     auto d = openDecoder (cue, offset, err);
@@ -249,6 +252,14 @@ void VideoEngine::prepare (const avc::Cue& cue, double offset)
     p.decoder = std::move (d);
     p.offset = offset;
     p.file = cue.video.file;
+    p.used = ++prepareCounter;
+    // lange Listen: nur die zuletzt gebrauchten offen halten (jeder Decoder belegt Speicher und einen Thread)
+    while (prepared.size() > 8)
+    {
+        auto oldest = std::min_element (prepared.begin(), prepared.end(), [] (const auto& a, const auto& b) { return a.second.used < b.second.used; });
+        retire (std::move (oldest->second.decoder));
+        prepared.erase (oldest);
+    }
 }
 
 void VideoEngine::start (avc::InstanceId id, const avc::Cue& cue, double atTime, double offset)

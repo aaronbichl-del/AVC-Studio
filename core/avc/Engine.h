@@ -32,6 +32,8 @@ public:
     virtual void start (InstanceId, const Cue&, double atTime, double offset) = 0;
     // Sofort-Aktionen (Netzwerk, MIDI, Script) zum Zeitpunkt atTime ausführen
     virtual void fire (const Cue&, double /*atTime*/) {}
+    // true, solange der zuletzt gestartete Ton noch auf seine Datei wartet (Start folgt später)
+    virtual bool startDeferred (InstanceId) { return false; }
     virtual void stop (InstanceId, double atTime) = 0;
     virtual void pause (InstanceId, double atTime) = 0;
     virtual void resume (InstanceId, double atTime) = 0;
@@ -139,6 +141,7 @@ private:
         bool panicking = false;
         double panicEnd = 0.0;
         bool fadeIn = false;
+        bool deferred = false;           // Ton wartet noch auf die Datei
         double markersUpTo = 0.0;        // Sekunden der Aktion, bis zu denen das Marker-Programm gelaufen ist
         std::unique_ptr<PlaybackProgram> markerProgram; // Wiedergabeposition für die Cue-Marker
         std::vector<CueMarker> firedMarkers;            // jeder Marker löst je Start nur einmal aus

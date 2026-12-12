@@ -278,6 +278,8 @@ ShowControl::ShowControl (ShowController& c, const media::EngineClock& clk) : co
     remoteServer->isSuspended = [this] { return overrides.networkExternal.load(); };
     net = std::make_unique<NetworkSender>();
     net->log = [this] (const juce::String& t) { juce::MessageManager::callAsync ([this, t] { controller.log (t); }); };
+    backupNet = std::make_unique<NetworkSender>();
+    backupNet->log = net->log;
     tcThread = std::make_unique<TimecodeThread> (*this);
 }
 
@@ -285,6 +287,7 @@ ShowControl::~ShowControl()
 {
     tcThread.reset();
     net.reset();
+    backupNet.reset();
     remoteServer.reset();
     oscServer.reset();
     for (auto& in : midiInputs) in->stop();
@@ -349,8 +352,38 @@ juce::StringArray ShowControl::midiOutputNames ()
     return a;
 }
 
-void ShowControl::configure (const WorkspaceSettings& ws)
+void ShowControl::configureNetwork (const WorkspaceSettings& ws)
 {
+    const auto& s = ws.control;
+    // Netzwerk-Ziele
+    {
+        std::lock_guard<std::mutex> g (lock);
+        networkPatches = ws.networkPatches;
+        auto patches = networkPatches;
+        std::vector<NetworkPatch> backup;
+        backupOn = s.backupEnabled && ! s.backupHost.empty();
+        if (backupOn)
+        {
+            NetworkPatch b;
+            b.id = kBackupPatch;
+            b.name = "Backup";
+            b.host = s.backupHost;
+            b.port = s.backupPort;
+            backup.push_back (b);
+        }
+        net->configure (patches);
+        backupNet->configure (backup);
+        settings = s;
+    }
+}
+
+void ShowControl::configure (const WorkspaceSettings& ws, bool devices)
+{
+    if (! devices)
+    {
+        configureNetwork (ws);
+        return;
+    }
     const auto& s = ws.control;
     // OSC-Empfang (mit Antworten an den Absender)
     const int wantOsc = s.oscEnabled ? s.oscPort : 0;
@@ -368,24 +401,7 @@ void ShowControl::configure (const WorkspaceSettings& ws)
     if (! remoteServer->start (s.remoteEnabled ? s.remotePort : 0, s.remotePin))
         controller.log (T ("Fernbedienung: Port ") + juce::String (s.remotePort) + T (" ist belegt."));
 
-    // Netzwerk-Ziele
-    {
-        std::lock_guard<std::mutex> g (lock);
-        networkPatches = ws.networkPatches;
-        auto all = networkPatches;
-        backupOn = s.backupEnabled && ! s.backupHost.empty();
-        if (backupOn)
-        {
-            NetworkPatch b;
-            b.id = kBackupPatch;
-            b.name = "Backup";
-            b.host = s.backupHost;
-            b.port = s.backupPort;
-            all.push_back (b);
-        }
-        net->configure (all);
-        settings = s;
-    }
+    configureNetwork (ws);
     ltcFormat.store ((int) s.ltcFormat);
     ltcChannel.store (s.timecodeEnabled ? s.ltcInput : -1);
 
@@ -513,8 +529,9 @@ void ShowControl::fire (const Cue& c, double)
 
 void ShowControl::mirror (const std::string& oscText)
 {
-    if (! backupOn.load() || networkSuspended (juce::String())) return;
-    net->send (kBackupPatch, oscText);
+    // ohne networkSuspended: dessen Adapter-Abfrage ist unter Windows zu langsam für den Engine-Takt
+    if (! backupOn.load() || overrides.networkExternal.load()) return;
+    backupNet->send (kBackupPatch, oscText);
 }
 
 void ShowControl::sendNetwork (const std::string& patchId, const std::string& text)

@@ -2,6 +2,9 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 #pragma once
 
+#include "AsyncWriter.h"
+#include <avc/Stability.h>
+
 #include "AppHost.h"
 #include "StageRenderer.h"
 
@@ -32,6 +35,7 @@ class PluginLibrary;
 class ShowController : public juce::ChangeBroadcaster,
                        private juce::AudioIODeviceCallback,
                        private juce::Timer,
+                       private juce::ChangeListener,
                        private juce::AsyncUpdater
 {
 public:
@@ -143,8 +147,12 @@ public:
 
     // ---- Einstellungen
     void applyAudioDevice ();      // Gerät aus den Workspace-Einstellungen öffnen
+    // Name des ausgefallenen Audiogeräts (leer = alles in Ordnung)
+    void setChoosingDevice (bool on) { choosingDevice = on; }
+    juce::String lostDevice () const { return deviceWatch.lost() ? juce::String::fromUTF8 (deviceWatch.name().c_str()) : juce::String(); }
+    std::function<void (const juce::String&)> onDeviceLost; // Oberfläche: Warnung zeigen
     void storeAudioDevice ();      // aktuelles Gerät in die Workspace-Einstellungen übernehmen
-    void applyPatchesAndStages (); // nach Änderung von Patches/Stages
+    void applyPatchesAndStages (bool onlyChanged = false); // nach Änderung von Patches/Stages; true: nur geänderte Teile
     void addMediaFiles (const juce::StringArray& paths, Cue* insertAfter, Cue* list);
 
     bool showMode = false;         // Show-Modus: Bearbeiten gesperrt
@@ -187,7 +195,7 @@ private:
     void audioDeviceStopped () override;
     void timerCallback () override;
 
-    void afterWorkspaceReplaced ();
+    void afterWorkspaceReplaced (bool loaded = false); // loaded: anderer Workspace geöffnet bzw. neu
     void handleAsyncUpdate () override { refreshEffects(); }
     void refreshEffects ();
     void engineTick ();
@@ -231,8 +239,16 @@ private:
     // Vom Hauptrechner übertragenen Workspace übernehmen, ohne laufende Cues anzuhalten
     bool applyRemoteWorkspace (const std::string& json, juce::String& error);
     void mirror (const juce::String& oscText);           // Backup-Rechner spiegeln
-    void mirrorCue (const CueId& id, const char* action);                  // Zusatzgeräte je Patch
+    void mirrorCue (const CueId& id, const char* action);
+    std::array<std::string, 5> appliedSettings; // zuletzt eingerichtet: Audio, Video, Licht, Netzwerk, Sonstiges                  // Zusatzgeräte je Patch
     juce::AudioDeviceManager deviceManager;
+    DeviceWatch deviceWatch;
+    bool choosingDevice = false;
+    juce::uint32 lastReopen = 0;
+    std::atomic<juce::uint32> lastCallbackMs { 0 }; // steht er still, ist das Gerät weg (ASIO meldet das nicht immer)
+    std::atomic<juce::uint32> lastUiMs { 0 };                    // Oberfläche lebt (sonst kein Lebenszeichen an den Backup)
+    void watchDevice ();
+    void changeListenerCallback (juce::ChangeBroadcaster*) override { watchDevice(); }
     UndoStack undoStack;
 
     // Engine-Takt (eigener Thread, 2 ms)
@@ -263,5 +279,6 @@ private:
     mutable std::mutex logLock;
     std::deque<LogLine> logs;
     std::unique_ptr<juce::FileLogger> fileLogger;
+    std::unique_ptr<AsyncWriter> writer = std::make_unique<AsyncWriter>(); // Protokolle im Hintergrund
 };
 } // namespace avc::app

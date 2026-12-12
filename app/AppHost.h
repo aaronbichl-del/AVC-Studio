@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 #pragma once
 
+#include "FileStatus.h"
 #include "audio/AudioEngine.h"
 #include "video/MediaProbe.h"
 #include "video/VideoEngine.h"
@@ -34,6 +35,9 @@ public:
     void jumpToSlice (InstanceId id, int slice, bool relative, double at) override;
     void cueEdited (InstanceId, const Cue&) override;
     std::optional<double> finishedAt (InstanceId) override;
+    bool startDeferred (InstanceId id) override { return waiting.count (id) > 0; }
+    // wartende Starts ausführen, sobald ihre Datei geladen ist (aus dem Engine-Takt, unter modelLock)
+    void poll (double now);
     void fire (const Cue&, double atTime) override;
 
     void setShowControl (ShowControl* sc) { control = sc; }
@@ -74,5 +78,17 @@ private:
     std::mutex probeLock;
     std::map<std::string, ProbeEntry> probes;
     std::map<InstanceId, CueType> kinds;
+
+    struct Waiting
+    {
+        std::shared_ptr<const Cue> cue;
+        media::VoiceSetup setup;
+        double offset = 0.0;
+        bool paused = false;
+        std::vector<ParamRamp> ramps; // Fades, die vor dem Start ankamen
+        std::vector<std::function<void()>> commands; // Devamp und Slice-Sprung ebenso
+    };
+    std::map<InstanceId, Waiting> waiting;
+    media::FileStatus fileStatus;
 };
 } // namespace avc::app

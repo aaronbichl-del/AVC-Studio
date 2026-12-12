@@ -3,6 +3,7 @@
 #define DOCTEST_CONFIG_IMPLEMENT_WITH_MAIN
 #include <avc/Avantis.h>
 #include <avc/Gel.h>
+#include <avc/Stability.h>
 #include <avc/LightCapture.h>
 #include <doctest/doctest.h>
 
@@ -35,6 +36,8 @@ namespace
 {
 struct FakeHost : MediaHost
 {
+    bool deferred = false;
+    bool startDeferred (InstanceId) override { return deferred; }
     struct Run
     {
         std::string number;
@@ -2136,4 +2139,91 @@ TEST_CASE ("Cue-Marker folgen Schleifen, Überblendung und Devamp")
     CHECK_FALSE (x.e().isActive (*w2));
     x.run (11.5);
     CHECK (x.e().isActive (*w2));
+}
+
+TEST_CASE ("Ungültiges UTF-8 wird erkannt und bricht das Speichern nicht ab")
+{
+    CHECK (isValidUtf8 ("/cue/1/name Vorhang \xc3\xa4 \xe2\x82\xac \xf0\x9f\x8e\xad"));
+    CHECK_FALSE (isValidUtf8 ("/ab\xff"));
+    CHECK_FALSE (isValidUtf8 ("abgeschnitten \xc3"));
+    CHECK_FALSE (isValidUtf8 ("\xc0\xaf"));       // zu lang kodiert
+    CHECK_FALSE (isValidUtf8 ("\xed\xa0\x80"));   // Ersatzzeichen-Hälfte
+
+    Workspace w;
+    w.lists.front()->name = "kaputt \xff";
+    CHECK_NOTHROW (w.toJson());
+}
+
+TEST_CASE ("Audio-Wache: Ausfall melden, nicht still wechseln, zurückkehren")
+{
+    using A = DeviceWatch::Action;
+    DeviceWatch d;
+    CHECK (d.update (true, true, "ASIO", "Avantis") == A::None);
+    CHECK (d.name() == "Avantis");
+    CHECK (d.update (true, true, "ASIO", "Karte 2") == A::None);   // bewusst umgestellt
+    CHECK (d.name() == "Karte 2");
+    d.want ("ASIO", "Avantis");
+    CHECK (d.update (false, true, "Windows Audio", "Lautsprecher") == A::Lost); // Windows hat ausgewichen
+    CHECK (d.lost());
+    CHECK (d.name() == "Avantis");
+    CHECK (d.update (false, false, "ASIO", "") == A::None);
+    CHECK (d.update (true, false, "ASIO", "") == A::Reopen);
+    CHECK (d.update (true, true, "ASIO", "Avantis") == A::Restored);
+    CHECK_FALSE (d.lost());
+    for (int i = 0; i < 7; ++i) CHECK (d.update (true, false, "ASIO", "") == A::None);
+    CHECK (d.update (true, false, "ASIO", "") == A::Lost);        // steht in der Liste, läuft aber nicht
+}
+
+TEST_CASE ("Verspäteter Start: Cue endet erst mit der Wiedergabe")
+{
+    Rig r;
+    Cue* audio = add (r.list, CueType::Audio, "1");
+    audio->audio.timing.fileDuration = 2.0;
+    r.host.deferred = true;
+    r.go ();
+    r.run (3.0);
+    CHECK (r.e().isActive (*audio));   // wartet noch, obwohl die Dauer schon vorbei wäre
+    r.host.deferred = false;
+    r.run (4.0);
+    CHECK (r.e().isActive (*audio));
+}
+
+TEST_CASE ("Aufräumen: zwei beendete Cues vor und hinter einem laufenden stürzen nicht ab")
+{
+    Rig r;
+    Cue* a = add (r.list, CueType::Audio, "1");
+    Cue* b = add (r.list, CueType::Audio, "2");
+    Cue* c = add (r.list, CueType::Audio, "3");
+    a->audio.timing.fileDuration = c->audio.timing.fileDuration = 1.0;
+    b->audio.timing.fileDuration = 60.0;
+    r.go (); r.go (); r.go ();
+    r.run (3.0); // 1 und 3 enden im selben Takt
+    CHECK (r.e().isActive (*b));
+    CHECK_FALSE (r.e().isActive (*a));
+    CHECK_FALSE (r.e().isActive (*c));
+}
+
+TEST_CASE ("Audio-Wache: während der Geräteauswahl gilt die Wahl des Nutzers")
+{
+    using A = DeviceWatch::Action;
+    DeviceWatch d;
+    d.want ("ASIO", "Avantis");
+    for (int i = 0; i < 20; ++i) CHECK (d.update (true, false, "ASIO", "", true) == A::None); // „kein Gerät“
+    CHECK_FALSE (d.lost());
+    d.want ("ASIO", "Avantis");
+    CHECK (d.update (false, false, "ASIO", "", true) == A::Lost);                             // abgezogen
+    CHECK (d.update (true, false, "ASIO", "", true) == A::None);
+    CHECK (d.update (false, true, "ASIO", "Karte 2", true) == A::Restored);
+}
+
+TEST_CASE ("Panik beendet einen noch ladenden Cue sofort")
+{
+    Rig r;
+    Cue* audio = add (r.list, CueType::Audio, "1");
+    audio->audio.timing.fileDuration = 30.0;
+    r.host.deferred = true;
+    r.go ();
+    r.run (0.5);
+    r.e().panic (0.5);
+    CHECK_FALSE (r.e().isActive (*audio));
 }

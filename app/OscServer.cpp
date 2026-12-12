@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
+#include <avc/Stability.h>
 #include "OscServer.h"
 
 #include "RemoteApi.h"
@@ -58,11 +59,30 @@ void OscServer::run ()
         if (n <= 0) continue;
         std::vector<OscMessage> msgs;
         if (! decodeOsc (buf.data(), (size_t) n, msgs)) continue;
+        // Texte mit ungültigen Zeichen verwerfen (sie würden später beim JSON-Schreiben abbrechen)
+        std::erase_if (msgs, [] (const OscMessage& m)
+        {
+            if (! isValidUtf8 (m.address)) return true;
+            for (auto& a : m.args)
+                if (a.type == OscArg::Type::String && ! isValidUtf8 (a.s)) return true;
+            return false;
+        });
+        // Lebenszeichen des Hauptrechners sofort werten: eine beschäftigte Oberfläche darf keine Übernahme auslösen
+        for (auto& m : msgs)
+            if (m.address == "/avc/heartbeat" && ! (isSuspended && isSuspended (isLocalAddress (ip))))
+                controller.backupHeartbeat();
+        std::erase_if (msgs, [] (const OscMessage& m) { return m.address == "/avc/heartbeat"; });
+        if (msgs.empty()) continue;
         auto token = alive;
         juce::MessageManager::callAsync ([this, token, msgs = std::move (msgs), ip, port]
         {
             if (! *token) return;
-            for (auto& m : msgs) handle (m, ip, port);
+            for (auto& m : msgs)
+            {
+                // ein unerwarteter Fehler in einem Netzbefehl darf die Show nicht beenden
+                try { handle (m, ip, port); }
+                catch (const std::exception& e) { controller.log (juce::String ("OSC: Befehl verworfen – ") + e.what()); }
+            }
         });
     }
 }

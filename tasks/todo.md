@@ -317,3 +317,25 @@ Reihenfolge: kleine Lücken zuerst, je Punkt Test + CI-Prüfung, dann Download-O
 Überprüfung: 68 Kern-Testfälle (ASan/UBSan) und 46 Medien-Testfälle grün; in der App unter Xvfb geprüft: Marker startet Licht-Cue nach 8 s,
 Marker per Rechtsklick (rastet auf den Takt), Aufnahme aus Art-Net-Testpaketen, Farbfilter im Inspector und Dashboard, /licht im Browser, Pegel +3 dB.
 Nicht geprüft: echtes Lichtpult, echtes Tablet, Windows-Laufzeit.
+
+## Stabilität (12.12.2026) – umgesetzt
+Befund vorab: 8 min Dauerlast ohne Fehler; ThreadSanitizer ohne Meldung; ein OSC-Paket mit ungültigem UTF-8 beendete die App.
+
+- [x] OSC: ungültige Zeichen verwerfen, Befehle in try/catch, JSON ersetzt ungültige Zeichen
+- [x] Windows: kein Standby, Bildschirmschoner oder Drosselung
+- [x] Audio-Gerät weg (auch abgezogenes ASIO): Warnung, kein stiller Wechsel, Rückkehr zum Gerät
+- [x] GO dekodiert nie selbst; Protokolle im eigenen Thread; Dateiprüfungen im Hintergrund
+- [x] Netzwerk-Ziel umschalten, Rückgängig und Backup-Abgleich richten nur Geändertes neu ein
+- [x] Backup-Lebenszeichen aus dem Engine-Takt mit eigenem Sender (nur solange die Oberfläche lebt)
+- [x] Höchstens 8 vorbereitete Video-Decoder; Audiodaten beim Öffnen eines anderen Workspaces frei
+- [x] USB-/Netzlaufwerk: Datei ganz laden statt Speicherabbild (einfacher als der geplante Lese-Thread)
+- [x] Neu gefunden im Dauertest: Absturz in `Engine::cleanup`, wenn zwei Cues zugleich enden
+
+### Prüfung
+74 Kerntests (ASan/UBSan) und 46 Medientests grün; App unter Linux gebaut; defektes OSC-Paket und GO während des Ladens
+nachgestellt; Dauerlauf 170 s mit 8345 Befehlen samt Datenmüll ohne Absturz, Speicher 172 → 178 MB.
+
+### Offen
+- Nicht auf echtem Windows mit Audio-Interface geprüft (Ausfall/Rückkehr von ASIO dort proben).
+- Ein nicht vorbereiteter Video-Decoder öffnet beim GO noch synchron.
+- Älterer Fehler (nach Codelesen): Ein- und Ausblendung im selben Cue – die Ausblendung ersetzt die Einblendung.
