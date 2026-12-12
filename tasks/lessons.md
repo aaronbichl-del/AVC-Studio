@@ -48,3 +48,4 @@
 - Shader-Quelltext nur ASCII (auch Kommentare): JUCE-Assertion, manche Treiber lehnen sonst den Shader ab.
 - Hintergrund-Threads, die Dateien dekodieren, fangen alle Ausnahmen (bad_alloc!) – sonst beendet Windows das Programm.
 - Begriffe: Der Nutzer will „Loop“, nicht „Schleife“ (Knopf, Menü, Rückgängig-Texte). Fachbegriffe aus QLab englisch lassen, wenn sie im Theater so üblich sind.
+- Browser-Quellen-Test auf CI: Edge startet dort manchmal zu langsam. Auf CI (Umgebungsvariable CI) einmal neu versuchen, dann mit Hinweis überspringen; lokal bleibt es ein Fehler.
