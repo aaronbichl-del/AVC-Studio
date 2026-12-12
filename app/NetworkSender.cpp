@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 #include "NetworkSender.h"
 
+#include <avc/Avantis.h>
 #include <avc/Osc.h>
 
 namespace avc::app
@@ -44,6 +45,8 @@ void NetworkSender::send (const std::string& patchId, const std::string& text)
 
 std::vector<std::uint8_t> NetworkSender::packetFor (const NetworkPatch& p, const std::string& text)
 {
+    if (p.avantis)
+        return avantisSceneBytes (parseAvantisScene (text), p.midiChannel);
     if (! p.osc)
         return { text.begin(), text.end() };
     OscMessage m;
@@ -118,6 +121,15 @@ void NetworkSender::run ()
             if (it == targets.end()) continue;
             const auto bytes = packetFor (it->second.patch, text);
             if (! bytes.empty()) deliver (it->second, bytes);
+        }
+        // Rückmeldungen (die Avantis meldet Änderungen am Pult) abholen und verwerfen; so fällt auch
+        // eine geschlossene Verbindung auf, bevor der nächste Cue ins Leere sendet
+        for (auto& [id, t] : targets)
+        {
+            char ignored[1024];
+            while (t.tcp != nullptr && t.tcp->waitUntilReady (true, 0) == 1)
+                if (t.tcp->read (ignored, (int) sizeof (ignored), false) <= 0)
+                    t.tcp.reset();
         }
         if (work.empty()) wait (100);
     }

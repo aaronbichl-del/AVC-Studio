@@ -1,6 +1,7 @@
 // AVC Studio – Tests des Cue-Kerns (ohne JUCE)
 // SPDX-License-Identifier: AGPL-3.0-or-later
 #define DOCTEST_CONFIG_IMPLEMENT_WITH_MAIN
+#include <avc/Avantis.h>
 #include <doctest/doctest.h>
 
 #include "avc/Engine.h"
@@ -1982,4 +1983,31 @@ TEST_CASE ("Workspace: Vorwarnzeit des Spielplans wird gespeichert")
     REQUIRE (def.load (file.string(), err));
     CHECK (def.settings.scheduleWarnMinutes == 5);
     std::filesystem::remove (file);
+}
+
+TEST_CASE ("Avantis: Szene als Bankwahl und Programmwechsel")
+{
+    using Bytes = std::vector<std::uint8_t>;
+    CHECK (parseAvantisScene ("/scene 5") == 5);
+    CHECK (parseAvantisScene (" Szene 500 ") == 500);
+    CHECK (parseAvantisScene ("128") == 128);
+    for (auto* bad : { "", "/scene", "/scene 0", "/scene 501", "/scene 5x", "/go", "99999999999" })
+        CHECK (parseAvantisScene (bad) == 0);
+    CHECK (avantisSceneBytes (1, 12) == Bytes { 0xBB, 0, 0, 0xCB, 0 });
+    CHECK (avantisSceneBytes (128, 1) == Bytes { 0xB0, 0, 0, 0xC0, 127 });
+    CHECK (avantisSceneBytes (129, 1) == Bytes { 0xB0, 0, 1, 0xC0, 0 });
+    CHECK (avantisSceneBytes (500, 1) == Bytes { 0xB0, 0, 3, 0xC0, 115 });
+    CHECK (avantisSceneBytes (1, 13).empty());
+
+    auto w = std::make_unique<Workspace>();
+    NetworkPatch np;
+    np.avantis = true;
+    np.midiChannel = 3;
+    w->settings.networkPatches.push_back (np);
+    auto r = std::make_unique<Workspace> (false);
+    std::string err;
+    REQUIRE (r->fromJson (w->toJson(), err));
+    CHECK (r->settings.networkPatches.back().avantis);
+    CHECK (r->settings.networkPatches.back().midiChannel == 3);
+    CHECK_FALSE (r->settings.networkPatches.front().avantis);
 }

@@ -892,7 +892,8 @@ std::string Workspace::toJson (bool pretty) const
     }
     json nps = json::array();
     for (auto& n : settings.networkPatches)
-        nps.push_back ({ { "id", n.id }, { "name", n.name }, { "host", n.host }, { "port", n.port }, { "osc", n.osc }, { "tcp", n.tcp }, { "enabled", n.enabled } });
+        nps.push_back ({ { "id", n.id }, { "name", n.name }, { "host", n.host }, { "port", n.port }, { "osc", n.osc }, { "tcp", n.tcp }, { "enabled", n.enabled },
+                        { "avantis", n.avantis }, { "midiChannel", n.midiChannel } });
     json fixtures = json::array();
     for (auto& f : settings.light.fixtures)
     {
@@ -1096,6 +1097,8 @@ bool Workspace::fromJson (const std::string& text, std::string& error)
         n.osc = get (nj, "osc", true);
         n.tcp = get (nj, "tcp", false);
         n.enabled = get (nj, "enabled", true);
+        n.avantis = get (nj, "avantis", false);
+        n.midiChannel = std::clamp (get (nj, "midiChannel", 12), 1, 12);
         s.networkPatches.push_back (n);
     }
     if (auto lj2 = sj.value ("light", json::object()); lj2.is_object())

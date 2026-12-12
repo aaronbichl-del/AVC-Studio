@@ -6,6 +6,7 @@
 #include "RemoteServer.h"
 #include "NetworkSender.h"
 
+#include <avc/Avantis.h>
 #include <avc/MidiFilePlayback.h>
 #include <avc/Osc.h>
 
@@ -418,6 +419,8 @@ std::string ShowControl::brokenReason (const Cue& c) const
             const NetworkPatch* p = nullptr;
             for (auto& n : networkPatches) if (n.id == c.network.patch) p = &n;
             if (p == nullptr) return "Kein Netzwerk-Patch gewählt";
+            if (p->avantis)
+                return parseAvantisScene (c.network.message) > 0 ? std::string() : "Avantis: Szene 1 bis 500 angeben (/scene 5)";
             if (p->osc)
             {
                 OscMessage m;

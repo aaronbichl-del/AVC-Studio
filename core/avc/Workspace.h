@@ -76,6 +76,8 @@ struct NetworkPatch
     bool osc = true;            // false = reiner Text
     bool tcp = false;           // TCP statt UDP (OSC dann mit SLIP-Rahmung wie QLab)
     bool enabled = true;        // ausgeschaltet: Nachrichten an dieses Ziel werden verworfen
+    bool avantis = false;       // A&H Avantis: Nachricht „/scene N“ wird als MIDI über TCP gesendet
+    int midiChannel = 12;       // Basis-MIDI-Kanal der Avantis (1…12, ab Werk 12)
 };
 
 // Scheinwerfer im Licht-Patch

@@ -7,6 +7,7 @@
 #include "ShowControl.h"
 #include "TriggerPickers.h"
 
+#include <avc/Avantis.h>
 #include <avc/CueTools.h>
 #include <avc/LightCommand.h>
 #include <avc/ObjectAudio.h>
@@ -807,6 +808,40 @@ void Inspector::buildNetwork (PropPage& p)
             std::string id;
             { app::ShowController::Guard g (controller.modelLock()); id = controller.workspace().settings.networkPatches[(size_t) i].id; }
             write (tr ("Ziel ändern"), [id] (Cue& c) { c.network.patch = id; }, nullptr);
+        }));
+    // Kurzeingabe für die Show-Verbindung: nur die Szene bzw. der Snapshot (Nummer oder Name)
+    p.add (std::make_unique<TextProp> (tr ("Szene / Snapshot"),
+        [this]
+        {
+            const auto m = read<juce::String> ([] (const Cue& c) { return juce::String::fromUTF8 (c.network.message.c_str()); });
+            if (m.startsWith ("/scene ")) return m.substring (7).trim();
+            if (m.startsWith ("/rackwerk/snapshot ")) return m.substring (19).trim().unquoted();
+            return juce::String();
+        },
+        [this] (const juce::String& t)
+        {
+            bool desk = false;
+            {
+                app::ShowController::Guard g (controller.modelLock());
+                const Cue* c = controller.workspace().find (cueId);
+                const auto* patch = c != nullptr ? controller.workspace().findNetworkPatch (c->network.patch) : nullptr;
+                desk = patch != nullptr && patch->avantis;
+            }
+            const auto v = t.trim();
+            juce::String m;
+            if (desk)
+            {
+                if (parseAvantisScene (v.toStdString()) == 0) return false;
+                m = "/scene " + juce::String (parseAvantisScene (v.toStdString()));
+            }
+            else
+            {
+                if (v.isEmpty() || v.containsChar ('"')) return false;
+                m = "/rackwerk/snapshot " + (v.containsOnly ("0123456789") ? v : v.quoted());
+            }
+            const auto text = m.toStdString();
+            write (tr ("Nachricht ändern"), [text] (Cue& c) { c.network.message = text; }, nullptr);
+            return true;
         }));
     p.add (std::make_unique<TextProp> (tr ("Nachricht"),
         [this] { return read<juce::String> ([] (const Cue& c) { return juce::String::fromUTF8 (c.network.message.c_str()); }); },

@@ -287,3 +287,16 @@ Reihenfolge: kleine Lücken zuerst, je Punkt Test + CI-Prüfung, dann Download-O
 - Spielplan 3 Minuten voraus: Leiste mit Countdown und Macro „Kurzfassung“; „Heute nicht starten“ → grau; zur Startzeit kein GO, Protokoll
   „übersprungen“; Leiste verschwindet danach.
 - Nicht testbar hier: Windows-Minidump (dbghelp) und Windows-Absturzfilter – Windows-CI prüft das Übersetzen.
+
+## Show-Verbindung: Pult (A&H Avantis) und Super Rack (12.12.2026)
+
+- [x] Netzwerk-Ziel „avantis“: TCP 51325, Szene 1–500 als Bankwechsel + Programmwechsel, Basis-MIDI-Kanal wählbar (ab Werk 12)
+- [x] Netzwerk-Ziel „Super Rack“: OSC über UDP, Snapshot nach Nummer oder Name
+- [x] Cue → „Show-Szene (Avantis + Super Rack)“: Gruppe, die beide Cues gleichzeitig auslöst; Feld „Szene / Snapshot“
+- [x] Super Rack: OSC-Empfang (Knopf „Fernsteuerung“, Port 53100, ab Werk aus)
+- [ ] Push auf main (wartet auf Freigabe), CI-Läufe prüfen
+- [ ] Praxistest an der echten Avantis
+
+### Überprüfung
+- Kern 63 Testfälle / 1971 Prüfungen (ASan/UBSan), RackwerkTests bestanden.
+- Unter Xvfb: ein GO sendet `bb 00 01 cb 01` (Szene 130, Kanal 12) an ein nachgestelltes Pult und lädt im Super Rack Snapshot 1.

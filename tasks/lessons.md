@@ -53,3 +53,7 @@
   und nur noch schreiben. Prüfen immer mit absichtlichen Abstürzen (`AVC_TEST_CRASH`), nicht nur durch Lesen des Codes.
 - Eigene Prüfhilfen (Umgebungsvariablen) brauchen immer einen Ausschalter, damit Prüfläufe keine Sitzungsmarker/Dialoge des echten Betriebs auslösen (`AVC_NO_RECOVERY`).
 - XTest-Helfer: Befehle heißen `click:x,y`, `key:space`, `combo:Control_L+k` (mit Doppelpunkt) – ohne Doppelpunkt passiert nichts, ohne Fehlermeldung.
+
+## Pultmodell vor dem Planen erfragen (12.12.2026)
+- Fehler: Show-Verbindung für die GLD-80 geplant, gebraucht wird die Avantis.
+- Regel: Bei Arbeiten für bestimmte Hardware das Modell nicht aus früheren Projekten ableiten, sondern bestätigen lassen.
