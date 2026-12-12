@@ -175,6 +175,7 @@ public:
         {
             app::ShowController::Guard g (controller.modelLock());
             entries = controller.workspace().settings.schedule;
+            macros = controller.workspace().settings.macros;
             controller.workspace().forEach ([&] (Cue& c)
             {
                 if (c.type == CueType::CueList || c.type == CueType::CueCart) return;
@@ -187,6 +188,15 @@ public:
         {
             cueIds = ids;
             cueChoice->setItems (cueNames);
+        }
+        juce::StringArray macroNames { tr ("Kein Macro (Liste wie sie ist)") };
+        std::vector<std::string> mids { std::string() };
+        for (auto& m : macros) { macroNames.add (tr ("Macro: ") + macroName (m.id)); mids.push_back (m.id); }
+        if (mids != macroIds || macroNames != macroLabels)
+        {
+            macroIds = mids;
+            macroLabels = macroNames;
+            macroChoice->setItems (macroNames);
         }
         if (current() == nullptr) selectedId.clear();
         list.updateContent();
@@ -281,6 +291,20 @@ public:
                 const auto id = i >= 0 && i < (int) cueIds.size() ? cueIds[(size_t) i] : CueId {};
                 change (tr ("Aktion ändern"), [id] (ScheduleEntry& e) { e.cue = id; });
             }));
+        macroChoice = page.add (std::make_unique<ChoiceProp> (tr ("Macro"), juce::StringArray(),
+            [this]
+            {
+                auto* e = current();
+                if (e == nullptr) return 0;
+                for (int i = 0; i < (int) macroIds.size(); ++i)
+                    if (macroIds[(size_t) i] == e->macro) return i;
+                return 0;
+            },
+            [this] (int i)
+            {
+                const auto id = i >= 0 && i < (int) macroIds.size() ? macroIds[(size_t) i] : std::string();
+                change (tr ("Macro ändern"), [id] (ScheduleEntry& e) { e.macro = id; });
+            }));
         page.add (std::make_unique<ChoiceProp> (tr ("Termine"),
             juce::StringArray { tr ("Ausgewählte Tage und Wochen"), tr ("Regelmäßig an Wochentagen") },
             [this] { auto* e = current(); return e != nullptr && e->rule == ScheduleEntry::Rule::Weekly ? 1 : 0; },
@@ -360,16 +384,18 @@ public:
         removeButton.setEnabled (editable);
         hint.setText (weekly
             ? tr ("Regelmäßig: Startet an den gewählten Wochentagen im Zeitraum (ohne Grenzen jedes Jahr).\n"
-                  "Im Kalender einen Tag anklicken, um ihn auszunehmen (z. B. Feiertage) – noch einmal klicken nimmt ihn wieder auf.")
+                  "Im Kalender einen Tag anklicken, um ihn auszunehmen (z. B. Feiertage) – noch einmal klicken nimmt ihn wieder auf.\n"
+                  "Rechtsklick auf einen Tag: anderes Macro nur für diesen Tag (Punkt oben rechts).")
             : tr ("Ausgewählte Tage: Im Kalender Tage anklicken. Klick auf die Kalenderwoche (KW) wählt die ganze Woche, "
-                  "Klick auf einen Wochentag (Mo … So) alle diese Tage im Monat."),
+                  "Klick auf einen Wochentag (Mo … So) alle diese Tage im Monat.\n"
+                  "Rechtsklick auf einen Tag: anderes Macro nur für diesen Tag (Punkt oben rechts)."),
             juce::dontSendNotification);
     }
 
     void updateNext ()
     {
         // die nächsten Starts über alle Einträge (je Eintrag höchstens fünf)
-        struct Start { DayKey day; double time; std::string name; };
+        struct Start { DayKey day; double time; std::string name; std::string macro; };
         std::vector<Start> starts;
         const DayKey today = todayKey();
         const double now = secondsOfDay();
@@ -381,7 +407,7 @@ public:
             {
                 auto n = e.nextDay (d, from);
                 if (! n) break;
-                starts.push_back ({ *n, e.time, e.name });
+                starts.push_back ({ *n, e.time, e.name, e.macroFor (*n) });
                 d = addDays (*n, 1);
                 from = 0.0;
             }
@@ -391,7 +417,8 @@ public:
         if (starts.empty()) t << tr ("keine geplant");
         for (size_t i = 0; i < std::min<size_t> (5, starts.size()); ++i)
             t << nextShowText ({ starts[i].day, starts[i].time, starts[i].name }, today) << "   "
-              << juce::String::fromUTF8 (starts[i].name.c_str()) << "\n";
+              << juce::String::fromUTF8 (starts[i].name.c_str())
+              << (macroName (starts[i].macro).isEmpty() ? juce::String() : juce::String::fromUTF8 ("  ·  ") + macroName (starts[i].macro)) << "\n";
         nextLabel.setText (t, juce::dontSendNotification);
     }
 
@@ -527,9 +554,23 @@ public:
                         g.setColour (colours::text);
                         g.drawRoundedRectangle (cell.reduced (0.5f), 6.0f, 1.5f);
                     }
+                    // Macro des Tages klein unter der Zahl; Punkt oben rechts = für diesen Tag abweichend gewählt
+                    const juce::String dayMacro = active ? owner.macroName (e->macroFor (d)) : juce::String();
+                    auto numberArea = dayMacro.isEmpty() ? cell : cell.withTrimmedBottom (cell.getHeight() * 0.32f);
                     g.setFont (uiFont (15.0f, active ? Weight::Bold : Weight::Regular));
                     g.setColour (active ? juce::Colour (0xff1a1206) : (inMonth ? colours::text : colours::textFaint));
-                    g.drawText (juce::String (dayOfMonth (d)), cell, juce::Justification::centred);
+                    g.drawText (juce::String (dayOfMonth (d)), numberArea, juce::Justification::centredBottom);
+                    if (dayMacro.isNotEmpty())
+                    {
+                        g.setFont (uiFont (10.5f, Weight::Medium));
+                        g.drawFittedText (dayMacro, cell.removeFromBottom (cell.getHeight() * 0.36f).reduced (3.0f, 0.0f).toNearestInt(),
+                                          juce::Justification::centredTop, 1, 0.8f);
+                    }
+                    if (e != nullptr && e->dayMacros.count (d) > 0 && active)
+                    {
+                        g.setColour (juce::Colour (0xff1a1206));
+                        g.fillEllipse (cell.getRight() - 9.0f, cell.getY() + 4.0f, 5.0f, 5.0f);
+                    }
                     if (exception)
                     {
                         g.setColour (colours::broken);
@@ -548,6 +589,11 @@ public:
             const int row = (int) ((ev.y - grid.getY()) / ch) - 1;
             const DayKey start = mondayOf (makeDay (owner.shownYear, owner.shownMonth, 1));
             const bool weekly = e->rule == ScheduleEntry::Rule::Weekly;
+            if (ev.mods.isPopupMenu() && row >= 0 && col >= 1)
+            {
+                dayMacroMenu (addDays (start, row * 7 + col - 1));
+                return;
+            }
             if (row < 0) // Kopfzeile: Wochentag im ganzen Monat
             {
                 if (weekly || col < 1 || col > 7) return;
@@ -594,6 +640,46 @@ public:
         }
 
     private:
+        // Rechtsklick auf einen Tag: Macro nur für diesen Tag wählen
+        void dayMacroMenu (DayKey d)
+        {
+            const auto* e = owner.current();
+            if (e == nullptr) return;
+            if (! e->activeOn (d))
+            {
+                juce::PopupMenu info;
+                info.addItem (1, tr ("An diesem Tag findet kein Start statt – erst den Tag auswählen"), false);
+                info.showMenuAsync (juce::PopupMenu::Options().withMousePosition());
+                return;
+            }
+            auto it = e->dayMacros.find (d);
+            const bool own = it != e->dayMacros.end();
+            const juce::String standard = owner.macroName (e->macro);
+            juce::PopupMenu m;
+            m.addSectionHeader (tr ("Macro am ") + juce::String::fromUTF8 (formatDay (d).c_str()));
+            m.addItem (1, tr ("Wie der Termin (") + (standard.isEmpty() ? tr ("kein Macro") : standard) + ")", true, ! own);
+            m.addItem (2, tr ("Kein Macro an diesem Tag"), true, own && it->second.empty());
+            if (! owner.macros.empty()) m.addSeparator();
+            for (int i = 0; i < (int) owner.macros.size(); ++i)
+                m.addItem (10 + i, owner.macroName (owner.macros[(size_t) i].id), true, own && it->second == owner.macros[(size_t) i].id);
+            if (owner.macros.empty())
+                m.addItem (3, tr ("Noch keine Macros – Werkzeuge → Macros …"), false);
+            m.showMenuAsync (juce::PopupMenu::Options().withMousePosition(),
+                             [safe = juce::Component::SafePointer<Calendar> (this), d] (int r)
+            {
+                if (safe == nullptr || r <= 0) return;
+                auto& o = safe->owner;
+                std::optional<std::string> pick; // leer optional = Standard des Termins
+                if (r == 2) pick = std::string();
+                else if (r >= 10 && r - 10 < (int) o.macros.size()) pick = o.macros[(size_t) (r - 10)].id;
+                o.change (tr ("Macro des Tages ändern"), [d, pick] (ScheduleEntry& x)
+                {
+                    if (pick) x.dayMacros[d] = *pick;
+                    else x.dayMacros.erase (d);
+                });
+            });
+        }
+
         void step (int delta)
         {
             int m = owner.shownMonth + delta, y = owner.shownYear;
@@ -647,6 +733,17 @@ public:
     app::ShowController& controller;
     std::vector<ScheduleEntry> entries;
     std::vector<CueId> cueIds;
+    std::vector<Macro> macros;
+    std::vector<std::string> macroIds;
+    juce::StringArray macroLabels;
+    ChoiceProp* macroChoice = nullptr;
+
+    juce::String macroName (const std::string& id) const
+    {
+        for (auto& m : macros)
+            if (m.id == id) return m.name.empty() ? tr ("(ohne Namen)") : juce::String::fromUTF8 (m.name.c_str());
+        return {};
+    }
     std::string selectedId;
     int shownYear = 2026, shownMonth = 1;
     juce::ListBox list;

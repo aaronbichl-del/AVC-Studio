@@ -35,7 +35,7 @@ namespace cmd
         qEditNumber = 0x7000, qEditName, qEditNotes, qEditTarget, qEditPreWait, qEditAction, qEditPostWait, qCycleContinue, qFlag,
         qDeleteNumbers, qMoveUp, qMoveDown, qLoadSelected, qSelectNext, qSelectPrev, qPlayheadNextSeq, qPlayheadPrevSeq,
         qExpandAll, qCollapseAll, qEditMode, qShowModeOn, qSelectCue, qPlayheadToCue, qLevelsFromTarget, qGeometryFromTarget,
-        qToggleInspector, qToggleSidebar, qPanicSelected, qSliceNext, qSlicePrev, qSimpleMode, qColumns, qPreflight, qShowLogs, qExportSheet, qRehearsalNote, qRehearsalNotes, qLoudness, qRehearseFrom, qVideoPreview, qToggleLoop, qSchedule
+        qToggleInspector, qToggleSidebar, qPanicSelected, qSliceNext, qSlicePrev, qSimpleMode, qColumns, qPreflight, qShowLogs, qExportSheet, qRehearsalNote, qRehearsalNotes, qLoudness, qRehearseFrom, qVideoPreview, qToggleLoop, qSchedule, qMacros
     };
 
     CueType typeFor (juce::CommandID id)
@@ -496,7 +496,7 @@ void MainComponent::getAllCommands (juce::Array<juce::CommandID>& c)
                   qEditNumber, qEditName, qEditNotes, qEditTarget, qEditPreWait, qEditAction, qEditPostWait, qCycleContinue, qFlag,
                   qDeleteNumbers, qMoveUp, qMoveDown, qLoadSelected, qSelectNext, qSelectPrev, qPlayheadNextSeq, qPlayheadPrevSeq,
                   qExpandAll, qCollapseAll, qEditMode, qShowModeOn, qSelectCue, qPlayheadToCue, qLevelsFromTarget, qGeometryFromTarget,
-                  qToggleInspector, qToggleSidebar, qPanicSelected, qSliceNext, qSlicePrev, qSimpleMode, qColumns, qPreflight, qShowLogs, qExportSheet, qRehearsalNote, qRehearsalNotes, qLoudness, qRehearseFrom, qVideoPreview, qToggleLoop, qSchedule });
+                  qToggleInspector, qToggleSidebar, qPanicSelected, qSliceNext, qSlicePrev, qSimpleMode, qColumns, qPreflight, qShowLogs, qExportSheet, qRehearsalNote, qRehearsalNotes, qLoudness, qRehearseFrom, qVideoPreview, qToggleLoop, qSchedule, qMacros });
 }
 
 void MainComponent::getCommandInfo (juce::CommandID id, juce::ApplicationCommandInfo& info)
@@ -644,6 +644,7 @@ void MainComponent::getCommandInfo (juce::CommandID id, juce::ApplicationCommand
         case qRehearseFrom: set ("Ab hier proben (Zustand herstellen)", "Wiedergabe", sel); info.addDefaultKeypress ('g', ctrl | shift); break;
         case qVideoPreview: set ("Video-Vorschau", "Fenster"); info.setTicked (! previewHidden); info.addDefaultKeypress ('p', ctrl | alt); break;
         case qSchedule: set ("Spielplan …", "Werkzeuge"); info.addDefaultKeypress ('k', ctrl | shift); break;
+        case qMacros: set ("Macros …", "Werkzeuge"); info.addDefaultKeypress ('m', ctrl | alt); break;
         case qToggleLoop:
         {
             const int loopState = selectionLoopState();
@@ -927,6 +928,11 @@ bool MainComponent::perform (const InvocationInfo& info)
         case qSlicePrev: for (auto& id : topLevelSelection()) controller.jumpToSlice (id, -1, true); break;
         case qToggleSidebar: sidebarHidden = ! sidebarHidden; activePanel.setVisible (! sidebarHidden); videoPreview.setVisible (! sidebarHidden && ! previewHidden); resized(); repaint(); break;
         case qToggleLoop: toggleSelectionLoop(); break;
+        case qMacros:
+            if (macroWindow == nullptr) macroWindow = std::make_unique<MacroWindow> (controller, selection);
+            macroWindow->setVisible (true);
+            macroWindow->toFront (true);
+            break;
         case qSchedule:
             if (scheduleWindow == nullptr) scheduleWindow = std::make_unique<ScheduleWindow> (controller);
             scheduleWindow->setVisible (true);
@@ -1074,7 +1080,7 @@ juce::PopupMenu MainComponent::getMenuForIndex (int index, const juce::String&)
             m.addSeparator(); add (playheadUp); add (playheadDown); add (qPlayheadNextSeq); add (qPlayheadPrevSeq); add (qPlayheadToCue);
             break;
         case 4:
-            add (qPreflight); add (qRehearsalNote); add (qLoudness); add (toolsLauncher); m.addSeparator(); add (qSchedule); m.addSeparator(); add (toolsRecord); add (toolsRevertFade); m.addSeparator(); add (toolsJumpToTarget); add (toolsHighlightRelated); add (qLevelsFromTarget); add (qGeometryFromTarget); m.addSeparator(); add (toolsMakeTemplate); add (toolsClearTemplate); m.addSeparator(); add (toolsStreamDeck);
+            add (qPreflight); add (qRehearsalNote); add (qLoudness); add (toolsLauncher); m.addSeparator(); add (qSchedule); add (qMacros); m.addSeparator(); add (toolsRecord); add (toolsRevertFade); m.addSeparator(); add (toolsJumpToTarget); add (toolsHighlightRelated); add (qLevelsFromTarget); add (qGeometryFromTarget); m.addSeparator(); add (toolsMakeTemplate); add (toolsClearTemplate); m.addSeparator(); add (toolsStreamDeck);
             break;
         case 5:
             add (viewSettings); add (viewStatus); add (viewDashboard); add (viewOverrides); add (viewTimecode); m.addSeparator();

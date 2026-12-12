@@ -76,6 +76,8 @@ public:
     void setPlayhead (const CueId& listId, const CueId& cueId);
     CueId playhead (const CueId& listId) const;
     void playheadNext (const CueId& listId);
+    // Steht der Playhead auf einem ausgelassenen (deaktivierten) Cue, rückt er zum nächsten gespielten vor
+    void skipDisarmedPlayhead (const CueId& listId);
     void playheadPrevious (const CueId& listId);
 
     void startCue (const CueId& id, double now);   // wie Start-Cue / Klick im Cart

@@ -948,6 +948,13 @@ std::string Workspace::toJson (bool pretty) const
         {
             json ej = { { "id", e.id }, { "name", e.name }, { "enabled", e.enabled }, { "time", e.time },
                         { "rule", e.rule == ScheduleEntry::Rule::Weekly ? "weekly" : "dates" }, { "cue", e.cue } };
+            if (! e.macro.empty()) ej["macro"] = e.macro;
+            if (! e.dayMacros.empty())
+            {
+                json dm = json::object();
+                for (auto& [d, id] : e.dayMacros) dm[std::to_string (d)] = id;
+                ej["dayMacros"] = dm;
+            }
             if (e.rule == ScheduleEntry::Rule::Dates)
                 ej["dates"] = std::vector<int> (e.dates.begin(), e.dates.end());
             else
@@ -960,6 +967,27 @@ std::string Workspace::toJson (bool pretty) const
             sch.push_back (ej);
         }
         root["settings"]["schedule"] = sch;
+    }
+    if (! settings.macros.empty())
+    {
+        json ms = json::array();
+        for (auto& m : settings.macros)
+        {
+            json steps = json::array();
+            for (auto& st : m.steps)
+            {
+                json sj = json::object();
+                sj["cue"] = st.cue;
+                sj["play"] = st.play;
+                steps.push_back (sj);
+            }
+            json mj = json::object();
+            mj["id"] = m.id;
+            mj["name"] = m.name;
+            mj["steps"] = steps;
+            ms.push_back (mj);
+        }
+        root["settings"]["macros"] = ms;
     }
     if (! rehearsalNotes.empty())
     {
@@ -1127,7 +1155,29 @@ bool Workspace::fromJson (const std::string& text, std::string& error)
             };
             days ("dates", e.dates);
             days ("exceptions", e.exceptions);
+            e.macro = get<std::string> (ej, "macro", "");
+            if (auto dm = ej.find ("dayMacros"); dm != ej.end() && dm->is_object())
+                for (auto it = dm->begin(); it != dm->end(); ++it)
+                {
+                    int d = 0;
+                    try { d = std::stoi (it.key()); } catch (...) { continue; }
+                    if (isValidDay (d) && it.value().is_string()) e.dayMacros[d] = it.value().get<std::string>();
+                }
             s.schedule.push_back (std::move (e));
+        }
+    s.macros.clear();
+    if (auto mj = sj.find ("macros"); mj != sj.end() && mj->is_array())
+        for (auto& m : *mj)
+        {
+            if (! m.is_object()) continue;
+            Macro macro;
+            macro.id = get<std::string> (m, "id", makeId());
+            macro.name = get<std::string> (m, "name", "");
+            if (auto st = m.find ("steps"); st != m.end() && st->is_array())
+                for (auto& x : *st)
+                    if (x.is_object() && x.contains ("cue") && x["cue"].is_string())
+                        macro.steps.push_back ({ x["cue"].get<std::string>(), get (x, "play", false) });
+            s.macros.push_back (std::move (macro));
         }
     if (sj.contains ("columns") && sj["columns"].is_object())
     {

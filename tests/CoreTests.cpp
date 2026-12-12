@@ -18,6 +18,7 @@
 #include "avc/ObjectAudio.h"
 #include "avc/Timecode.h"
 #include "avc/Schedule.h"
+#include "avc/Macro.h"
 
 #include <cstdio>
 #include <filesystem>
@@ -1801,4 +1802,78 @@ TEST_CASE ("Spielplan: Kalender, Tage, Wochen, ganzjährig, Mitternacht")
     late.time = 86399.8;
     late.dates = { 20261211 };
     CHECK (late.due (20261212, 86399.5, 0.5));
+}
+
+TEST_CASE ("Macros: Cues pro Tag spielen oder auslassen, ohne Anhäufen")
+{
+    Rig r;
+    Cue* a = add (r.list, CueType::Memo, "1");
+    Cue* b = add (r.list, CueType::Memo, "2");
+    Cue* c = add (r.list, CueType::Memo, "3");
+    Cue* d = add (r.list, CueType::Memo, "4");
+    d->armed = false; // vom Designer deaktiviert, kommt in keinem Macro vor
+
+    Macro kurz { "m1", "Kurzfassung", { { b->id, false }, { c->id, false } } };
+    Macro gast { "m2", "Gastspiel", { { c->id, false } } };
+    Macro normal { "m3", "Normal", {} };
+    r.ws.settings.macros = { kurz, gast, normal };
+
+    CHECK (applyMacro (r.ws, kurz) == 2);
+    CHECK (a->armed);
+    CHECK_FALSE (b->armed);
+    CHECK_FALSE (c->armed);
+    // nächster Tag: Gastspiel – 2 kommt zurück, 3 bleibt aus
+    CHECK (applyMacro (r.ws, gast) == 1);
+    CHECK (b->armed);
+    CHECK_FALSE (c->armed);
+    // Normal: alle Macro-Cues wieder an, der Designer-Cue 4 bleibt unberührt
+    CHECK (applyMacro (r.ws, normal) == 1);
+    CHECK (c->armed);
+    CHECK_FALSE (d->armed);
+    CHECK (findMacro (r.ws, "m2")->name == "Gastspiel");
+    CHECK (findMacro (r.ws, "x") == nullptr);
+    // gelöschter Cue im Macro stört nicht
+    Macro alt { "m4", "Alt", { { "gibt-es-nicht", false } } };
+    CHECK (applyMacro (r.ws, alt) == 0);
+
+    // Playhead überspringt ausgelassene Cues nach GO
+    applyMacro (r.ws, kurz);
+    r.e().setPlayhead (r.list.id, a->id);
+    r.go();
+    CHECK (r.playheadNumber().empty()); // 2, 3 ausgelassen, 4 vom Designer deaktiviert → Ende der Liste
+    applyMacro (r.ws, gast);
+    r.e().setPlayhead (r.list.id, a->id);
+    r.run (1.0);
+    r.go();
+    CHECK (r.playheadNumber() == "2");
+    // Playhead steht auf einem ausgelassenen Cue (z. B. nach dem Anwenden eines Macros) → rückt vor
+    applyMacro (r.ws, kurz);
+    d->armed = true;
+    r.e().setPlayhead (r.list.id, b->id);
+    r.e().skipDisarmedPlayhead (r.list.id);
+    CHECK (r.playheadNumber() == "4");
+
+    // Spielplan: Macro je Tag
+    ScheduleEntry e;
+    e.macro = "m3";
+    e.dayMacros = { { 20261224, "m1" }, { 20261231, "" } };
+    CHECK (e.macroFor (20261223) == "m3");
+    CHECK (e.macroFor (20261224) == "m1");
+    CHECK (e.macroFor (20261231).empty());
+
+    // Speichern und Laden
+    r.ws.settings.schedule = { e };
+    const auto json = r.ws.toJson();
+    Workspace w2;
+    std::string err;
+    REQUIRE (w2.fromJson (json, err));
+    REQUIRE (w2.settings.macros.size() == 3);
+    CHECK (w2.settings.macros[0].name == "Kurzfassung");
+    REQUIRE (w2.settings.macros[0].steps.size() == 2);
+    CHECK (w2.settings.macros[0].steps[0].cue == b->id);
+    CHECK_FALSE (w2.settings.macros[0].steps[0].play);
+    CHECK (w2.settings.schedule[0].macro == "m3");
+    CHECK (w2.settings.schedule[0].dayMacros.at (20261224) == "m1");
+    CHECK (w2.settings.schedule[0].dayMacros.at (20261231).empty());
+    CHECK (w2.toJson() == json);
 }

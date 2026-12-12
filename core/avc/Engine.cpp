@@ -109,6 +109,30 @@ void Engine::advancePlayhead (Cue& fired)
             break;
     }
     playheads[list->id] = next != nullptr ? next->id : CueId {};
+    skipDisarmedPlayhead (list->id);
+}
+
+// Ausgelassene (deaktivierte) Cues hält der Playhead nicht an – z. B. Szenen, die ein Macro an diesem Tag streicht.
+// Auch Cues in einer deaktivierten Gruppe gelten als ausgelassen.
+void Engine::skipDisarmedPlayhead (const CueId& listId)
+{
+    Cue* list = resolve (listId);
+    if (list == nullptr) return;
+    auto skipped = [list] (const Cue* c)
+    {
+        for (const Cue* p = c; p != nullptr && p != list; p = p->parent)
+            if (! p->armed) return true;
+        return false;
+    };
+    Cue* cur = resolve (playhead (listId));
+    if (cur == nullptr || ! skipped (cur)) return;
+    std::vector<Cue*> flat;
+    flattenForPlayhead (*list, flat);
+    auto it = std::find (flat.begin(), flat.end(), cur);
+    if (it == flat.end()) return;
+    for (++it; it != flat.end(); ++it)
+        if (! skipped (*it)) { playheads[listId] = (*it)->id; return; }
+    playheads[listId] = CueId {}; // nur noch ausgelassene Cues: Ende der Liste
 }
 
 // ------------------------------------------------------------------ Bedienung

@@ -84,6 +84,12 @@ bool ScheduleEntry::activeOn (DayKey day) const
     return ((weekdays >> weekdayOf (day)) & 1) != 0;
 }
 
+std::string ScheduleEntry::macroFor (DayKey day) const
+{
+    auto it = dayMacros.find (day);
+    return it != dayMacros.end() ? it->second : macro;
+}
+
 bool ScheduleEntry::due (DayKey today, double prev, double now) const
 {
     if (now < prev) // Mitternacht überschritten: Rest des Vortags und Beginn von heute prüfen

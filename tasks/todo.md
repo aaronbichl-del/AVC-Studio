@@ -256,3 +256,12 @@ Reihenfolge: kleine Lücken zuerst, je Punkt Test + CI-Prüfung, dann Download-O
 - Unter Xvfb per XTest: ↓ nach Klick in Inspector-Fläche, Reiter und Felder; Return/Esc; Spielplan-Kalender (KW, Wochentag,
   Ausnahme); Memo-Spalten; JPEG-Cue mit EXIF-Drehung per GO in der Video-Vorschau.
 - Windows-CI für den ersten Teil grün (48927172072).
+
+## Macros für den Spielplan (12.12.2026)
+
+- [x] Macro = benannte Liste von Cues mit „Spielen“/„Auslassen“; Anwenden schaltet zuerst alle Macro-Cues ein (kein Anhäufen).
+- [x] Playhead überspringt nach GO ausgelassene (deaktivierte) Cues, auch Cues in deaktivierten Gruppen.
+- [x] Fenster Werkzeuge → Macros (Strg+Alt+M): anlegen, duplizieren, ausgewählte Cues hinzufügen, „Jetzt anwenden“ (rückgängig machbar).
+- [x] Spielplan: Macro je Termin, Rechtsklick auf einen Tag für ein abweichendes Macro, Anzeige im Kalender und bei „Nächste Starts“.
+- [x] Beim automatischen Start: Macro anwenden, dann GO (geprüft mit echtem Termin 1 Minute in der Zukunft).
+- Tests: Kern 59 Testfälle / 1914 Prüfungen (Macro anwenden, Speichern, Tages-Macro, Playhead-Sprung).

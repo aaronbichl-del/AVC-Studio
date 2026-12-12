@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 #pragma once
 
+#include <map>
 #include <optional>
 #include <set>
 #include <string>
@@ -41,6 +42,11 @@ struct ScheduleEntry
     DayKey from = 0, to = 0;     // Rule::Weekly: Zeitraum (0 = offen)
     std::set<DayKey> exceptions; // Rule::Weekly: ausgenommene Tage (z. B. Feiertage)
     std::string cue;             // leer = GO in der ersten Cue-Liste; sonst diesen Cue starten
+    std::string macro;           // Macro für alle Tage (leer = keins)
+    std::map<DayKey, std::string> dayMacros; // abweichendes Macro an einzelnen Tagen ("" = an diesem Tag keins)
+
+    // Macro für diesen Tag (leer = keins)
+    std::string macroFor (DayKey day) const;
 
     // Findet an diesem Tag ein Start statt?
     bool activeOn (DayKey day) const;

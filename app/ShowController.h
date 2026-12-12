@@ -88,6 +88,8 @@ public:
 
     // ---- Bedienung
     void go (const CueId& listId);
+    // Macro anwenden (rückgängig machbar): legt fest, welche Cues gespielt bzw. ausgelassen werden
+    bool applyMacro (const std::string& macroId);
     CueId mainListId () const;
     static void refreshLightLevels (Workspace& w);            // erste Cue-Liste (für OSC/MIDI-GO)
     void panicCue (const CueId& id);

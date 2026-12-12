@@ -669,6 +669,29 @@ std::vector<ShowController::RecordedStart> ShowController::stopRecording ()
     return std::exchange (recorded, {});
 }
 
+bool ShowController::applyMacro (const std::string& macroId)
+{
+    Macro m;
+    {
+        Guard g (lock);
+        const Macro* found = findMacro (ws, macroId);
+        if (found == nullptr)
+        {
+            log (tr ("Macro nicht gefunden – nichts geändert"));
+            return false;
+        }
+        m = *found;
+    }
+    int changed = 0;
+    edit (tr ("Macro „") + juce::String::fromUTF8 (m.name.c_str()) + tr ("“ anwenden"), [&] (Workspace& w) { changed = avc::applyMacro (w, m); });
+    {
+        Guard g (lock);
+        for (auto& l : ws.lists) cueEngine->skipDisarmedPlayhead (l->id);
+    }
+    log (tr ("Macro „") + juce::String::fromUTF8 (m.name.c_str()) + tr ("“ angewendet: ") + juce::String (changed) + tr (" Cues geändert"));
+    return true;
+}
+
 void ShowController::checkWallClock ()
 {
     const auto t = juce::Time::getCurrentTime();
@@ -676,14 +699,15 @@ void ShowController::checkWallClock ()
     const int weekday = (t.getDayOfWeek() + 6) % 7; // 0 = Montag
     if (lastWallClock < 0.0) { lastWallClock = secs; return; }
     std::vector<CueId> due;
-    std::vector<std::pair<std::string, CueId>> shows; // Spielplan: Name, Cue (leer = GO in der Hauptliste)
+    struct Show { std::string name; CueId cue; std::string macro; };
+    std::vector<Show> shows; // Spielplan: Name, Cue (leer = GO in der Hauptliste), Macro des Tages
     const DayKey today = makeDay (t.getYear(), t.getMonth() + 1, t.getDayOfMonth());
     {
         Guard g (lock);
         ws.forEach ([&] (Cue& c) { if (wallClockDue (c, lastWallClock, secs, weekday)) due.push_back (c.id); });
         for (auto& e : ws.settings.schedule)
             if (e.due (today, lastWallClock, secs))
-                shows.push_back ({ e.name, (e.cue.empty() || ws.find (e.cue) == nullptr) ? CueId {} : CueId (e.cue) });
+                shows.push_back ({ e.name, (e.cue.empty() || ws.find (e.cue) == nullptr) ? CueId {} : CueId (e.cue), e.macroFor (today) });
     }
     lastWallClock = secs;
     SourceScope src ("Uhrzeit");
@@ -699,12 +723,13 @@ void ShowController::checkWallClock ()
         return;
     }
     SourceScope plan ("Spielplan");
-    for (auto& [name, cue] : shows)
+    for (auto& show : shows)
     {
-        log (tr ("Spielplan: ") + (name.empty() ? tr ("Showstart") : juce::String::fromUTF8 (name.c_str()))
-             + (cue.empty() ? tr (" – GO") : tr (" – Cue starten")));
-        if (cue.empty()) go (mainListId());
-        else startCue (cue);
+        if (! show.macro.empty()) applyMacro (show.macro); // erst festlegen, was heute gespielt wird
+        log (tr ("Spielplan: ") + (show.name.empty() ? tr ("Showstart") : juce::String::fromUTF8 (show.name.c_str()))
+             + (show.cue.empty() ? tr (" – GO") : tr (" – Cue starten")));
+        if (show.cue.empty()) go (mainListId());
+        else startCue (show.cue);
     }
 }
 
