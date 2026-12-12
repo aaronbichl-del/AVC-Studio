@@ -9,6 +9,7 @@
 #include "SettingsWindow.h"
 #include "Preflight.h"
 #include "RehearsalNotes.h"
+#include "ScheduleWindow.h"
 #include "TransportViews.h"
 #include "VideoPreview.h"
 #include "ToolWindows.h"
@@ -30,6 +31,8 @@ public:
     void resized () override;
     void paint (juce::Graphics&) override;
     void applyShotOptions ();
+    // Prüfhilfe (AVC_TEST_DROP): Dateien wie per Drag & Drop in Liste bzw. Cart fallen lassen
+    void dropFilesForTest (const juce::StringArray& files, int round);
     bool keyPressed (const juce::KeyPress&) override;
 
     // Befehle
@@ -87,6 +90,14 @@ private:
     juce::ApplicationCommandManager& commands;
     // Erklärtexte beim Verweilen mit der Maus – ein Fenster für die ganze App (auch Einstellungen und Werkzeugfenster)
     juce::TooltipWindow tooltipWindow { nullptr, 700 };
+    // Klick außerhalb eines Textfeldes gibt den Tastaturfokus an die Cue-Liste zurück (wie in QLab)
+    struct FocusKeeper : juce::MouseListener
+    {
+        explicit FocusKeeper (juce::Component& o) : owner (o) {}
+        void mouseDown (const juce::MouseEvent&) override;
+        juce::Component& owner;
+    };
+    FocusKeeper focusKeeper { *this };
     juce::String commandTip (juce::CommandID id, const juce::String& text) const; // Text plus aktuelles Tastenkürzel
     std::function<juce::String()> tipFor (juce::CommandID id, juce::String text) { return [this, id, text] { return commandTip (id, text); }; }
     Selection selection;
@@ -97,7 +108,11 @@ private:
     std::vector<std::unique_ptr<icons::IconButton>> cueButtons;
     icons::IconButton outputsButton { "Video-Ausgabe", icons::Icon::Monitor },
                       showModeButton { "Show-Modus", icons::Icon::Lock },
-                      settingsButton { "Einstellungen", icons::Icon::Settings };
+                      settingsButton { "Einstellungen", icons::Icon::Settings },
+                      loopButton { "Schleife", icons::Icon::Loop };
+    // Schleife der Auswahl: −1 = kein wiederholbarer Cue gewählt, 0 = aus, 1 = endlos
+    int selectionLoopState ();
+    void toggleSelectionLoop ();
     juce::Rectangle<int> listCard, inspectorCard;
     CueListView cueList;
     CartView cartView;
@@ -112,6 +127,7 @@ private:
     std::unique_ptr<StatusWindow> statusWindow;
     std::unique_ptr<PreflightWindow> preflightWindow;
     std::unique_ptr<RehearsalNotesWindow> notesWindow;
+    std::unique_ptr<ScheduleWindow> scheduleWindow;
     std::unique_ptr<juce::DocumentWindow> dashboardWindow;
     std::unique_ptr<FindWindow> findWindow;
     std::unique_ptr<LauncherWindow> launcherWindow;

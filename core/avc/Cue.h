@@ -279,6 +279,7 @@ struct Cue
     std::string number;
     std::string name;
     std::string notes;
+    std::vector<std::string> memos; // Text je Memo-Spalte der Liste (Index = Spalte)
     std::string announce;     // Ansage im Talkback, sobald der Cue Standby wird (leer = keine)
     Color color;
     bool flagged = false;

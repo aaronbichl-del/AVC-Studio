@@ -104,15 +104,20 @@ public:
     explicit StatusBar (app::ShowController& controller);
     void paint (juce::Graphics&) override;
     juce::String getTooltip () override; // Erklärung zum Bereich unter der Maus
-    void mouseUp (const juce::MouseEvent&) override { if (onClick) onClick(); }
-    std::function<void()> onClick;
+    void mouseUp (const juce::MouseEvent& e) override
+    {
+        if (scheduleArea.contains (e.getPosition()) && onScheduleClick) onScheduleClick();
+        else if (onClick) onClick();
+    }
+    std::function<void()> onClick, onScheduleClick;
 
 private:
     void timerCallback () override;
     app::ShowController& controller;
     juce::String device, workspace;
     int problems = 0, cueCount = 0, listCount = 0;
-    juce::Rectangle<int> deviceArea, countArea, overrideArea, backupArea, problemArea, workspaceArea; // aus paint()
+    juce::String nextShow; // nächster Start laut Spielplan (leer = keiner)
+    juce::Rectangle<int> deviceArea, countArea, overrideArea, backupArea, problemArea, workspaceArea, scheduleArea; // aus paint()
     int tick = 0;
 };
 } // namespace avc::ui

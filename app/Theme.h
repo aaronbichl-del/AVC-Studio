@@ -6,6 +6,37 @@
 
 namespace avc::ui
 {
+// Bedienelemente (Knöpfe, Schalter, Klappmenüs, Regler) nehmen keinen Tastaturfokus: Sonst verstellt ↓ nach einem
+// Klick ein Klappmenü statt den Playhead zu bewegen, und die Leertaste schaltet einen Schalter statt GO.
+// Nur Textfelder behalten den Fokus.
+inline void keepKeysForCueList (juce::Component& root)
+{
+    for (auto* c : root.getChildren())
+    {
+        if (dynamic_cast<juce::TextEditor*> (c) != nullptr)
+            continue; // Textfelder behalten Fokus und Klickverhalten
+        // Klick auf eine leere Fläche oder ein Bedienelement verschiebt den Fokus nicht
+        // (JUCE gäbe ihn sonst an das erste Textfeld weiter)
+        c->setMouseClickGrabsKeyboardFocus (false);
+        if (dynamic_cast<juce::Button*> (c) != nullptr || dynamic_cast<juce::ComboBox*> (c) != nullptr
+            || dynamic_cast<juce::Slider*> (c) != nullptr || dynamic_cast<juce::Viewport*> (c) != nullptr
+            || dynamic_cast<juce::ListBox*> (c) != nullptr)
+            c->setWantsKeyboardFocus (false);
+        keepKeysForCueList (*c);
+    }
+}
+
+// Nach Eingabe in ein Feld (Return/Esc) den Tastaturfokus an das Hauptfenster zurückgeben, damit Pfeiltasten
+// und Leertaste wieder die Cue-Liste steuern (wie in QLab). Nimmt die oberste Komponente, die Fokus möchte.
+inline void returnFocusToMain (juce::Component& from)
+{
+    juce::Component* target = nullptr;
+    for (auto* c = from.getParentComponent(); c != nullptr; c = c->getParentComponent())
+        if (c->getWantsKeyboardFocus()) target = c;
+    if (target != nullptr && target->isShowing())
+        target->grabKeyboardFocus();
+}
+
 inline juce::String tr (const char* utf8) { return juce::String::fromUTF8 (utf8); }
 
 namespace colours

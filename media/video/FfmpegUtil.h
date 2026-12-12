@@ -6,12 +6,14 @@ extern "C"
 {
 #include <libavcodec/avcodec.h>
 #include <libavformat/avformat.h>
+#include <libavutil/display.h>
 #include <libavutil/imgutils.h>
 #include <libavutil/opt.h>
 #include <libswresample/swresample.h>
 #include <libswscale/swscale.h>
 }
 
+#include <cmath>
 #include <cstdint>
 #include <filesystem>
 #include <string>
@@ -95,6 +97,35 @@ inline bool toRgba (const AVFrame* f, SwsContext*& sws, std::vector<std::uint8_t
     int dstStride[4] = { f->width * 4, 0, 0, 0 };
     sws_scale (sws, f->data, f->linesize, 0, f->height, dst, dstStride);
     return true;
+}
+
+// Drehung aus der Darstellungsmatrix (z. B. EXIF-Ausrichtung von Handyfotos) auf ein RGBA-Bild anwenden.
+// Nur volle Vierteldrehungen; w/h werden bei 90°/270° vertauscht.
+inline void applyOrientation (const AVFrame* f, int& w, int& h, std::vector<std::uint8_t>& rgba)
+{
+    const AVFrameSideData* sd = av_frame_get_side_data (f, AV_FRAME_DATA_DISPLAYMATRIX);
+    if (sd == nullptr || sd->size < 9 * sizeof (int32_t)) return;
+    double cw = -av_display_rotation_get (reinterpret_cast<const int32_t*> (sd->data)); // im Uhrzeigersinn
+    if (cw != cw) return; // NaN
+    cw = std::fmod (std::fmod (cw, 360.0) + 360.0, 360.0);
+    const int quarter = (int) std::lround (cw / 90.0) % 4;
+    if (quarter == 0 || w <= 0 || h <= 0 || rgba.size() != (size_t) w * (size_t) h * 4) return;
+    std::vector<std::uint8_t> out (rgba.size());
+    const auto* src = reinterpret_cast<const std::uint32_t*> (rgba.data());
+    auto* dst = reinterpret_cast<std::uint32_t*> (out.data());
+    const int nw = quarter == 2 ? w : h, nh = quarter == 2 ? h : w;
+    for (int y = 0; y < h; ++y)
+        for (int x = 0; x < w; ++x)
+        {
+            int dx, dy;
+            if (quarter == 1)      { dx = h - 1 - y; dy = x; }         // 90° im Uhrzeigersinn
+            else if (quarter == 2) { dx = w - 1 - x; dy = h - 1 - y; } // 180°
+            else                   { dx = y; dy = w - 1 - x; }         // 270°
+            dst[(size_t) dy * (size_t) nw + (size_t) dx] = src[(size_t) y * (size_t) w + (size_t) x];
+        }
+    rgba.swap (out);
+    w = nw;
+    h = nh;
 }
 
 // Container/Codecs, die als Standbild gelten

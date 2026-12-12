@@ -29,8 +29,8 @@ public:
     CueId neighbour (const CueId& id, int delta) const; // sichtbare Nachbarzeile (leer am Rand)
     void selectAll ();
     // Zelle direkt bearbeiten (wie QLab: N, Q, T, E, D, W)
-    enum class EditField { Number, Name, Target, PreWait, Action, PostWait };
-    void startEdit (const CueId& id, EditField field);
+    enum class EditField { Number, Name, Target, PreWait, Action, PostWait, Memo };
+    void startEdit (const CueId& id, EditField field, int memo = 0);
     void moveSelection (int delta);          // ausgewählte Cues eine Zeile hoch/runter (gleiche Ebene)
     void setAllCollapsed (bool collapse);    // alle Gruppen auf- oder zuklappen
     void startRename (const CueId& id, bool number) { startEdit (id, number ? EditField::Number : EditField::Name); }
@@ -65,9 +65,13 @@ private:
     struct Columns
     {
         juce::Rectangle<int> status, number, name, target, preWait, action, postWait, cont, notes;
+        std::vector<juce::Rectangle<int>> memos; // Memo-Spalten vor der Nummer
+        juce::StringArray memoTitles;
     };
 
     void mouseDown (const juce::MouseEvent&) override; // Rechtsklick auf die Kopfzeile: Spalten wählen
+    void setMemoColumnCount (int n);
+    void renameMemoColumns ();
     int getNumRows () override { return (int) rows.size(); }
     void paintListBoxItem (int row, juce::Graphics&, int width, int height, bool selected) override;
     void selectedRowsChanged (int lastRow) override;
@@ -99,5 +103,7 @@ private:
     bool dropInto = false; // in Gruppe ablegen
     int tick = 0;
     std::unique_ptr<juce::TextEditor> renameEditor;
+    std::vector<std::unique_ptr<juce::TextEditor>> retiredEditors; // werden asynchron freigegeben
+    void retireEditor ();
 };
 } // namespace avc::ui

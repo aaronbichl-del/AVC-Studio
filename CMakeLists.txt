@@ -34,6 +34,7 @@ add_library(avc_core STATIC
     core/avc/Timecode.cpp core/avc/Timecode.h
     core/avc/ObjectAudio.cpp core/avc/ObjectAudio.h
     core/avc/CueTools.cpp core/avc/CueTools.h
+    core/avc/Schedule.cpp core/avc/Schedule.h
     core/avc/Osc.cpp core/avc/Osc.h
     core/avc/MidiFilePlayback.h
     core/avc/StageMath.cpp core/avc/StageMath.h

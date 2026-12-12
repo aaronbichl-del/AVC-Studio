@@ -46,10 +46,10 @@ inline int frameNumber (const avc::media::VideoFramePtr& f)
 }
 
 // Erzeugt einen MOV-Clip (MJPEG) mit frames Bildern bei fps; optional Stereo-PCM-Ton (L = 0,5, R = −0,25)
-inline bool makeClip (const std::string& path, int frames, int fps, int w, int h, bool withAudio)
+inline bool makeClip (const std::string& path, int frames, int fps, int w, int h, bool withAudio, const char* format = "mov")
 {
     AVFormatContext* oc = nullptr;
-    if (avformat_alloc_output_context2 (&oc, nullptr, "mov", path.c_str()) < 0 || oc == nullptr)
+    if (avformat_alloc_output_context2 (&oc, nullptr, format, path.c_str()) < 0 || oc == nullptr)
         return false;
 
     const AVCodec* vcodec = avcodec_find_encoder (AV_CODEC_ID_MJPEG);
@@ -420,6 +420,49 @@ TEST_CASE ("Video-Engine: Hold at end, Stop und Ebenenreihenfolge")
     REQUIRE (after.size() == 2);
     CHECK (after[1].text->text == "Geändert");
     CHECK (after[1].textVersion > layers[2].textVersion);
+}
+
+// Prüft ein Standbild auf dem ganzen Weg: Probe, Dekoder, Video-Engine (Bild steht, endet nach der Bilddauer)
+inline void checkStill (const std::string& path)
+{
+    INFO ("Bild: " << path);
+    auto mi = avc::media::probeMedia (path);
+    INFO ("Fehler: " << mi.error);
+    REQUIRE (mi.ok);
+    CHECK (mi.hasVideo);
+    CHECK (mi.isStill);
+    CHECK (mi.width > 0);
+
+    avc::media::VideoEngine ve;
+    avc::VideoStage stage;
+    stage.id = "s1";
+    ve.setStages ({ stage });
+    auto cue = avc_video_test::videoCue (path);
+    CHECK (ve.brokenReason (cue).empty());
+    avc::media::VideoEngine::applyMediaInfo (cue, ve.info (path));
+    cue.video.imageDuration = 2.0;
+    ve.prepare (cue, 0.0);
+    ve.start (1, cue, 0.0, 0.0);
+    auto f = avc_video_test::layerFrame (ve, "s1", 0.5);
+    REQUIRE (f != nullptr);
+    CHECK ((std::int64_t) f->width * f->height == (std::int64_t) mi.width * mi.height);
+    if (path.find ("exif") != std::string::npos) // Hochkant-Foto mit EXIF-Drehung: steht aufrecht
+        CHECK (f->height > f->width);
+    CHECK (f->rgba.size() == (size_t) f->width * (size_t) f->height * 4);
+    avc_video_test::renderTo (ve, "s1", 0.5, 2.2);
+    CHECK (ve.finishedAt (1).value_or (-1) == doctest::Approx (2.0).epsilon (0.01));
+}
+
+TEST_CASE ("Video-Engine: JPEG und andere Standbilder werden gezeigt")
+{
+    auto& c = avc_video_test::Clips::get();
+    const auto jpg = avc_video_test::utf8 (c.dir / std::filesystem::path (u8"Foto äöü.jpg"));
+    REQUIRE (avc_video_test::makeClip (jpg, 1, 1, 96, 64, false, "image2"));
+    checkStill (jpg);
+    // zusätzlich echte Fotos aus einem Ordner (AVC_TEST_STILLS), z. B. progressiv, CMYK, mit EXIF-Drehung
+    if (const char* dir = std::getenv ("AVC_TEST_STILLS"))
+        for (auto& e : std::filesystem::directory_iterator (dir))
+            checkStill (avc_video_test::utf8 (e.path()));
 }
 
 TEST_CASE ("Video-Engine: kaputte Cues werden erkannt")

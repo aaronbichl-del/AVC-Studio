@@ -73,6 +73,7 @@ private:
     std::unique_ptr<Impl> impl;
     std::string path;
     bool still = false;
+    VideoFramePtr stillFrame; // nur im Dekoder-Thread benutzt
     int w = 0, h = 0;
     double duration = 0.0, frameDur = 1.0 / 25.0;
     int capacity = 8;

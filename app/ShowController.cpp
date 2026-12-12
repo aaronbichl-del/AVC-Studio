@@ -676,9 +676,14 @@ void ShowController::checkWallClock ()
     const int weekday = (t.getDayOfWeek() + 6) % 7; // 0 = Montag
     if (lastWallClock < 0.0) { lastWallClock = secs; return; }
     std::vector<CueId> due;
+    std::vector<std::pair<std::string, CueId>> shows; // Spielplan: Name, Cue (leer = GO in der Hauptliste)
+    const DayKey today = makeDay (t.getYear(), t.getMonth() + 1, t.getDayOfMonth());
     {
         Guard g (lock);
         ws.forEach ([&] (Cue& c) { if (wallClockDue (c, lastWallClock, secs, weekday)) due.push_back (c.id); });
+        for (auto& e : ws.settings.schedule)
+            if (e.due (today, lastWallClock, secs))
+                shows.push_back ({ e.name, (e.cue.empty() || ws.find (e.cue) == nullptr) ? CueId {} : CueId (e.cue) });
     }
     lastWallClock = secs;
     SourceScope src ("Uhrzeit");
@@ -686,6 +691,20 @@ void ShowController::checkWallClock ()
     {
         log (tr ("Uhrzeit-Auslöser: ") + juce::String::fromUTF8 (id.c_str()));
         startCue (id);
+    }
+    // Ein Backup im Bereitschaftsbetrieb folgt dem Hauptrechner und startet nicht selbst
+    if (! shows.empty() && backupStateValue.load() == BackupState::Standby)
+    {
+        log (tr ("Spielplan: Start übersprungen (Backup in Bereitschaft)"));
+        return;
+    }
+    SourceScope plan ("Spielplan");
+    for (auto& [name, cue] : shows)
+    {
+        log (tr ("Spielplan: ") + (name.empty() ? tr ("Showstart") : juce::String::fromUTF8 (name.c_str()))
+             + (cue.empty() ? tr (" – GO") : tr (" – Cue starten")));
+        if (cue.empty()) go (mainListId());
+        else startCue (cue);
     }
 }
 

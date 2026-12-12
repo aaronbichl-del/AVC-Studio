@@ -12,7 +12,7 @@ enum class Icon
 {
     Audio, Video, Text, Fade, Group, Memo, Wait, Start, Stop, Pause, Load, Reset, GoTo, Target, Arm, Disarm, Devamp,
     List, Cart, Settings, Warning, Monitor, Plus, Clock, Lock,
-    Mic, Light, Network, Midi, Timecode, Script, Camera
+    Mic, Light, Network, Midi, Timecode, Script, Camera, Loop
 };
 
 // Zeichnet das Symbol in das Rechteck (Strichstärke passt sich der Größe an)
@@ -86,6 +86,18 @@ inline void draw (juce::Graphics& g, Icon icon, juce::Rectangle<float> r, juce::
         case Icon::Reset: // Pfeil im Kreis
             p.addCentredArc (x + 0.5f * s, y + 0.52f * s, 0.32f * s, 0.32f * s, 0.0f, -2.2f, 2.6f, true);
             fill.addTriangle (P (0.14f, 0.24f), P (0.36f, 0.30f), P (0.20f, 0.46f));
+            break;
+        case Icon::Loop: // zwei Pfeile im Kreislauf (Wiederholen)
+            p.startNewSubPath (P (0.18f, 0.60f));
+            p.lineTo (P (0.18f, 0.44f));
+            p.quadraticTo (P (0.18f, 0.30f), P (0.32f, 0.30f));
+            p.lineTo (P (0.70f, 0.30f));
+            fill.addTriangle (P (0.66f, 0.18f), P (0.86f, 0.30f), P (0.66f, 0.42f));
+            p.startNewSubPath (P (0.82f, 0.40f));
+            p.lineTo (P (0.82f, 0.56f));
+            p.quadraticTo (P (0.82f, 0.70f), P (0.68f, 0.70f));
+            p.lineTo (P (0.30f, 0.70f));
+            fill.addTriangle (P (0.34f, 0.58f), P (0.14f, 0.70f), P (0.34f, 0.82f));
             break;
         case Icon::GoTo: // Pfeil zu Balken
             line (0.12f, 0.5f, 0.66f, 0.5f);

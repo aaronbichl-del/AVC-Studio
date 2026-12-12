@@ -17,6 +17,7 @@
 #include "avc/LightCommand.h"
 #include "avc/ObjectAudio.h"
 #include "avc/Timecode.h"
+#include "avc/Schedule.h"
 
 #include <cstdio>
 #include <filesystem>
@@ -612,6 +613,22 @@ TEST_CASE ("Workspace speichern und laden: alles bleibt erhalten, Pfade relativ"
     auto* t = add (l, CueType::Text, "4");
     t->text.text = "Willkommen";
     t->text.duration = 8.0;
+    t->memos = { "Licht 12", "", "Vorhang" };
+    ws.settings.memoColumns = { "Licht", "Ton", "Bühne" };
+    ScheduleEntry se;
+    se.id = "s1";
+    se.name = "Abendvorstellung";
+    se.time = 19.5 * 3600.0;
+    se.dates = { 20261224, 20261231 };
+    ws.settings.schedule.push_back (se);
+    ScheduleEntry wk;
+    wk.id = "s2";
+    wk.rule = ScheduleEntry::Rule::Weekly;
+    wk.weekdays = 0x60;
+    wk.from = 20260101;
+    wk.exceptions = { 20261226 };
+    wk.cue = t->id;
+    ws.settings.schedule.push_back (wk);
     ws.addList (CueType::CueCart);
 
     std::string err;
@@ -643,6 +660,16 @@ TEST_CASE ("Workspace speichern und laden: alles bleibt erhalten, Pfade relativ"
     CHECK (fd2->fade.targets.size() == 2);
     CHECK (fd2->fade.targets[0].param == ParamId { ParamId::Kind::Crosspoint, 0, 1 });
     CHECK (w2.find (t->id)->text.duration == doctest::Approx (8.0));
+    CHECK (w2.find (t->id)->memos == std::vector<std::string> { "Licht 12", "", "Vorhang" });
+    CHECK (w2.find (t->id)->clone (true)->memos.size() == 3);
+    CHECK (w2.settings.memoColumns.size() == 3);
+    REQUIRE (w2.settings.schedule.size() == 2);
+    CHECK (w2.settings.schedule[0].dates == std::set<DayKey> { 20261224, 20261231 });
+    CHECK (w2.settings.schedule[0].name == "Abendvorstellung");
+    CHECK (w2.settings.schedule[1].rule == ScheduleEntry::Rule::Weekly);
+    CHECK (w2.settings.schedule[1].weekdays == 0x60);
+    CHECK (w2.settings.schedule[1].exceptions.count (20261226) == 1);
+    CHECK (w2.settings.schedule[1].cue == t->id);
     CHECK (w2.toJson() == json);
 
     // zweites Speichern legt eine Sicherung an
@@ -1711,4 +1738,67 @@ TEST_CASE ("Workspace: Talkback-Ansage und -Patch werden gespeichert")
     REQUIRE (r->fromJson (w->toJson (false), err));
     CHECK (r->settings.talkbackPatch == w->settings.patches.front().id);
     CHECK (r->find (c.id)->announce == "Achtung, Gewitter");
+}
+
+TEST_CASE ("Spielplan: Kalender, Tage, Wochen, ganzjährig, Mitternacht")
+{
+    CHECK (weekdayOf (20261212) == 5);   // Samstag
+    CHECK (weekdayOf (20240101) == 0);   // Montag
+    CHECK (addDays (20261231, 1) == 20270101);
+    CHECK (addDays (20240228, 1) == 20240229); // Schaltjahr
+    CHECK (addDays (20230228, 1) == 20230301);
+    CHECK (addDays (20260301, -1) == 20260228);
+    CHECK (isoWeek (20261212) == 50);
+    CHECK (isoWeek (20210101) == 53);    // gehört zur letzten Woche 2020
+    CHECK (isoWeek (20261231) == 53);
+    CHECK (mondayOf (20261212) == 20261207);
+    CHECK (daysInMonth (2026, 2) == 28);
+    CHECK_FALSE (isValidDay (20260230));
+    CHECK (parseDay ("24.12.2026") == 20261224);
+    CHECK (parseDay ("1.2.27") == 20270201);
+    CHECK (parseDay ("31.02.2026") == 0);
+    CHECK (formatDay (20260105) == "05.01.2026");
+
+    ScheduleEntry d;
+    d.time = 19 * 3600.0 + 30 * 60.0;
+    d.dates = { 20261212, 20261219 };
+    CHECK (d.activeOn (20261212));
+    CHECK_FALSE (d.activeOn (20261213));
+    CHECK (d.due (20261212, 70199.0, 70200.0));
+    CHECK_FALSE (d.due (20261212, 70200.0, 70201.0)); // nur einmal
+    CHECK_FALSE (d.due (20261213, 70199.0, 70200.0));
+    CHECK (d.nextDay (20261212, 60000.0) == 20261212);
+    CHECK (d.nextDay (20261212, 71000.0) == 20261219); // heute schon vorbei
+    CHECK_FALSE (d.nextDay (20261220, 0.0).has_value());
+    CHECK (d.summary() == "2 Tage, 12.12.2026 – 19.12.2026");
+    d.enabled = false;
+    CHECK_FALSE (d.due (20261212, 70199.0, 70200.0));
+
+    ScheduleEntry w;
+    w.rule = ScheduleEntry::Rule::Weekly;
+    w.time = 20 * 3600.0;
+    w.weekdays = 0x1f; // Mo–Fr
+    CHECK (w.summary() == "Mo–Fr, ganzjährig");
+    CHECK (w.activeOn (20261211));       // Freitag
+    CHECK_FALSE (w.activeOn (20261212)); // Samstag
+    CHECK (w.nextDay (20261212, 0.0) == 20261214); // nächster Montag
+    w.exceptions = { 20261214 };
+    CHECK (w.nextDay (20261212, 0.0) == 20261215);
+    w.from = 20270101;
+    w.to = 20271231;
+    CHECK_FALSE (w.activeOn (20261215));
+    CHECK (w.nextDay (20261215, 0.0) == 20270101); // Freitag, 1. Januar 2027
+    CHECK_FALSE (w.nextDay (20280101, 0.0).has_value());
+
+    // Mitternacht: Start um 0:00 am Samstag, Prüfung von Fr 23:59:59 bis Sa 0:00:01
+    ScheduleEntry m;
+    m.time = 0.0;
+    m.dates = { 20261212 };
+    CHECK (m.due (20261212, 86399.5, 0.5));
+    CHECK_FALSE (m.due (20261213, 86399.5, 0.5));
+    // Start um 23:59:59,8 am Freitag, bemerkt erst nach Mitternacht
+    ScheduleEntry late;
+    late.time = 86399.8;
+    late.dates = { 20261211 };
+    CHECK (late.due (20261212, 86399.5, 0.5));
 }

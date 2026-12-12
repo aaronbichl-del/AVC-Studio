@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 #include "TransportViews.h"
 
+#include "ScheduleWindow.h"
 #include "ShowControl.h"
 
 namespace avc::ui
@@ -600,6 +601,11 @@ void StatusBar::timerCallback ()
         problems = n;
         cueCount = cues;
         listCount = (int) w.lists.size();
+        const DayKey today = todayKey();
+        if (auto next = nextScheduledShow (w.settings.schedule, today, secondsOfDay()))
+            nextShow = nextShowText (*next, today);
+        else
+            nextShow.clear();
     }
     repaint();
 }
@@ -616,7 +622,7 @@ void StatusBar::paint (juce::Graphics& g)
     auto prob = right.removeFromRight (160);
     problemArea = prob;
     workspaceArea = right;
-    backupArea = overrideArea = {};
+    backupArea = overrideArea = scheduleArea = {};
     icons::draw (g, problems > 0 ? Icon::Warning : Icon::Arm, prob.removeFromLeft (16).toFloat().withSizeKeepingCentre (14, 14),
                  problems > 0 ? colours::preWait : colours::running);
     prob.removeFromLeft (6);
@@ -647,6 +653,16 @@ void StatusBar::paint (juce::Graphics& g)
         g.fillRoundedRectangle (ov.toFloat().reduced (0.0f, 5.0f), 4.0f);
         g.setColour (juce::Colours::white);
         g.drawText (tr ("ÜBERSTEUERT"), ov, juce::Justification::centred);
+    }
+    if (nextShow.isNotEmpty())
+    {
+        auto sc = r.removeFromRight (190);
+        scheduleArea = sc;
+        icons::draw (g, Icon::Clock, sc.removeFromLeft (16).toFloat().withSizeKeepingCentre (14, 14), colours::accent);
+        sc.removeFromLeft (6);
+        g.setColour (colours::text);
+        g.drawText (tr ("Spielplan: ") + nextShow, sc, juce::Justification::centredLeft, true);
+        r.removeFromRight (8);
     }
     // Mitte: Anzahl Cues und Listen (wie die Fußzeile in QLab)
     g.setColour (colours::textDim);
@@ -679,6 +695,8 @@ juce::String StatusBar::getTooltip ()
     }
     if (overrideArea.contains (p))
         return tr ("Mindestens eine Ausgabeart (MIDI, Netzwerk, Timecode oder DMX) ist stummgeschaltet – Fenster → Übersteuerungen.");
+    if (scheduleArea.contains (p))
+        return tr ("Nächster automatischer Showstart laut Spielplan. Klick öffnet den Spielplan (Werkzeuge → Spielplan).");
     if (countArea.contains (p)) return tr ("Anzahl der Cues und Cue-Listen in diesem Workspace");
     if (deviceArea.contains (p))
         return controller.devices().getCurrentAudioDevice() != nullptr ? tr ("Aktuelles Audiogerät (grün = geöffnet). Ändern unter Einstellungen → Audiogerät.")

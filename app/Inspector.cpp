@@ -81,7 +81,12 @@ namespace
         FadeParamEditor (Inspector& i, ParamId p, bool level, double def) : insp (i), param (p), isLevel (level), defaultValue (def)
         {
             toggle.onClick = [this] { apply (toggle.getToggleState(), currentValue()); };
-            value.onReturnKey = [this] { commitText(); };
+            value.onReturnKey = [this]
+            {
+                juce::Component::SafePointer<juce::TextEditor> safe (&value);
+                commitText();
+                if (safe != nullptr) returnFocusToMain (*safe);
+            };
             value.onFocusLost = [this] { commitText(); };
             addAndMakeVisible (toggle);
             addAndMakeVisible (value);
@@ -239,21 +244,36 @@ Inspector::~Inspector()
 void Inspector::changeListenerCallback (juce::ChangeBroadcaster* src)
 {
     if (src == &selection)
-        rebuild();
-    else
     {
-        // Typ geändert oder Cue gelöscht → neu aufbauen, sonst nur Werte neu laden
-        bool exists = false;
-        CueType t = CueType::Memo;
-        {
-            app::ShowController::Guard g (controller.modelLock());
-            if (const Cue* cue = controller.workspace().find (cueId)) { exists = true; t = cue->type; }
-        }
-        if (! exists || t != builtType || cueId != builtFor)
-            rebuild();
-        else
-            reloadPages();
+        requestRebuild();
+        return;
     }
+    // Typ geändert oder Cue gelöscht → neu aufbauen, sonst nur Werte neu laden
+    bool exists = false;
+    CueType t = CueType::Memo;
+    bool memosChanged = false;
+    {
+        app::ShowController::Guard g (controller.modelLock());
+        if (const Cue* cue = controller.workspace().find (cueId)) { exists = true; t = cue->type; }
+        memosChanged = controller.workspace().settings.memoColumns != builtMemoTitles;
+    }
+    if (! exists || t != builtType || cueId != builtFor || memosChanged)
+        requestRebuild();
+    else if (! flushing && ! rebuildPending)
+        reloadPages();
+}
+
+// Neuaufbau eine Runde später: Die Meldung kommt oft aus dem Rückruf eines Feldes, das der Aufbau löschen würde
+void Inspector::requestRebuild ()
+{
+    if (rebuildPending) return;
+    rebuildPending = true;
+    juce::MessageManager::callAsync ([safe = juce::Component::SafePointer<Inspector> (this)]
+    {
+        if (safe == nullptr) return;
+        safe->rebuildPending = false;
+        safe->rebuild();
+    });
 }
 
 void Inspector::timerCallback ()
@@ -268,7 +288,7 @@ void Inspector::write (const juce::String& label, const std::function<void (Cue&
 {
     if (controller.showMode) return;
     std::vector<CueId> ids { cueId };
-    if (allSelected && selection.cues().size() > 1)
+    if (allSelected && ! flushing && selection.cues().size() > 1)
         ids = selection.cues();
     const CueType type = builtType;
     controller.edit (label, [ids, fn, type, allSelected] (Workspace& w)
@@ -301,6 +321,8 @@ PropPage* Inspector::addPage (const juce::String& name, int columns)
 {
     auto* page = new PropPage (columns);
     auto* vp = new juce::Viewport();
+    // Kein Tastaturfokus: sonst schluckt der Bereich die Pfeiltasten (Playhead) und scrollt stattdessen
+    vp->setWantsKeyboardFocus (false);
     vp->setViewedComponent (page, true);
     vp->setScrollBarsShown (true, false);
     tabs.addTab (name, colours::panel, vp, true);
@@ -310,6 +332,14 @@ PropPage* Inspector::addPage (const juce::String& name, int columns)
 
 void Inspector::rebuild ()
 {
+    // Eingabe im Textfeld übernehmen, bevor die Felder verschwinden (JUCE meldet den Fokusverlust erst später)
+    // – nur für den bisher gezeigten Cue, nicht für eine inzwischen geänderte Auswahl
+    if (! cueId.empty())
+    {
+        flushing = true;
+        for (auto* p : pages) p->flushAll();
+        flushing = false;
+    }
     const int lastTab = tabs.getCurrentTabIndex();
     const auto lastTabName = lastTab >= 0 ? tabs.getTabNames()[lastTab] : juce::String();
     tabs.clearTabs();
@@ -366,6 +396,7 @@ void Inspector::rebuild ()
 
     for (auto* p : pages)
         p->setEditable (! controller.showMode);
+    keepKeysForCueList (*this);
     reloadPages();
     for (int i = 0; i < tabs.getNumTabs(); ++i)
         if (tabs.getTabNames()[i] == lastTabName)
@@ -478,6 +509,31 @@ void Inspector::buildBasics (PropPage& p)
     p.add (std::make_unique<BoolProp> (tr ("Markiert"), tr ("Zum Nacharbeiten markieren"),
         [this] { return read<bool> ([] (const Cue& c) { return c.flagged; }); },
         [this] (bool b) { write (tr ("Markierung ändern"), [b] (Cue& c) { c.flagged = b; }, nullptr); }));
+
+    // Memo-Spalten der Liste (Rechtsklick auf die Kopfzeile der Cue-Liste)
+    std::vector<std::string> memoTitles;
+    {
+        app::ShowController::Guard g (controller.modelLock());
+        memoTitles = controller.workspace().settings.memoColumns;
+    }
+    builtMemoTitles = memoTitles;
+    for (size_t i = 0; i < memoTitles.size(); ++i)
+    {
+        const juce::String title = memoTitles[i].empty() ? tr ("Memo ") + juce::String ((int) i + 1) : juce::String::fromUTF8 (memoTitles[i].c_str());
+        p.add (std::make_unique<TextProp> (title,
+            [this, i] { return read<juce::String> ([i] (const Cue& c) { return i < c.memos.size() ? juce::String::fromUTF8 (c.memos[i].c_str()) : juce::String(); }); },
+            [this, i] (const juce::String& t)
+            {
+                const auto s = t.trim().toStdString();
+                write (tr ("Memo ändern"), [i, s] (Cue& c)
+                {
+                    if (c.memos.size() <= i) c.memos.resize (i + 1);
+                    c.memos[i] = s;
+                    while (! c.memos.empty() && c.memos.back().empty()) c.memos.pop_back();
+                }, nullptr);
+                return true;
+            }));
+    }
 }
 
 // Auslöser eines Cues (eigener Reiter wie „Triggers“ in QLab): Taste, MIDI, Timecode, Uhrzeit

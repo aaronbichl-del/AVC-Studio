@@ -360,8 +360,15 @@ bool VideoDecoder::decodeSegment (PlaybackProgram& prog, double& cur, std::uint6
     AVFormatContext* fc = impl->fmt.ctx;
     const double half = frameDur * 0.5;
 
+    // Standbild: einmal dekodieren und merken. Nicht suchen – beim Bild-Demuxer landet ein Seek hinter dem
+    // einzigen Bild, danach liefert die Datei sofort „Ende“ und es erscheint nie ein Bild.
+    if (still && stillFrame)
+    {
+        push (stillFrame, gen);
+        return true;
+    }
     const bool continuing = impl->contPos >= 0.0 && std::abs (from - impl->contPos) < 1e-6;
-    if (! continuing)
+    if (! continuing && ! still)
     {
         if (impl->pending) av_frame_free (&impl->pending);
         const std::int64_t ts = impl->startTs + (std::int64_t) std::floor (from / impl->timeBase);
@@ -382,9 +389,12 @@ bool VideoDecoder::decodeSegment (PlaybackProgram& prog, double& cur, std::uint6
         }
         else if (! ff::toRgba (f, impl->sws, out->rgba))
             return false;
+        else if (still)
+            ff::applyOrientation (f, out->width, out->height, out->rgba);
         out->pts = pts;
         out->stamp = still ? 0.0 : cur + std::max (0.0, pts - from);
         out->serial = serials.fetch_add (1);
+        if (still) stillFrame = out;
         push (std::move (out), gen);
         return ! shouldRestart (gen);
     };

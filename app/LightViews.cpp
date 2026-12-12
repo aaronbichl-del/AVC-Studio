@@ -21,6 +21,7 @@ LightDashboard::LightDashboard (app::ShowController& c) : controller (c)
     };
     addAndMakeVisible (storeButton);
     addAndMakeVisible (blackoutButton);
+    viewport.setWantsKeyboardFocus (false);
     viewport.setViewedComponent (&content, false);
     viewport.setScrollBarsShown (false, true);
     addAndMakeVisible (viewport);

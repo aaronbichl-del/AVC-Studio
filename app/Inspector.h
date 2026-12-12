@@ -78,6 +78,10 @@ private:
     std::vector<juce::Component*> extras; // weitere Unterkomponenten mit reload()
     CueType builtType = CueType::Memo;
     CueId builtFor;
+    std::vector<std::string> builtMemoTitles; // Memo-Spalten beim letzten Aufbau
+    bool flushing = false;
+    bool rebuildPending = false;
+    void requestRebuild (); // während rebuild(): Eingaben nur für den bisher gezeigten Cue übernehmen
     juce::String headerText;
     bool builtShowMode = false;
 };

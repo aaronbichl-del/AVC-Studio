@@ -197,6 +197,16 @@ public:
         else if (juce::SystemStats::getEnvironmentVariable ("AVC_SHOT", {}).isEmpty())
             window->main().checkAutosave();
 
+        // Prüfhilfe: AVC_TEST_DROP=<datei>;<datei>… lässt die Dateien AVC_TEST_DROP_COUNT-mal (Vorgabe 20) in die Liste fallen
+        if (const auto drop = juce::SystemStats::getEnvironmentVariable ("AVC_TEST_DROP", {}); drop.isNotEmpty())
+        {
+            const auto files = juce::StringArray::fromTokens (drop, ";", "");
+            const int count = juce::SystemStats::getEnvironmentVariable ("AVC_TEST_DROP_COUNT", "20").getIntValue();
+            for (int i = 0; i < count; ++i)
+                juce::Timer::callAfterDelay (1500 + i * 350, [this, files, i] { if (window != nullptr) window->main().dropFilesForTest (files, i); });
+            juce::Timer::callAfterDelay (1500 + count * 350 + 1500, [] { std::fprintf (stderr, "AVC_TEST_DROP fertig\n"); juce::JUCEApplication::quit(); });
+        }
+
         // Prüfhilfe: AVC_SHOT=<datei.png> speichert nach kurzer Zeit ein Bildschirmfoto des Hauptfensters
         // (AVC_SHOT_GO=n drückt vorher n-mal GO) und beendet das Programm.
         const auto shot = juce::SystemStats::getEnvironmentVariable ("AVC_SHOT", {});

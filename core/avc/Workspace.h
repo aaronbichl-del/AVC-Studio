@@ -3,6 +3,7 @@
 #pragma once
 
 #include "Cue.h"
+#include "Schedule.h"
 
 #include <functional>
 #include <map>
@@ -157,6 +158,8 @@ struct LockSettings
     bool isLocked () const { return ! passcodeHash.empty(); }
 };
 
+constexpr size_t kMaxMemoColumns = 6; // Memo-Spalten vor der Cue-Nummer
+
 // sichtbare Spalten der Cue-Liste (Rechtsklick auf die Kopfzeile)
 struct ListColumns
 {
@@ -166,6 +169,8 @@ struct ListColumns
 struct WorkspaceSettings
 {
     ListColumns columns;
+    std::vector<std::string> memoColumns;   // Titel der Memo-Spalten vor der Cue-Nummer (0–6)
+    std::vector<ScheduleEntry> schedule;    // Spielplan: automatische Showstarts
     bool startSimple = false; // beim Öffnen die einfache Bedienoberfläche zeigen (Play/Pause/Stop für Laien)
     std::map<CueType, std::string> cueTemplates; // Vorlage je Cue-Typ (ein Cue im Format „avc-studio-cues“)
     LockSettings lock;

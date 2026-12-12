@@ -24,6 +24,7 @@ public:
     }
     virtual void reload () {}
     virtual void setEditable (bool) {}
+    virtual void flush () {} // offene Eingabe sofort übernehmen (vor einem Neuaufbau)
     int preferredHeight () const { return height; }
     void resized () override
     {
@@ -54,9 +55,15 @@ public:
         editor.setMultiLine (multiLine, true);
         editor.setReturnKeyStartsNewLine (multiLine);
         editor.setSelectAllWhenFocused (! multiLine);
-        editor.onReturnKey = [this] { commit(); };
+        editor.onReturnKey = [this]
+        {
+            juce::Component::SafePointer<juce::TextEditor> safe (&editor);
+            commit();
+            if (safe != nullptr) returnFocusToMain (*safe);
+        };
         editor.onFocusLost = [this] { commit(); };
-        editor.onEscapeKey = [this] { reload(); };
+        editor.onEscapeKey = [this] { typed = false; returnFocusToMain (editor); reload(); };
+        editor.onTextChange = [this] { typed = true; };
         addAndMakeVisible (editor);
     }
     void reload () override
@@ -65,12 +72,14 @@ public:
             editor.setText (get(), false);
     }
     void setEditable (bool e) override { editor.setReadOnly (! e); }
+    void flush () override { if (typed) commit(); }
     juce::TextEditor editor;
 
 private:
     void layoutEditor (juce::Rectangle<int> r) override { editor.setBounds (r.reduced (0, 2)); }
     void commit ()
     {
+        typed = false;
         const auto t = editor.getText();
         if (t == get()) return;
         if (! set (t))
@@ -86,6 +95,7 @@ private:
     }
     Getter get;
     Setter set;
+    bool typed = false; // seit der letzten Übernahme getippt
 };
 
 class ChoiceProp : public PropRow
@@ -182,6 +192,10 @@ public:
     // erzwingt den Beginn einer neuen Spalte
     void columnBreak () { breaks.push_back ((int) rowsList.size()); }
 
+    void flushAll ()
+    {
+        for (auto& r : rowsList) r->flush();
+    }
     void reloadAll ()
     {
         for (auto& r : rowsList) r->reload();

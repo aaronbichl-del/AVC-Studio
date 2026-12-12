@@ -204,6 +204,8 @@ namespace
             { "continue", enumName (c.continueMode) }, { "secondTrigger", enumName (c.secondTrigger) }
         };
         if (! c.announce.empty()) j["announce"] = c.announce;
+        if (std::any_of (c.memos.begin(), c.memos.end(), [] (const std::string& m) { return ! m.empty(); }))
+            j["memos"] = c.memos;
         if (c.color.isSet()) j["color"] = colorToJson (c.color);
         if (! c.hotkey.empty()) j["hotkey"] = c.hotkey;
         if (! c.midiTrigger.empty()) j["midiTrigger"] = c.midiTrigger;
@@ -375,6 +377,9 @@ namespace
         c->name = get<std::string> (j, "name", "");
         c->notes = get<std::string> (j, "notes", "");
         c->announce = get<std::string> (j, "announce", "");
+        if (auto mj = j.find ("memos"); mj != j.end() && mj->is_array())
+            for (auto& m : *mj)
+                c->memos.push_back (m.is_string() ? m.get<std::string>() : std::string());
         c->flagged = get (j, "flagged", false);
         c->armed = get (j, "armed", true);
         c->preWait = std::max (0.0, getNum (j, "preWait", 0.0));
@@ -934,6 +939,28 @@ std::string Workspace::toJson (bool pretty) const
                                        { "backupTakeover", ctl.backupTakeover }, { "backupTimeout", ctl.backupTimeout } } } } },
         { "lists", lj }
     };
+    if (! settings.memoColumns.empty())
+        root["settings"]["memoColumns"] = settings.memoColumns;
+    if (! settings.schedule.empty())
+    {
+        json sch = json::array();
+        for (auto& e : settings.schedule)
+        {
+            json ej = { { "id", e.id }, { "name", e.name }, { "enabled", e.enabled }, { "time", e.time },
+                        { "rule", e.rule == ScheduleEntry::Rule::Weekly ? "weekly" : "dates" }, { "cue", e.cue } };
+            if (e.rule == ScheduleEntry::Rule::Dates)
+                ej["dates"] = std::vector<int> (e.dates.begin(), e.dates.end());
+            else
+            {
+                ej["weekdays"] = e.weekdays;
+                ej["from"] = e.from;
+                ej["to"] = e.to;
+                ej["exceptions"] = std::vector<int> (e.exceptions.begin(), e.exceptions.end());
+            }
+            sch.push_back (ej);
+        }
+        root["settings"]["schedule"] = sch;
+    }
     if (! rehearsalNotes.empty())
     {
         json notes = json::array();
@@ -1070,6 +1097,38 @@ bool Workspace::fromJson (const std::string& text, std::string& error)
             if (parseEnum (key, type) && t.is_object()) s.cueTemplates[type] = t.dump();
         }
     s.startSimple = get (sj, "startSimple", false);
+    s.memoColumns.clear();
+    if (auto mj = sj.find ("memoColumns"); mj != sj.end() && mj->is_array())
+        for (auto& m : *mj)
+            if (s.memoColumns.size() < kMaxMemoColumns)
+                s.memoColumns.push_back (m.is_string() ? m.get<std::string>() : std::string());
+    s.schedule.clear();
+    if (auto scj = sj.find ("schedule"); scj != sj.end() && scj->is_array())
+        for (auto& ej : *scj)
+        {
+            if (! ej.is_object()) continue;
+            ScheduleEntry e;
+            e.id = get<std::string> (ej, "id", makeId());
+            e.name = get<std::string> (ej, "name", "");
+            e.enabled = get (ej, "enabled", true);
+            e.time = std::clamp (getNum (ej, "time", 19.5 * 3600.0), 0.0, 86399.999);
+            e.rule = get<std::string> (ej, "rule", "dates") == "weekly" ? ScheduleEntry::Rule::Weekly : ScheduleEntry::Rule::Dates;
+            e.cue = get<std::string> (ej, "cue", "");
+            e.weekdays = get (ej, "weekdays", 0x7f) & 0x7f;
+            e.from = get (ej, "from", 0);
+            e.to = get (ej, "to", 0);
+            if (e.from != 0 && ! isValidDay (e.from)) e.from = 0;
+            if (e.to != 0 && ! isValidDay (e.to)) e.to = 0;
+            auto days = [&] (const char* key, std::set<DayKey>& out)
+            {
+                if (auto dj = ej.find (key); dj != ej.end() && dj->is_array())
+                    for (auto& d : *dj)
+                        if (d.is_number_integer() && isValidDay (d.get<int>())) out.insert (d.get<int>());
+            };
+            days ("dates", e.dates);
+            days ("exceptions", e.exceptions);
+            s.schedule.push_back (std::move (e));
+        }
     if (sj.contains ("columns") && sj["columns"].is_object())
     {
         const auto& cj = sj["columns"];

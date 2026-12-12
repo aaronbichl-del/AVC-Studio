@@ -35,7 +35,7 @@ namespace cmd
         qEditNumber = 0x7000, qEditName, qEditNotes, qEditTarget, qEditPreWait, qEditAction, qEditPostWait, qCycleContinue, qFlag,
         qDeleteNumbers, qMoveUp, qMoveDown, qLoadSelected, qSelectNext, qSelectPrev, qPlayheadNextSeq, qPlayheadPrevSeq,
         qExpandAll, qCollapseAll, qEditMode, qShowModeOn, qSelectCue, qPlayheadToCue, qLevelsFromTarget, qGeometryFromTarget,
-        qToggleInspector, qToggleSidebar, qPanicSelected, qSliceNext, qSlicePrev, qSimpleMode, qColumns, qPreflight, qShowLogs, qExportSheet, qRehearsalNote, qRehearsalNotes, qLoudness, qRehearseFrom, qVideoPreview
+        qToggleInspector, qToggleSidebar, qPanicSelected, qSliceNext, qSlicePrev, qSimpleMode, qColumns, qPreflight, qShowLogs, qExportSheet, qRehearsalNote, qRehearsalNotes, qLoudness, qRehearseFrom, qVideoPreview, qToggleLoop, qSchedule
     };
 
     CueType typeFor (juce::CommandID id)
@@ -111,6 +111,7 @@ MainComponent::MainComponent (app::ShowController& c, juce::ApplicationCommandMa
                         tipFor (cmd::playResumeAll, tr ("Alle pausierten Cues fortsetzen")));
     addAndMakeVisible (header);
     statusBar.onClick = [this] { commands.invokeDirectly (cmd::viewStatus, true); };
+    statusBar.onScheduleClick = [this] { commands.invokeDirectly (cmd::qSchedule, true); };
     // Backup hat übernommen: unübersehbar melden; zurück in Bereitschaft nur bewusst
     controller.onBackupTakeover = [this]
     {
@@ -163,7 +164,12 @@ MainComponent::MainComponent (app::ShowController& c, juce::ApplicationCommandMa
     showModeButton.tooltipText = tipFor (cmd::viewShowMode, tr ("Show-Modus: sperrt jede Bearbeitung für die Vorstellung; GO und Stopp bleiben bedienbar"));
     settingsButton.tooltipText = tipFor (cmd::viewSettings, tr ("Einstellungen: Audio, Video-Stages, Show Control, Licht, Workspace"));
     settingsButton.onClick = [this] { commands.invokeDirectly (cmd::viewSettings, true); };
-    for (auto* b : { &outputsButton, &showModeButton, &settingsButton })
+    loopButton.label = tr ("Schleife");
+    loopButton.onClick = [this] { commands.invokeDirectly (cmd::qToggleLoop, true); };
+    loopButton.tooltipText = tipFor (cmd::qToggleLoop, tr ("Schleife: gewählte Audio-, Video- und MIDI-Datei-Cues endlos wiederholen "
+                                                            "(Playlist-Gruppen: Liste wiederholen). Leuchtet orange, wenn die Schleife an ist.\n"
+                                                            "Beenden während der Wiedergabe: Devamp-Cue oder Stopp; Anzahl der Durchläufe im Reiter „Zeit & Loops“."));
+    for (auto* b : { &outputsButton, &showModeButton, &settingsButton, &loopButton })
     {
         b->setWantsKeyboardFocus (false);
         addAndMakeVisible (*b);
@@ -185,7 +191,16 @@ MainComponent::MainComponent (app::ShowController& c, juce::ApplicationCommandMa
 
     controller.addChangeListener (this);
     rebuildListTabs();
+    // Liste und Cart holen den Fokus beim Klick selbst (vor der Auswahl, damit offene Eingaben übernommen werden);
+    // der Inspector regelt das bei jedem Neuaufbau selbst
+    for (auto* c : getChildren())
+        if (c != &cueList && c != &cartView && c != &inspector)
+        {
+            c->setMouseClickGrabsKeyboardFocus (false);
+            keepKeysForCueList (*c);
+        }
     setWantsKeyboardFocus (true);
+    juce::Desktop::getInstance().addGlobalMouseListener (&focusKeeper);
     startTimerHz (10);
     setSize (1400, 900);
     applyStartSimple();
@@ -226,6 +241,7 @@ void MainComponent::setSimpleMode (bool on)
 
 MainComponent::~MainComponent()
 {
+    juce::Desktop::getInstance().removeGlobalMouseListener (&focusKeeper);
     keyInUse() = nullptr;
     controller.removeChangeListener (this);
 }
@@ -253,6 +269,8 @@ void MainComponent::resized ()
     bar.removeFromRight (6);
     outputsButton.setBounds (bar.removeFromRight (148));
     bar.removeFromRight (16);
+    loopButton.setBounds (bar.removeFromRight (116));
+    bar.removeFromRight (12);
     for (auto it = cueButtons.rbegin(); it != cueButtons.rend(); ++it)
     {
         (*it)->setBounds (bar.removeFromRight (36));
@@ -359,6 +377,7 @@ void MainComponent::rebuildListTabs ()
     for (int i = 0; i < listTabs.getNumTabs(); ++i)
         if (auto* b = listTabs.getTabButton (i))
             b->onClick = [this, i] { showList (listIds[(size_t) i]); };
+    keepKeysForCueList (listTabs);
     if (! listIds.empty() && std::find (listIds.begin(), listIds.end(), selection.list) == listIds.end())
         showList (listIds.front());
 }
@@ -431,6 +450,11 @@ void MainComponent::timerCallback ()
     outputsButton.setToggleState (controller.stages().areOutputsVisible(), juce::dontSendNotification);
     showModeButton.setToggleState (controller.showMode, juce::dontSendNotification);
     for (auto& b : cueButtons) b->setEnabled (! controller.showMode);
+    {
+        const int loopState = selectionLoopState();
+        loopButton.setEnabled (loopState >= 0 && ! controller.showMode);
+        loopButton.setToggleState (loopState == 1, juce::dontSendNotification);
+    }
     CueId standby;
     {
         app::ShowController::Guard g (controller.modelLock());
@@ -472,7 +496,7 @@ void MainComponent::getAllCommands (juce::Array<juce::CommandID>& c)
                   qEditNumber, qEditName, qEditNotes, qEditTarget, qEditPreWait, qEditAction, qEditPostWait, qCycleContinue, qFlag,
                   qDeleteNumbers, qMoveUp, qMoveDown, qLoadSelected, qSelectNext, qSelectPrev, qPlayheadNextSeq, qPlayheadPrevSeq,
                   qExpandAll, qCollapseAll, qEditMode, qShowModeOn, qSelectCue, qPlayheadToCue, qLevelsFromTarget, qGeometryFromTarget,
-                  qToggleInspector, qToggleSidebar, qPanicSelected, qSliceNext, qSlicePrev, qSimpleMode, qColumns, qPreflight, qShowLogs, qExportSheet, qRehearsalNote, qRehearsalNotes, qLoudness, qRehearseFrom, qVideoPreview });
+                  qToggleInspector, qToggleSidebar, qPanicSelected, qSliceNext, qSlicePrev, qSimpleMode, qColumns, qPreflight, qShowLogs, qExportSheet, qRehearsalNote, qRehearsalNotes, qLoudness, qRehearseFrom, qVideoPreview, qToggleLoop, qSchedule });
 }
 
 void MainComponent::getCommandInfo (juce::CommandID id, juce::ApplicationCommandInfo& info)
@@ -619,6 +643,15 @@ void MainComponent::getCommandInfo (juce::CommandID id, juce::ApplicationCommand
         case qLoudness: set ("Lautheit angleichen (LUFS) …", "Werkzeuge", edit); break;
         case qRehearseFrom: set ("Ab hier proben (Zustand herstellen)", "Wiedergabe", sel); info.addDefaultKeypress ('g', ctrl | shift); break;
         case qVideoPreview: set ("Video-Vorschau", "Fenster"); info.setTicked (! previewHidden); info.addDefaultKeypress ('p', ctrl | alt); break;
+        case qSchedule: set ("Spielplan …", "Werkzeuge"); info.addDefaultKeypress ('k', ctrl | shift); break;
+        case qToggleLoop:
+        {
+            const int loopState = selectionLoopState();
+            set ("Schleife ein/aus", "Cue", edit && loopState >= 0);
+            info.setTicked (loopState == 1);
+            info.addDefaultKeypress ('l', ctrl | shift);
+            break;
+        }
         case qRehearsalNote: set ("Probennotiz zum laufenden Cue …", "Werkzeuge"); info.addDefaultKeypress ('n', ctrl | shift); break;
         case qRehearsalNotes: set ("Probennotizen", "Fenster"); info.addDefaultKeypress ('m', ctrl | shift); break;
         case qExportSheet: set ("Cue-Liste exportieren (PDF/CSV) …", "Datei"); info.addDefaultKeypress ('p', ctrl); break;
@@ -893,6 +926,12 @@ bool MainComponent::perform (const InvocationInfo& info)
         case qSliceNext: for (auto& id : topLevelSelection()) controller.jumpToSlice (id, 1, true); break;
         case qSlicePrev: for (auto& id : topLevelSelection()) controller.jumpToSlice (id, -1, true); break;
         case qToggleSidebar: sidebarHidden = ! sidebarHidden; activePanel.setVisible (! sidebarHidden); videoPreview.setVisible (! sidebarHidden && ! previewHidden); resized(); repaint(); break;
+        case qToggleLoop: toggleSelectionLoop(); break;
+        case qSchedule:
+            if (scheduleWindow == nullptr) scheduleWindow = std::make_unique<ScheduleWindow> (controller);
+            scheduleWindow->setVisible (true);
+            scheduleWindow->toFront (true);
+            break;
         case qVideoPreview: previewHidden = ! previewHidden; videoPreview.setVisible (! sidebarHidden && ! previewHidden); resized(); repaint(); break;
 
         case viewSettings:
@@ -938,6 +977,31 @@ bool MainComponent::perform (const InvocationInfo& info)
     }
     commands.commandStatusChanged();
     return true;
+}
+
+void MainComponent::dropFilesForTest (const juce::StringArray& files, int round)
+{
+    // abwechselnd: oben, Mitte, unterhalb der letzten Zeile; dazwischen GO, Rückgängig, Löschen
+    const int ys[] = { 40, cueList.getHeight() / 2, cueList.getHeight() - 5, 70 };
+    cueList.fileDragMove (files, 200, ys[round % 4]);
+    cueList.filesDropped (files, 200, ys[round % 4]);
+    switch (round % 5)
+    {
+        case 1: commands.invokeDirectly (cmd::playGo, false); break;
+        case 2: commands.invokeDirectly (cmd::editUndo, false); break;
+        case 3: commands.invokeDirectly (cmd::editSelectAll, false); commands.invokeDirectly (cmd::editDelete, false); break;
+        default: break;
+    }
+}
+
+void MainComponent::FocusKeeper::mouseDown (const juce::MouseEvent& e)
+{
+    auto* c = e.eventComponent;
+    if (c == nullptr || ! owner.isParentOf (c) || ! owner.isShowing()) return;
+    for (auto* p = c; p != nullptr && p != &owner; p = p->getParentComponent())
+        if (dynamic_cast<juce::TextEditor*> (p) != nullptr) return; // Textfeld behält den Fokus
+    if (! owner.hasKeyboardFocus (false))
+        owner.grabKeyboardFocus();
 }
 
 bool MainComponent::keyPressed (const juce::KeyPress& key)
@@ -1000,6 +1064,7 @@ juce::PopupMenu MainComponent::getMenuForIndex (int index, const juce::String&)
             m.addSeparator(); add (cueStart); add (cueStop); add (cuePause); add (cueLoad); add (cueReset); add (cueGoTo); add (cueTarget);
             add (cueArm); add (cueDisarm); add (cueDevamp); m.addSeparator();
             add (cueCamera); add (cueMic); add (cueLight); add (cueNetwork); add (cueMidi); add (cueMidiFile); add (cueTimecode); add (cueScript);
+            m.addSeparator(); add (qToggleLoop);
             m.addSeparator(); add (newList); add (newCart);
             break;
         case 3:
@@ -1009,7 +1074,7 @@ juce::PopupMenu MainComponent::getMenuForIndex (int index, const juce::String&)
             m.addSeparator(); add (playheadUp); add (playheadDown); add (qPlayheadNextSeq); add (qPlayheadPrevSeq); add (qPlayheadToCue);
             break;
         case 4:
-            add (qPreflight); add (qRehearsalNote); add (qLoudness); add (toolsLauncher); m.addSeparator(); add (toolsRecord); add (toolsRevertFade); m.addSeparator(); add (toolsJumpToTarget); add (toolsHighlightRelated); add (qLevelsFromTarget); add (qGeometryFromTarget); m.addSeparator(); add (toolsMakeTemplate); add (toolsClearTemplate); m.addSeparator(); add (toolsStreamDeck);
+            add (qPreflight); add (qRehearsalNote); add (qLoudness); add (toolsLauncher); m.addSeparator(); add (qSchedule); m.addSeparator(); add (toolsRecord); add (toolsRevertFade); m.addSeparator(); add (toolsJumpToTarget); add (toolsHighlightRelated); add (qLevelsFromTarget); add (qGeometryFromTarget); m.addSeparator(); add (toolsMakeTemplate); add (toolsClearTemplate); m.addSeparator(); add (toolsStreamDeck);
             break;
         case 5:
             add (viewSettings); add (viewStatus); add (viewDashboard); add (viewOverrides); add (viewTimecode); m.addSeparator();
@@ -1444,6 +1509,72 @@ void MainComponent::editSelectedCues (const juce::String& label, std::function<v
     {
         for (auto& id : ids)
             if (Cue* c = w.find (id)) fn (*c);
+    });
+}
+
+namespace
+{
+// Zeiger auf das Feld „Durchläufe“ bzw. die Playlist-Schleife; nullptr = Cue lässt sich nicht wiederholen
+int* loopCount (Cue& c)
+{
+    switch (c.type)
+    {
+        case CueType::Audio: return &c.audio.timing.playCount;
+        case CueType::Video: return &c.video.timing.playCount;
+        case CueType::MidiFile: return &c.midiFile.playCount;
+        default: return nullptr;
+    }
+}
+bool canLoop (const Cue& c) { return loopCount (const_cast<Cue&> (c)) != nullptr || (c.type == CueType::Group && c.group.mode == GroupMode::Playlist); }
+MediaTiming* mediaTiming (Cue& c)
+{
+    return c.type == CueType::Audio ? &c.audio.timing : c.type == CueType::Video ? &c.video.timing : nullptr;
+}
+bool isLooping (const Cue& c)
+{
+    if (c.type == CueType::Group) return c.group.loop;
+    if (const MediaTiming* t = mediaTiming (const_cast<Cue&> (c)))
+        for (int n : t->sliceCounts)
+            if (n < 0) return true; // endlos wiederholter Abschnitt (Vamp)
+    const int* n = loopCount (const_cast<Cue&> (c));
+    return n != nullptr && *n < 0;
+}
+} // namespace
+
+int MainComponent::selectionLoopState ()
+{
+    const auto ids = selection.cues();
+    app::ShowController::Guard g (controller.modelLock());
+    int state = -1;
+    for (auto& id : ids)
+    {
+        const Cue* c = controller.workspace().find (id);
+        if (c == nullptr || ! canLoop (*c)) continue;
+        if (! isLooping (*c)) return 0; // mindestens einer ohne Schleife
+        state = 1;
+    }
+    return state;
+}
+
+void MainComponent::toggleSelectionLoop ()
+{
+    const int state = selectionLoopState();
+    if (state < 0) return;
+    const bool on = state == 0;
+    editSelectedCues (on ? tr ("Schleife ein") : tr ("Schleife aus"), [on] (Cue& c)
+    {
+        if (c.type == CueType::Group)
+        {
+            if (c.group.mode == GroupMode::Playlist) c.group.loop = on;
+        }
+        else if (int* n = loopCount (c))
+        {
+            *n = on ? -1 : 1;
+            if (! on)
+                if (MediaTiming* t = mediaTiming (c))
+                    for (int& k : t->sliceCounts)
+                        if (k < 0) k = 1; // auch endlose Abschnitte beenden
+        }
     });
 }
 

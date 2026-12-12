@@ -583,7 +583,7 @@ void PickerProp::reload ()
 {
     value.text = get();
     value.repaint();
-    clearButton.setVisible (value.text.isNotEmpty());
+    clearButton.setVisible (clear != nullptr && value.text.isNotEmpty());
 }
 
 void PickerProp::setEditable (bool e)
@@ -595,8 +595,11 @@ void PickerProp::setEditable (bool e)
 void PickerProp::layoutEditor (juce::Rectangle<int> r)
 {
     r = r.reduced (0, 2);
-    clearButton.setBounds (r.removeFromRight (30));
-    r.removeFromRight (4);
+    if (clear != nullptr)
+    {
+        clearButton.setBounds (r.removeFromRight (30));
+        r.removeFromRight (4);
+    }
     value.setBounds (r);
 }
 

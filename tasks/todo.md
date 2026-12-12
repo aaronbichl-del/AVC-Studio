@@ -233,3 +233,12 @@ Reihenfolge: kleine Lücken zuerst, je Punkt Test + CI-Prüfung, dann Download-O
 ### Überprüfung
 - Entpack-Test gegen ein wie in der CI gepacktes Plugin: Manifest, Code, Bilder vorhanden; Update ersetzt alten Ordner; fremde ZIP und fehlende Datei werden gemeldet.
 - `MainComponent.cpp` Syntaxprüfung in Ordnung. Inno-Skript und Windows-Teil (taskkill, Neustart) prüft der CI-Lauf; an echter Stream-Deck-Software noch zu testen.
+## Sieben Punkte vom 12.12.2026
+
+- [ ] 1. Schleife (Loop) gut sichtbar in der Werkzeugleiste: Knopf schaltet Endlosschleife des gewählten Audio-/Video-Cues.
+- [ ] 2. JPEG im Video-Cue: Ursache finden (Test mit echten Kamera-JPEGs: progressiv, EXIF-Drehung, 4:2:2/4:4:4, groß), beheben, Test.
+- [ ] 3. Pfeil ↓ in der Cue-Liste darf den Fokus nicht in den Inspector unten wechseln.
+- [ ] 4. Abstürze beim Hineinziehen von Dateien: Ablauf prüfen (Ordner, viele Dateien, unbekannte Typen, ziehen während Wiedergabe), beheben, Test.
+- [ ] 5. Spielplan (Kalender): Showstart an einzelnen Tagen, in ausgewählten Wochen oder ganzjährig zu Uhrzeiten; Fenster mit Monatskalender.
+- [ ] 6. Anzahl der Memo-Spalten vor der Cue-Nummer einstellbar (0–n).
+- [ ] 7. Zuverlässigkeit: Absturzschutz rund um Datei-Laden, Tests unter ASan, Lasttest.

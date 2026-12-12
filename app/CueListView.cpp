@@ -81,9 +81,20 @@ void CueListView::addRows (Cue& parent, int depth)
     }
 }
 
+// Eingabefeld der Zellbearbeitung beenden. Nicht sofort löschen: Oft läuft gerade sein eigener Rückruf
+// (Return, Fokusverlust), und dessen Bearbeitung baut die Liste synchron neu auf – sofortiges Löschen
+// führte zum Absturz. Erst die nächste Runde der Ereignisschleife gibt es frei.
+void CueListView::retireEditor ()
+{
+    if (renameEditor == nullptr) return;
+    renameEditor->setVisible (false);
+    retiredEditors.push_back (std::move (renameEditor));
+    juce::MessageManager::callAsync ([safe = juce::Component::SafePointer<CueListView> (this)] { if (safe) safe->retiredEditors.clear(); });
+}
+
 void CueListView::refresh ()
 {
-    renameEditor.reset();
+    retireEditor();
     {
         app::ShowController::Guard g (controller.modelLock());
         rows.clear();
@@ -206,6 +217,12 @@ void CueListView::listBoxItemDoubleClicked (int row, const juce::MouseEvent& e)
     const auto cols = columns (list.getVisibleRowWidth(), kRowHeight);
     // Doppelklick bearbeitet die Zelle darunter (wie QLab)
     EditField f = EditField::Name;
+    for (int i = 0; i < (int) cols.memos.size(); ++i)
+        if (cols.memos[(size_t) i].getHorizontalRange().contains (e.x))
+        {
+            startEdit (rows[(size_t) row].cue->id, EditField::Memo, i);
+            return;
+        }
     if (e.x < cols.name.getX()) f = EditField::Number;
     else if (cols.target.getHorizontalRange().contains (e.x)) f = EditField::Target;
     else if (cols.preWait.getHorizontalRange().contains (e.x)) f = EditField::PreWait;
@@ -216,7 +233,7 @@ void CueListView::listBoxItemDoubleClicked (int row, const juce::MouseEvent& e)
     if (renameEditor == nullptr && f != EditField::Name) startEdit (id, EditField::Name); // Zelle nicht bearbeitbar
 }
 
-void CueListView::startEdit (const CueId& id, EditField field)
+void CueListView::startEdit (const CueId& id, EditField field, int memo)
 {
     int row = -1;
     for (int i = 0; i < (int) rows.size(); ++i)
@@ -244,12 +261,19 @@ void CueListView::startEdit (const CueId& id, EditField field)
             case EditField::Action:
                 if (! canSetActionDuration (*c)) return;
                 text = formatTime (c->actionDuration()); col = cols.action; break;
+            case EditField::Memo:
+                if (memo < 0 || memo >= (int) cols.memos.size()) return;
+                if (memo < (int) c->memos.size()) text = juce::String::fromUTF8 (c->memos[(size_t) memo].c_str());
+                col = cols.memos[(size_t) memo];
+                break;
         }
     }
     list.scrollToEnsureRowIsOnscreen (row);
     auto rowBounds = list.getRowPosition (row, true);
     auto cell = col.withY (0).translated (0, rowBounds.getY() + list.getY());
+    retireEditor();
     renameEditor = std::make_unique<juce::TextEditor>();
+    juce::TextEditor* const editor = renameEditor.get();
     renameEditor->setFont (uiFont (14.0f));
     renameEditor->setText (text, false);
     renameEditor->selectAll();
@@ -257,12 +281,12 @@ void CueListView::startEdit (const CueId& id, EditField field)
     addAndMakeVisible (*renameEditor);
     renameEditor->grabKeyboardFocus();
     const CueId cueId = id;
-    auto commit = [this, cueId, field]
+    auto commit = [this, cueId, field, memo, editor]
     {
-        if (renameEditor == nullptr) return;
-        const auto raw = renameEditor->getText().trim();
+        if (renameEditor.get() != editor) return; // schon übernommen oder abgebrochen
+        const auto raw = editor->getText().trim();
         const auto text = raw.toStdString();
-        juce::MessageManager::callAsync ([safe = juce::Component::SafePointer<CueListView> (this)] { if (safe) safe->renameEditor.reset(); });
+        retireEditor();
         auto warn = [] (const juce::String& title, const juce::String& msg)
         {
             juce::AlertWindow::showMessageBoxAsync (juce::MessageBoxIconType::WarningIcon, title, msg);
@@ -284,6 +308,9 @@ void CueListView::startEdit (const CueId& id, EditField field)
                     }
                     break;
                 case EditField::Name: if (cur->name == text) return; break;
+                case EditField::Memo:
+                    if ((memo < (int) cur->memos.size() ? cur->memos[(size_t) memo] : std::string()) == text) return;
+                    break;
                 case EditField::Target:
                     if (! text.empty())
                     {
@@ -306,8 +333,8 @@ void CueListView::startEdit (const CueId& id, EditField field)
                     break;
             }
         }
-        static const char* labels[] = { "Nummer ändern", "Name ändern", "Ziel ändern", "Pre-Wait ändern", "Dauer ändern", "Post-Wait ändern" };
-        controller.edit (tr (labels[(int) field]), [cueId, field, text, target, seconds] (Workspace& w)
+        static const char* labels[] = { "Nummer ändern", "Name ändern", "Ziel ändern", "Pre-Wait ändern", "Dauer ändern", "Post-Wait ändern", "Memo ändern" };
+        controller.edit (tr (labels[(int) field]), [cueId, field, text, target, seconds, memo] (Workspace& w)
         {
             Cue* cur = w.find (cueId);
             if (cur == nullptr) return;
@@ -319,12 +346,26 @@ void CueListView::startEdit (const CueId& id, EditField field)
                 case EditField::PreWait: cur->preWait = seconds; break;
                 case EditField::PostWait: cur->postWait = seconds; break;
                 case EditField::Action: setActionDuration (*cur, seconds); break;
+                case EditField::Memo:
+                    if ((int) cur->memos.size() <= memo) cur->memos.resize ((size_t) memo + 1);
+                    cur->memos[(size_t) memo] = text;
+                    while (! cur->memos.empty() && cur->memos.back().empty()) cur->memos.pop_back();
+                    break;
             }
         });
     };
-    renameEditor->onReturnKey = commit;
+    // Return/Esc: danach steuern Pfeiltasten und Leertaste wieder die Liste
+    auto backToList = [safe = juce::Component::SafePointer<CueListView> (this)]
+    {
+        juce::MessageManager::callAsync ([safe] { if (safe) returnFocusToMain (*safe); });
+    };
+    renameEditor->onReturnKey = [commit, backToList] { commit(); backToList(); };
     renameEditor->onFocusLost = commit;
-    renameEditor->onEscapeKey = [this] { juce::MessageManager::callAsync ([safe = juce::Component::SafePointer<CueListView> (this)] { if (safe) safe->renameEditor.reset(); }); };
+    renameEditor->onEscapeKey = [this, backToList, editor]
+    {
+        if (renameEditor.get() == editor) retireEditor();
+        backToList();
+    };
 }
 
 juce::var CueListView::getDragSourceDescription (const juce::SparseSet<int>&)
@@ -337,12 +378,21 @@ CueListView::Columns CueListView::columns (int width, int height) const
 {
     Columns c;
     ListColumns show;
+    std::vector<std::string> memoTitles;
     {
         app::ShowController::Guard g (controller.modelLock());
         show = controller.workspace().settings.columns;
+        memoTitles = controller.workspace().settings.memoColumns;
     }
     juce::Rectangle<int> r (0, 0, width, height);
     c.status = r.removeFromLeft (34);
+    // Memo-Spalten vor der Nummer (Breite passt sich an, damit der Name lesbar bleibt)
+    const int memoW = memoTitles.empty() ? 0 : juce::jlimit (60, 110, (width - 760) / (int) memoTitles.size());
+    for (size_t i = 0; i < memoTitles.size(); ++i)
+    {
+        c.memos.push_back (r.removeFromLeft (memoW));
+        c.memoTitles.add (memoTitles[i].empty() ? tr ("Memo ") + juce::String ((int) i + 1) : juce::String::fromUTF8 (memoTitles[i].c_str()));
+    }
     c.number = r.removeFromLeft (64);
     c.cont = r.removeFromRight (26);
     // ausgeblendete Spalten bekommen die Breite 0 (an ihrer Stelle, damit nichts verrutscht)
@@ -365,8 +415,11 @@ juce::String CueListView::getTooltip ()
     const auto p = getMouseXYRelative();
     if (p.y >= kHeaderHeight) return {};
     const auto c = columns (list.getVisibleRowWidth(), kHeaderHeight);
-    const juce::String more = tr ("\nRechtsklick: Spalten ein- oder ausblenden");
+    const juce::String more = tr ("\nRechtsklick: Spalten ein- oder ausblenden, Memo-Spalten einstellen");
     if (c.status.contains (p)) return tr ("Zustand: ▶ Standby (nächster Cue für GO), grüner Punkt läuft, gelb Pre-Wait, ❚❚ pausiert, ⚠ defekt") + more;
+    for (size_t i = 0; i < c.memos.size(); ++i)
+        if (c.memos[i].contains (p))
+            return tr ("Memo-Spalte „") + c.memoTitles[(int) i] + tr ("“: freier Text je Cue – Doppelklick in die Zelle bearbeitet ihn") + more;
     if (c.number.contains (p)) return tr ("Cue-Nummer – Taste N bearbeitet sie") + more;
     if (c.name.contains (p)) return tr ("Name mit Cue-Typ – Taste Q bearbeitet ihn") + more;
     if (c.target.contains (p)) return tr ("Datei eines Medien-Cues oder Ziel eines Steuer-Cues – Taste T") + more;
@@ -442,9 +495,11 @@ juce::String CueListView::getTooltipForRow (int rowIndex)
 void CueListView::showColumnMenu ()
 {
     ListColumns cur;
+    std::vector<std::string> memos;
     {
         app::ShowController::Guard g (controller.modelLock());
         cur = controller.workspace().settings.columns;
+        memos = controller.workspace().settings.memoColumns;
     }
     juce::PopupMenu m;
     m.addSectionHeader (tr ("Spalten"));
@@ -453,18 +508,67 @@ void CueListView::showColumnMenu ()
     m.addItem (3, tr ("Aktion"), true, cur.action);
     m.addItem (4, tr ("Post-Wait"), true, cur.postWait);
     m.addItem (5, tr ("Notizen"), true, cur.notes);
+    m.addSeparator();
+    juce::PopupMenu count;
+    for (int n = 0; n <= (int) kMaxMemoColumns; ++n)
+        count.addItem (100 + n, n == 0 ? tr ("Keine") : juce::String (n), true, (int) memos.size() == n);
+    m.addSubMenu (tr ("Memo-Spalten vor der Nummer"), count);
+    m.addItem (200, tr ("Memo-Spalten benennen …"), ! memos.empty());
     m.showMenuAsync (juce::PopupMenu::Options().withTargetComponent (this).withMousePosition(), [this, safe = juce::Component::SafePointer<CueListView> (this)] (int id)
     {
-        if (safe == nullptr || id <= 0) return;
-        controller.edit (tr ("Spalten ändern"), [id] (Workspace& w)
-        {
-            auto& c = w.settings.columns;
-            bool* flags[] = { &c.target, &c.preWait, &c.action, &c.postWait, &c.notes };
-            *flags[id - 1] = ! *flags[id - 1];
-        });
+        if (safe == nullptr || id <= 0 || controller.showMode) return;
+        if (id >= 100 && id <= 100 + (int) kMaxMemoColumns)
+            setMemoColumnCount (id - 100);
+        else if (id == 200)
+            renameMemoColumns();
+        else
+            controller.edit (tr ("Spalten ändern"), [id] (Workspace& w)
+            {
+                auto& c = w.settings.columns;
+                bool* flags[] = { &c.target, &c.preWait, &c.action, &c.postWait, &c.notes };
+                *flags[id - 1] = ! *flags[id - 1];
+            });
         list.updateContent();
         repaint();
     });
+}
+
+void CueListView::setMemoColumnCount (int n)
+{
+    n = juce::jlimit (0, (int) kMaxMemoColumns, n);
+    controller.edit (tr ("Memo-Spalten ändern"), [n] (Workspace& w)
+    {
+        auto& m = w.settings.memoColumns;
+        static const char* defaults[] = { "Licht", "Ton", "Video", "Bühne", "Inspizienz", "Memo" };
+        while ((int) m.size() < n) m.push_back (defaults[m.size()]);
+        m.resize ((size_t) n); // Texte in den Cues bleiben erhalten und erscheinen wieder, wenn die Spalte zurückkommt
+    });
+    list.updateContent();
+    repaint();
+}
+
+void CueListView::renameMemoColumns ()
+{
+    std::vector<std::string> titles;
+    {
+        app::ShowController::Guard g (controller.modelLock());
+        titles = controller.workspace().settings.memoColumns;
+    }
+    if (titles.empty()) return;
+    auto* w = new juce::AlertWindow (tr ("Memo-Spalten benennen"), tr ("Überschriften der Memo-Spalten vor der Cue-Nummer"), juce::MessageBoxIconType::NoIcon);
+    for (size_t i = 0; i < titles.size(); ++i)
+        w->addTextEditor ("m" + juce::String ((int) i), juce::String::fromUTF8 (titles[i].c_str()), tr ("Spalte ") + juce::String ((int) i + 1));
+    w->addButton (tr ("Übernehmen"), 1, juce::KeyPress (juce::KeyPress::returnKey));
+    w->addButton (tr ("Abbrechen"), 0, juce::KeyPress (juce::KeyPress::escapeKey));
+    w->enterModalState (true, juce::ModalCallbackFunction::create ([this, w, n = titles.size(), safe = juce::Component::SafePointer<CueListView> (this)] (int r)
+    {
+        if (safe == nullptr || r != 1) return;
+        std::vector<std::string> out;
+        for (size_t i = 0; i < n; ++i)
+            out.push_back (w->getTextEditorContents ("m" + juce::String ((int) i)).trim().toStdString());
+        controller.edit (tr ("Memo-Spalten benennen"), [out] (Workspace& ws) { if (ws.settings.memoColumns.size() == out.size()) ws.settings.memoColumns = out; });
+        repaint();
+    }), true);
 }
 
 void CueListView::resized ()
@@ -480,6 +584,12 @@ void CueListView::paint (juce::Graphics& g)
     const auto c = columns (list.getVisibleRowWidth(), kHeaderHeight);
     auto label = [&] (juce::Rectangle<int> r, const char* t, juce::Justification j = juce::Justification::centredLeft)
     { drawCaption (g, tr (t), r.reduced (8, 0), j); };
+    for (size_t i = 0; i < c.memos.size(); ++i)
+    {
+        drawCaption (g, c.memoTitles[(int) i], c.memos[i].reduced (8, 0));
+        g.setColour (colours::outline);
+        g.drawVerticalLine (c.memos[i].getRight() - 1, 8.0f, (float) kHeaderHeight - 8.0f);
+    }
     label (c.number, "Nr.");
     label (c.name, "Name");
     label (c.target, "Ziel / Datei");
@@ -595,6 +705,19 @@ void CueListView::paintListBoxItem (int rowIndex, juce::Graphics& g, int width, 
     }
 
     const juce::Colour textCol = c.armed ? colours::text : colours::textDim;
+
+    // Memo-Spalten
+    g.setFont (uiFont (13.5f));
+    for (size_t i = 0; i < cols.memos.size(); ++i)
+    {
+        g.setColour (colours::outline.withAlpha (0.6f));
+        g.drawVerticalLine (cols.memos[i].getRight() - 1, 6.0f, (float) height - 6.0f);
+        if (i < c.memos.size() && ! c.memos[i].empty())
+        {
+            g.setColour (c.armed ? colours::text : colours::textDim);
+            g.drawText (juce::String::fromUTF8 (c.memos[i].c_str()), cols.memos[i].reduced (8, 0), juce::Justification::centredLeft, true);
+        }
+    }
 
     // Nummer
     g.setColour (textCol);

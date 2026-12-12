@@ -28,7 +28,7 @@ void main()
 }
 )";
 
-    // mode: −1 Kopie, 0 Normal (vormultiplizierte Ausgabe), 1 … 7 Blend-Modes gegen den Hintergrund
+    // mode: -1 Kopie, 0 Normal (vormultiplizierte Ausgabe), 1 ... 7 Blend-Modes gegen den Hintergrund
     const char* kFragmentShader = R"(
 varying vec2 vUv;
 uniform sampler2D src;
@@ -43,7 +43,7 @@ uniform vec4 blend;   // Ausgabe: weiche Kanten links, rechts, oben, unten (Ante
 uniform float blendGamma;
 uniform float maskOn;
 uniform sampler2D mask;
-uniform float ycocg;  // HAP Q: Textur enthält YCoCg (R = Co, G = Cg, B = Skalierung, A = Y)
+uniform float ycocg;  // HAP Q: Textur enthaelt YCoCg (R = Co, G = Cg, B = Skalierung, A = Y)
 float edgeRamp (float t)
 {
     t = clamp (t, 0.0, 1.0);
