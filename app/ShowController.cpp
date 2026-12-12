@@ -2,6 +2,7 @@
 #include "ShowController.h"
 #include "WorkspaceSync.h"
 #include "Speech.h"
+#include "CrashGuard.h"
 
 #include <avc/Rehearsal.h>
 
@@ -107,6 +108,9 @@ ShowController::ShowController()
 
     nullAudio = std::make_unique<NullAudioThread> (*this);
     tickThread = std::make_unique<TickThread> (*this);
+    // Prüfläufe (Bildschirmfotos, AVC_NO_RECOVERY) sollen keinen Sitzungsmarker hinterlassen
+    trackSession = juce::SystemStats::getEnvironmentVariable ("AVC_SHOT", {}).isEmpty()
+                   && juce::SystemStats::getEnvironmentVariable ("AVC_NO_RECOVERY", {}).isEmpty();
     startTimer (250);
     log (tr ("AVC Studio gestartet"));
 }
@@ -597,6 +601,7 @@ juce::String ShowController::title () const
 void ShowController::timerCallback ()
 {
     checkWallClock();
+    updateSession();
     publishSync();
     updateBackupState();
     checkAnnouncements();
@@ -701,15 +706,24 @@ void ShowController::checkWallClock ()
     std::vector<CueId> due;
     struct Show { std::string name; CueId cue; std::string macro; };
     std::vector<Show> shows; // Spielplan: Name, Cue (leer = GO in der Hauptliste), Macro des Tages
+    std::vector<std::string> skippedNames; // abgesagte Starts („Heute nicht starten“)
     const DayKey today = makeDay (t.getYear(), t.getMonth() + 1, t.getDayOfMonth());
     {
         Guard g (lock);
         ws.forEach ([&] (Cue& c) { if (wallClockDue (c, lastWallClock, secs, weekday)) due.push_back (c.id); });
         for (auto& e : ws.settings.schedule)
-            if (e.due (today, lastWallClock, secs))
-                shows.push_back ({ e.name, (e.cue.empty() || ws.find (e.cue) == nullptr) ? CueId {} : CueId (e.cue), e.macroFor (today) });
+            if (const auto day = e.dueDay (today, lastWallClock, secs))
+            {
+                if (skippedStarts.count ({ e.id, *day }) > 0) { skippedNames.push_back (e.name); continue; }
+                shows.push_back ({ e.name, (e.cue.empty() || ws.find (e.cue) == nullptr) ? CueId {} : CueId (e.cue), e.macroFor (*day) });
+            }
+        // abgesagte Starts vergangener Tage vergessen
+        for (auto it = skippedStarts.begin(); it != skippedStarts.end();)
+            it = it->second < addDays (today, -1) ? skippedStarts.erase (it) : std::next (it);
     }
     lastWallClock = secs;
+    for (auto& n : skippedNames)
+        log (tr ("Spielplan: Start „") + juce::String::fromUTF8 (n.c_str()) + tr ("“ übersprungen (Heute nicht starten)"));
     SourceScope src ("Uhrzeit");
     for (auto& id : due)
     {
@@ -730,6 +744,100 @@ void ShowController::checkWallClock ()
              + (show.cue.empty() ? tr (" – GO") : tr (" – Cue starten")));
         if (show.cue.empty()) go (mainListId());
         else startCue (show.cue);
+    }
+}
+
+std::optional<ShowController::UpcomingShow> ShowController::upcomingShow ()
+{
+    const auto t = juce::Time::getCurrentTime();
+    const double secs = t.getHours() * 3600.0 + t.getMinutes() * 60.0 + t.getSeconds() + t.getMilliseconds() / 1000.0;
+    const DayKey today = makeDay (t.getYear(), t.getMonth() + 1, t.getDayOfMonth());
+    Guard g (lock);
+    const int warn = ws.settings.scheduleWarnMinutes;
+    if (warn <= 0) return std::nullopt;
+    std::optional<UpcomingShow> best;
+    for (auto& e : ws.settings.schedule)
+    {
+        DayKey day = 0;
+        const auto left = e.secondsUntil (today, secs, warn * 60.0, &day);
+        if (! left || (best && best->secondsLeft <= *left)) continue;
+        UpcomingShow u;
+        u.entryId = e.id;
+        u.name = e.name;
+        u.macro = e.macroFor (day);
+        if (! u.macro.empty())
+            if (const Macro* m = findMacro (ws, u.macro)) u.macroName = m->name;
+        u.day = day;
+        u.time = e.time;
+        u.secondsLeft = *left;
+        u.skipped = skippedStarts.count ({ e.id, day }) > 0;
+        best = u;
+    }
+    return best;
+}
+
+void ShowController::setStartSkipped (const std::string& entryId, DayKey day, bool skipped)
+{
+    juce::String name;
+    {
+        Guard g (lock);
+        if (skipped) skippedStarts.insert ({ entryId, day });
+        else skippedStarts.erase ({ entryId, day });
+        for (auto& e : ws.settings.schedule)
+            if (e.id == entryId) name = juce::String::fromUTF8 (e.name.c_str());
+    }
+    log (tr ("Spielplan: Start „") + name + (skipped ? tr ("“ für heute abgesagt") : tr ("“ wieder eingeschaltet")));
+}
+
+SessionState ShowController::captureSession ()
+{
+    Guard g (lock);
+    SessionState s;
+    s.workspace = ws.filePath;
+    s.workspaceName = currentFile().getFileNameWithoutExtension().toStdString();
+    s.savedAt = juce::Time::currentTimeMillis() / 1000;
+    for (auto& l : ws.lists)
+        if (const CueId ph = cueEngine->playhead (l->id); ! ph.empty()) s.playheads[l->id] = ph;
+    std::set<CueId> listIds;
+    for (auto& l : ws.lists) listIds.insert (l->id);
+    ws.forEach ([&] (Cue& c)
+    {
+        if (listIds.count (c.id) == 0 && cueEngine->isActive (c)) s.running.push_back (c.number + " " + c.name);
+    });
+    for (auto& [id, day] : skippedStarts) s.skippedStarts.emplace_back (id, day);
+    return s;
+}
+
+void ShowController::applySession (const SessionState& s)
+{
+    Guard g (lock);
+    for (auto& [list, cue] : s.playheads)
+        if (ws.find (list) != nullptr && ws.find (cue) != nullptr) cueEngine->setPlayhead (list, cue);
+    const auto t = juce::Time::getCurrentTime();
+    const DayKey today = makeDay (t.getYear(), t.getMonth() + 1, t.getDayOfMonth());
+    for (auto& [id, day] : s.skippedStarts)
+        if (day >= today) skippedStarts.insert ({ id, day });
+}
+
+void ShowController::updateSession ()
+{
+    if (! trackSession) return;
+    const auto ms = juce::Time::getMillisecondCounter();
+    auto s = captureSession();
+    if (! (s == lastSession) || ms - lastSessionWrite > 5000)
+    {
+        lastSession = s;
+        lastSessionWrite = ms;
+        crash::writeSession (s);
+    }
+    if (ms - lastCrashContext > 1000) // Text für den Absturzbericht auffrischen
+    {
+        lastCrashContext = ms;
+        juce::String recent;
+        const auto lines = logLines();
+        for (size_t i = lines.size() > 30 ? lines.size() - 30 : 0; i < lines.size(); ++i)
+            recent << lines[i].time.formatted ("%H:%M:%S") << "  " << lines[i].text << "\n";
+        crash::setContext (juce::String::fromUTF8 (s.toJson().c_str()), recent);
     }
 }
 

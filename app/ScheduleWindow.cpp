@@ -305,6 +305,25 @@ public:
                 const auto id = i >= 0 && i < (int) macroIds.size() ? macroIds[(size_t) i] : std::string();
                 change (tr ("Macro ändern"), [id] (ScheduleEntry& e) { e.macro = id; });
             }));
+        {
+            static const int warnMinutes[] = { 0, 1, 2, 5, 10, 15, 30, 60 };
+            page.add (std::make_unique<ChoiceProp> (tr ("Vorwarnung"),
+                juce::StringArray { tr ("Aus"), tr ("1 Minute vorher"), tr ("2 Minuten vorher"), tr ("5 Minuten vorher"), tr ("10 Minuten vorher"),
+                                    tr ("15 Minuten vorher"), tr ("30 Minuten vorher"), tr ("1 Stunde vorher") },
+                [this]
+                {
+                    app::ShowController::Guard g (controller.modelLock());
+                    const int m = controller.workspace().settings.scheduleWarnMinutes;
+                    int best = 0;
+                    for (int i = 0; i < 8; ++i) if (warnMinutes[i] <= m) best = i;
+                    return best;
+                },
+                [this] (int i)
+                {
+                    const int m = warnMinutes[juce::jlimit (0, 7, i)];
+                    controller.edit (tr ("Vorwarnzeit ändern"), [m] (Workspace& w) { w.settings.scheduleWarnMinutes = m; });
+                }));
+        }
         page.add (std::make_unique<ChoiceProp> (tr ("Termine"),
             juce::StringArray { tr ("Ausgewählte Tage und Wochen"), tr ("Regelmäßig an Wochentagen") },
             [this] { auto* e = current(); return e != nullptr && e->rule == ScheduleEntry::Rule::Weekly ? 1 : 0; },

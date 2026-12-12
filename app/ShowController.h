@@ -9,6 +9,7 @@
 
 #include "audio/EngineClock.h"
 
+#include <avc/SessionState.h>
 #include <avc/UndoStack.h>
 
 #include <juce_audio_devices/juce_audio_devices.h>
@@ -16,6 +17,8 @@
 
 #include <deque>
 #include <mutex>
+#include <optional>
+#include <set>
 
 namespace avc::app
 {
@@ -91,6 +94,25 @@ public:
     // Macro anwenden (rückgängig machbar): legt fest, welche Cues gespielt bzw. ausgelassen werden
     bool applyMacro (const std::string& macroId);
     CueId mainListId () const;
+
+    // ---- Spielplan: Vorwarnung vor automatischen Starts
+    struct UpcomingShow
+    {
+        std::string entryId, name, macro, macroName;
+        DayKey day = 0;           // Tag des Starts
+        double time = 0.0;        // Uhrzeit des Starts (Sekunden ab Mitternacht)
+        double secondsLeft = 0.0; // Restzeit bis zum Start
+        bool skipped = false;     // „Heute nicht starten“ gewählt
+    };
+    // Frühester Start innerhalb der Vorwarnzeit (Einstellung im Spielplan); leer, wenn keiner ansteht
+    std::optional<UpcomingShow> upcomingShow ();
+    // Einen einzelnen Start absagen bzw. wieder einschalten (gilt nur für diesen Tag)
+    void setStartSkipped (const std::string& entryId, DayKey day, bool skipped);
+
+    // ---- Sitzung: wird laufend gesichert; nach einem Absturz geht die Show an der letzten Stelle weiter
+    bool trackSession = true;
+    SessionState captureSession ();
+    void applySession (const SessionState& s); // Playheads und abgesagte Starts wiederherstellen
     static void refreshLightLevels (Workspace& w);            // erste Cue-Liste (für OSC/MIDI-GO)
     void panicCue (const CueId& id);
     void panic ();
@@ -233,6 +255,10 @@ private:
     std::vector<RecordedStart> recorded;
     double lastWallClock = -1.0;
     void checkWallClock ();
+    std::set<std::pair<std::string, DayKey>> skippedStarts; // abgesagte Starts (Eintrag, Tag); nur unter lock
+    SessionState lastSession;
+    juce::uint32 lastSessionWrite = 0, lastCrashContext = 0;
+    void updateSession ();
 
     mutable std::mutex logLock;
     std::deque<LogLine> logs;

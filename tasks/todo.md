@@ -265,3 +265,25 @@ Reihenfolge: kleine Lücken zuerst, je Punkt Test + CI-Prüfung, dann Download-O
 - [x] Spielplan: Macro je Termin, Rechtsklick auf einen Tag für ein abweichendes Macro, Anzeige im Kalender und bei „Nächste Starts“.
 - [x] Beim automatischen Start: Macro anwenden, dann GO (geprüft mit echtem Termin 1 Minute in der Zukunft).
 - Tests: Kern 59 Testfälle / 1914 Prüfungen (Macro anwenden, Speichern, Tages-Macro, Playhead-Sprung).
+
+## Betriebssicherheit: Absturzbericht, Wiederherstellung, Vorwarnung (12.12.2026)
+
+- [x] Absturzbericht: Zugriffsfehler und unbehandelte C++-Ausnahmen schreiben `Dokumente/AVC Studio/Absturzberichte/Absturz-<Zeit>.txt`
+      (Ursache, Version, System, letzter Zustand, letzte 30 Meldungen, Aufrufliste); unter Windows zusätzlich `.dmp` (Minidump, dbghelp erst im Absturz geladen).
+      Die letzten 20 Berichte bleiben. Werkzeuge → „Absturzberichte anzeigen“.
+- [x] Sitzungsmarker `%APPDATA%/AVC Studio/Sitzung.json`: wird bei jeder Änderung (höchstens alle 250 ms, sonst alle 5 s) geschrieben und beim
+      sauberen Beenden gelöscht. Bleibt er liegen, fragt der nächste Start: „Fortsetzen“ öffnet Workspace (neuere automatische Sicherung bevorzugt)
+      und setzt die Playheads zurück; es wird nichts gestartet. „Neu beginnen“ verwirft die Sicherung.
+- [x] Vorwarnung vor Spielplan-Starts: Leiste über der Werkzeugleiste mit Countdown, Uhrzeit und Macro; „Heute nicht starten“ sagt nur diesen
+      einen Start ab (bleibt über Absturz/Fortsetzen erhalten), „Wieder einschalten“ macht es rückgängig. Vorwarnzeit im Spielplan wählbar
+      (Aus, 1, 2, 5 = Standard, 10, 15, 30, 60 Minuten), gespeichert im Workspace.
+- [x] Kern: `SessionState`, `ScheduleEntry::secondsUntil`/`dueDay` (Starttag nach Mitternacht), Tests: Kern 62 Testfälle / 1952 Prüfungen (ASan/UBSan).
+- Prüfhilfen: `AVC_TEST_CRASH=segv|throw|abort`, `AVC_TEST_QUIT=<ms>`, `AVC_NO_RECOVERY=1` (kein Sitzungsmarker, kein Dialog).
+
+### Überprüfung (12.12.2026, Xvfb)
+- Absichtlicher Absturz (SIGSEGV und Ausnahme): Bericht mit Ursache, Zustand, Meldungen, Aufrufliste.
+- `kill -9` nach drei GO: Neustart zeigt Dialog, „Fortsetzen“ lädt Demo, Playhead steht wieder bei Cue 2.
+- Sauber beendet: Marker weg, kein Dialog beim nächsten Start.
+- Spielplan 3 Minuten voraus: Leiste mit Countdown und Macro „Kurzfassung“; „Heute nicht starten“ → grau; zur Startzeit kein GO, Protokoll
+  „übersprungen“; Leiste verschwindet danach.
+- Nicht testbar hier: Windows-Minidump (dbghelp) und Windows-Absturzfilter – Windows-CI prüft das Übersetzen.

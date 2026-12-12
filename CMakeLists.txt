@@ -36,6 +36,7 @@ add_library(avc_core STATIC
     core/avc/CueTools.cpp core/avc/CueTools.h
     core/avc/Schedule.cpp core/avc/Schedule.h
     core/avc/Macro.cpp core/avc/Macro.h
+    core/avc/SessionState.cpp core/avc/SessionState.h
     core/avc/Osc.cpp core/avc/Osc.h
     core/avc/MidiFilePlayback.h
     core/avc/StageMath.cpp core/avc/StageMath.h

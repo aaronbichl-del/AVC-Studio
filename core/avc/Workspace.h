@@ -172,6 +172,7 @@ struct WorkspaceSettings
     ListColumns columns;
     std::vector<std::string> memoColumns;   // Titel der Memo-Spalten vor der Cue-Nummer (0–6)
     std::vector<ScheduleEntry> schedule;    // Spielplan: automatische Showstarts
+    int scheduleWarnMinutes = 5;            // Vorwarnung vor automatischen Starts (0 = aus)
     std::vector<Macro> macros;              // Macros: welche Cues an einem Tag gespielt/ausgelassen werden
     bool startSimple = false; // beim Öffnen die einfache Bedienoberfläche zeigen (Play/Pause/Stop für Laien)
     std::map<CueType, std::string> cueTemplates; // Vorlage je Cue-Typ (ein Cue im Format „avc-studio-cues“)

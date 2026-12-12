@@ -19,6 +19,7 @@
 #include "avc/Timecode.h"
 #include "avc/Schedule.h"
 #include "avc/Macro.h"
+#include "avc/SessionState.h"
 
 #include <cstdio>
 #include <filesystem>
@@ -1876,4 +1877,109 @@ TEST_CASE ("Macros: Cues pro Tag spielen oder auslassen, ohne Anhäufen")
     CHECK (w2.settings.schedule[0].dayMacros.at (20261224) == "m1");
     CHECK (w2.settings.schedule[0].dayMacros.at (20261231).empty());
     CHECK (w2.toJson() == json);
+}
+
+TEST_CASE ("Spielplan: Vorwarnung und Starttag nach Mitternacht")
+{
+    ScheduleEntry e;
+    e.id = "s1";
+    e.rule = ScheduleEntry::Rule::Weekly;
+    e.weekdays = 0x7f;
+    e.time = 19.5 * 3600.0;
+    const DayKey today = makeDay (2026, 12, 12);
+
+    DayKey start = 0;
+    // 10 Minuten vorher, Vorwarnzeit 5 Minuten: noch keine Warnung
+    CHECK_FALSE (e.secondsUntil (today, 19.5 * 3600.0 - 600.0, 300.0, &start).has_value());
+    // 4 Minuten vorher: Warnung mit 240 s
+    auto left = e.secondsUntil (today, 19.5 * 3600.0 - 240.0, 300.0, &start);
+    REQUIRE (left.has_value());
+    CHECK (*left == doctest::Approx (240.0));
+    CHECK (start == today);
+    // genau zur Startzeit und danach: nicht mehr „bevorstehend“
+    CHECK_FALSE (e.secondsUntil (today, 19.5 * 3600.0, 300.0).has_value());
+    CHECK_FALSE (e.secondsUntil (today, 19.6 * 3600.0, 300.0).has_value());
+    // deaktivierter Eintrag und ausgenommener Tag warnen nicht
+    e.enabled = false;
+    CHECK_FALSE (e.secondsUntil (today, 19.5 * 3600.0 - 60.0, 300.0).has_value());
+    e.enabled = true;
+    e.exceptions.insert (today);
+    CHECK_FALSE (e.secondsUntil (today, 19.5 * 3600.0 - 60.0, 300.0).has_value());
+    e.exceptions.clear();
+
+    // Start kurz nach Mitternacht: Warnung am Vorabend gehört zum nächsten Tag
+    e.time = 120.0;
+    auto night = e.secondsUntil (today, 86400.0 - 60.0, 300.0, &start);
+    REQUIRE (night.has_value());
+    CHECK (*night == doctest::Approx (180.0));
+    CHECK (start == addDays (today, 1));
+
+    // dueDay: Start um 23:59 wird nach Mitternacht bemerkt, gehört aber zum Vortag
+    e.time = 86400.0 - 30.0;
+    auto d = e.dueDay (addDays (today, 1), 86400.0 - 40.0, 5.0);
+    REQUIRE (d.has_value());
+    CHECK (*d == today);
+    // normaler Fall
+    e.time = 19.5 * 3600.0;
+    d = e.dueDay (today, 19.5 * 3600.0 - 1.0, 19.5 * 3600.0 + 1.0);
+    REQUIRE (d.has_value());
+    CHECK (*d == today);
+    CHECK_FALSE (e.dueDay (today, 10.0, 11.0).has_value());
+}
+
+TEST_CASE ("Sitzungszustand: Rundlauf und Fehlerfälle")
+{
+    SessionState s;
+    s.workspace = "C:/Shows/Märchen.avcs";
+    s.workspaceName = "Märchen";
+    s.savedAt = 1797000000;
+    s.playheads["liste1"] = "cue7";
+    s.playheads["liste2"] = "cue9";
+    s.running = { "12 Musik", "13 Licht „Blau“" };
+    s.skippedStarts = { { "s1", 20261212 }, { "s2", 20261213 } };
+
+    SessionState back;
+    REQUIRE (SessionState::fromJson (s.toJson(), back));
+    CHECK (back == s);
+    CHECK (back.savedAt == 1797000000);
+    CHECK (back.playheads.at ("liste2") == "cue9");
+    CHECK (back.skippedStarts.size() == 2);
+    CHECK (back.running[1] == "13 Licht „Blau“");
+
+    // savedAt gehört nicht zum Vergleich
+    SessionState later = s;
+    later.savedAt += 100;
+    CHECK (later == s);
+    later.playheads["liste1"] = "cue8";
+    CHECK_FALSE (later == s);
+
+    // kaputte oder fremde Dateien führen nicht zum Absturz
+    SessionState untouched = s;
+    CHECK_FALSE (SessionState::fromJson ("", untouched));
+    CHECK_FALSE (SessionState::fromJson ("{kaputt", untouched));
+    CHECK_FALSE (SessionState::fromJson ("[1,2]", untouched));
+    CHECK (untouched == s);
+    SessionState odd;
+    REQUIRE (SessionState::fromJson (R"({"playheads":{"a":5,"b":"x"},"skipped":[["s",1],[1,2],"x"],"running":[1,"ok"]})", odd));
+    CHECK (odd.playheads.size() == 1);
+    CHECK (odd.skippedStarts.size() == 1);
+    CHECK (odd.running.size() == 1);
+}
+
+TEST_CASE ("Workspace: Vorwarnzeit des Spielplans wird gespeichert")
+{
+    Workspace w;
+    w.settings.scheduleWarnMinutes = 12;
+    const auto file = std::filesystem::temp_directory_path() / "avc-warn-test.avcs";
+    std::string err;
+    REQUIRE (w.save (file.string(), err));
+    Workspace back;
+    REQUIRE (back.load (file.string(), err));
+    CHECK (back.settings.scheduleWarnMinutes == 12);
+    w.settings.scheduleWarnMinutes = 5;
+    REQUIRE (w.save (file.string(), err));
+    Workspace def;
+    REQUIRE (def.load (file.string(), err));
+    CHECK (def.settings.scheduleWarnMinutes == 5);
+    std::filesystem::remove (file);
 }

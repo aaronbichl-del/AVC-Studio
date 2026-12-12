@@ -941,6 +941,8 @@ std::string Workspace::toJson (bool pretty) const
     };
     if (! settings.memoColumns.empty())
         root["settings"]["memoColumns"] = settings.memoColumns;
+    if (settings.scheduleWarnMinutes != 5)
+        root["settings"]["scheduleWarnMinutes"] = settings.scheduleWarnMinutes;
     if (! settings.schedule.empty())
     {
         json sch = json::array();
@@ -1130,6 +1132,9 @@ bool Workspace::fromJson (const std::string& text, std::string& error)
         for (auto& m : *mj)
             if (s.memoColumns.size() < kMaxMemoColumns)
                 s.memoColumns.push_back (m.is_string() ? m.get<std::string>() : std::string());
+    s.scheduleWarnMinutes = 5;
+    if (auto wj = sj.find ("scheduleWarnMinutes"); wj != sj.end() && wj->is_number())
+        s.scheduleWarnMinutes = std::clamp (wj->get<int>(), 0, 120);
     s.schedule.clear();
     if (auto scj = sj.find ("schedule"); scj != sj.end() && scj->is_array())
         for (auto& ej : *scj)

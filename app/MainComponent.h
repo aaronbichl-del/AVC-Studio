@@ -12,6 +12,8 @@
 #include "ScheduleWindow.h"
 #include "MacroWindow.h"
 #include "TransportViews.h"
+#include "ScheduleBanner.h"
+#include "CrashGuard.h"
 #include "VideoPreview.h"
 #include "ToolWindows.h"
 #include "ControlWindows.h"
@@ -51,6 +53,8 @@ public:
     void askToSaveThen (std::function<void()> next);
     void openFile (const juce::File& f);
     void checkAutosave ();
+    // Beim Start: ist die letzte Sitzung abgestürzt, Fortsetzen an der letzten Stelle anbieten; sonst automatische Sicherung
+    void checkPreviousSession (const app::crash::Previous& prev);
 
 private:
     void changeListenerCallback (juce::ChangeBroadcaster*) override;
@@ -104,6 +108,7 @@ private:
     Selection selection;
     HeaderBar header;
     StatusBar statusBar;
+    ScheduleBanner scheduleBanner;
     juce::TabbedButtonBar listTabs { juce::TabbedButtonBar::TabsAtTop };
     icons::IconButton addListButton { "Neue Liste", icons::Icon::Plus };
     std::vector<std::unique_ptr<icons::IconButton>> cueButtons;

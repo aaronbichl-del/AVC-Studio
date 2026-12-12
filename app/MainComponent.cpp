@@ -35,7 +35,7 @@ namespace cmd
         qEditNumber = 0x7000, qEditName, qEditNotes, qEditTarget, qEditPreWait, qEditAction, qEditPostWait, qCycleContinue, qFlag,
         qDeleteNumbers, qMoveUp, qMoveDown, qLoadSelected, qSelectNext, qSelectPrev, qPlayheadNextSeq, qPlayheadPrevSeq,
         qExpandAll, qCollapseAll, qEditMode, qShowModeOn, qSelectCue, qPlayheadToCue, qLevelsFromTarget, qGeometryFromTarget,
-        qToggleInspector, qToggleSidebar, qPanicSelected, qSliceNext, qSlicePrev, qSimpleMode, qColumns, qPreflight, qShowLogs, qExportSheet, qRehearsalNote, qRehearsalNotes, qLoudness, qRehearseFrom, qVideoPreview, qToggleLoop, qSchedule, qMacros
+        qToggleInspector, qToggleSidebar, qPanicSelected, qSliceNext, qSlicePrev, qSimpleMode, qColumns, qPreflight, qShowLogs, qExportSheet, qRehearsalNote, qRehearsalNotes, qLoudness, qRehearseFrom, qVideoPreview, qToggleLoop, qSchedule, qMacros, qCrashReports
     };
 
     CueType typeFor (juce::CommandID id)
@@ -123,6 +123,11 @@ MainComponent::MainComponent (app::ShowController& c, juce::ApplicationCommandMa
         w->enterModalState (true, juce::ModalCallbackFunction::create ([this] (int r) { if (r == 1) controller.backupBackToStandby(); }), true);
     };
     addAndMakeVisible (statusBar);
+    addChildComponent (scheduleBanner); // erscheint nur kurz vor einem automatischen Start
+    scheduleBanner.onToggle = [this]
+    {
+        if (auto up = controller.upcomingShow()) controller.setStartSkipped (up->entryId, up->day, ! up->skipped);
+    };
 
     listTabs.setMinimumTabScaleFactor (0.6);
     addAndMakeVisible (listTabs);
@@ -260,6 +265,11 @@ void MainComponent::resized ()
     header.setBounds (r.removeFromTop (150));
     r.reduce (10, 0);
     r.removeFromBottom (10);
+    if (scheduleBanner.isVisible())
+    {
+        scheduleBanner.setBounds (r.removeFromTop (ScheduleBanner::kHeight));
+        r.removeFromTop (6);
+    }
 
     // Werkzeugleiste
     auto bar = r.removeFromTop (44).withTrimmedBottom (8);
@@ -455,6 +465,15 @@ void MainComponent::timerCallback ()
         loopButton.setEnabled (loopState >= 0 && ! controller.showMode);
         loopButton.setToggleState (loopState == 1, juce::dontSendNotification);
     }
+    {
+        // Vorwarnung vor automatischem Start (Spielplan)
+        const bool changed = scheduleBanner.update (controller.upcomingShow());
+        if (changed)
+        {
+            scheduleBanner.setVisible (scheduleBanner.isShown());
+            resized();
+        }
+    }
     CueId standby;
     {
         app::ShowController::Guard g (controller.modelLock());
@@ -496,7 +515,7 @@ void MainComponent::getAllCommands (juce::Array<juce::CommandID>& c)
                   qEditNumber, qEditName, qEditNotes, qEditTarget, qEditPreWait, qEditAction, qEditPostWait, qCycleContinue, qFlag,
                   qDeleteNumbers, qMoveUp, qMoveDown, qLoadSelected, qSelectNext, qSelectPrev, qPlayheadNextSeq, qPlayheadPrevSeq,
                   qExpandAll, qCollapseAll, qEditMode, qShowModeOn, qSelectCue, qPlayheadToCue, qLevelsFromTarget, qGeometryFromTarget,
-                  qToggleInspector, qToggleSidebar, qPanicSelected, qSliceNext, qSlicePrev, qSimpleMode, qColumns, qPreflight, qShowLogs, qExportSheet, qRehearsalNote, qRehearsalNotes, qLoudness, qRehearseFrom, qVideoPreview, qToggleLoop, qSchedule, qMacros });
+                  qToggleInspector, qToggleSidebar, qPanicSelected, qSliceNext, qSlicePrev, qSimpleMode, qColumns, qPreflight, qShowLogs, qExportSheet, qRehearsalNote, qRehearsalNotes, qLoudness, qRehearseFrom, qVideoPreview, qToggleLoop, qSchedule, qMacros, qCrashReports });
 }
 
 void MainComponent::getCommandInfo (juce::CommandID id, juce::ApplicationCommandInfo& info)
@@ -644,6 +663,7 @@ void MainComponent::getCommandInfo (juce::CommandID id, juce::ApplicationCommand
         case qRehearseFrom: set ("Ab hier proben (Zustand herstellen)", "Wiedergabe", sel); info.addDefaultKeypress ('g', ctrl | shift); break;
         case qVideoPreview: set ("Video-Vorschau", "Fenster"); info.setTicked (! previewHidden); info.addDefaultKeypress ('p', ctrl | alt); break;
         case qSchedule: set ("Spielplan …", "Werkzeuge"); info.addDefaultKeypress ('k', ctrl | shift); break;
+        case qCrashReports: set ("Absturzberichte anzeigen", "Werkzeuge"); break;
         case qMacros: set ("Macros …", "Werkzeuge"); info.addDefaultKeypress ('m', ctrl | alt); break;
         case qToggleLoop:
         {
@@ -933,6 +953,10 @@ bool MainComponent::perform (const InvocationInfo& info)
             macroWindow->setVisible (true);
             macroWindow->toFront (true);
             break;
+        case qCrashReports:
+            app::crash::reportFolder().createDirectory();
+            app::crash::reportFolder().startAsProcess();
+            break;
         case qSchedule:
             if (scheduleWindow == nullptr) scheduleWindow = std::make_unique<ScheduleWindow> (controller);
             scheduleWindow->setVisible (true);
@@ -1080,7 +1104,7 @@ juce::PopupMenu MainComponent::getMenuForIndex (int index, const juce::String&)
             m.addSeparator(); add (playheadUp); add (playheadDown); add (qPlayheadNextSeq); add (qPlayheadPrevSeq); add (qPlayheadToCue);
             break;
         case 4:
-            add (qPreflight); add (qRehearsalNote); add (qLoudness); add (toolsLauncher); m.addSeparator(); add (qSchedule); add (qMacros); m.addSeparator(); add (toolsRecord); add (toolsRevertFade); m.addSeparator(); add (toolsJumpToTarget); add (toolsHighlightRelated); add (qLevelsFromTarget); add (qGeometryFromTarget); m.addSeparator(); add (toolsMakeTemplate); add (toolsClearTemplate); m.addSeparator(); add (toolsStreamDeck);
+            add (qPreflight); add (qRehearsalNote); add (qLoudness); add (toolsLauncher); m.addSeparator(); add (qSchedule); add (qMacros); m.addSeparator(); add (toolsRecord); add (toolsRevertFade); m.addSeparator(); add (toolsJumpToTarget); add (toolsHighlightRelated); add (qLevelsFromTarget); add (qGeometryFromTarget); m.addSeparator(); add (toolsMakeTemplate); add (toolsClearTemplate); m.addSeparator(); add (toolsStreamDeck); add (qCrashReports);
             break;
         case 5:
             add (viewSettings); add (viewStatus); add (viewDashboard); add (viewOverrides); add (viewTimecode); m.addSeparator();
@@ -1750,6 +1774,60 @@ void MainComponent::askToSaveThen (std::function<void()> next)
         {
             if (r == 1) save ([next] (bool ok) { if (ok) next(); });
             else if (r == 2) next();
+        }));
+}
+
+void MainComponent::checkPreviousSession (const app::crash::Previous& prev)
+{
+    if (! prev.crashed)
+    {
+        checkAutosave();
+        return;
+    }
+    const auto& st = prev.state;
+    const juce::File original (juce::String::fromUTF8 (st.workspace.c_str()));
+    const auto autosaveDir = juce::File::getSpecialLocation (juce::File::userDocumentsDirectory).getChildFile ("AVC Studio").getChildFile ("Autosave");
+    const juce::File autosave = autosaveDir.getChildFile ((st.workspace.empty() ? juce::String ("Unbenannt") : original.getFileNameWithoutExtension()) + ".avcs");
+    const bool useAutosave = autosave.existsAsFile() && (! original.existsAsFile() || autosave.getLastModificationTime() > original.getLastModificationTime());
+    const juce::File source = useAutosave ? autosave : original;
+
+    juce::String text = tr ("Die letzte Sitzung ist nicht sauber zu Ende gegangen");
+    if (st.savedAt > 0) text += tr (" (zuletzt gesichert ") + juce::Time (st.savedAt * 1000).formatted ("%d.%m.%Y %H:%M:%S") + ")";
+    text += ".\n";
+    if (! st.workspaceName.empty()) text += tr ("\nWorkspace: ") + juce::String::fromUTF8 (st.workspaceName.c_str());
+    if (! st.running.empty())
+    {
+        juce::StringArray names;
+        for (size_t i = 0; i < st.running.size() && i < 6; ++i) names.add (juce::String::fromUTF8 (st.running[i].c_str()));
+        text += tr ("\nZuletzt liefen: ") + names.joinIntoString (", ") + (st.running.size() > 6 ? " …" : "");
+    }
+    if (prev.report != juce::File())
+        text += tr ("\nAbsturzbericht: ") + prev.report.getFullPathName();
+    if (! source.existsAsFile())
+    {
+        juce::AlertWindow::showMessageBoxAsync (juce::MessageBoxIconType::WarningIcon, tr ("AVC Studio wurde unerwartet beendet"), text);
+        return;
+    }
+    text += tr ("\n\nShow an der letzten Stelle fortsetzen? Es wird nichts gestartet – der Playhead steht an der gesicherten Stelle.");
+    juce::AlertWindow::showOkCancelBox (juce::MessageBoxIconType::WarningIcon, tr ("AVC Studio wurde unerwartet beendet"), text,
+        tr ("Fortsetzen"), tr ("Neu beginnen"), this,
+        juce::ModalCallbackFunction::create ([this, st, original, source, useAutosave] (int r)
+        {
+            if (r != 1)
+            {
+                if (useAutosave) source.moveToTrash();
+                return;
+            }
+            openFile (source);
+            if (useAutosave)
+            {
+                // Sicherung wieder mit dem Original verbinden, damit Speichern die gewohnte Datei schreibt
+                const std::string path = original.getFullPathName().toStdString();
+                const bool keepPath = ! st.workspace.empty() && original.getParentDirectory().isDirectory();
+                controller.edit (tr ("Wiederhergestellt"), [path, keepPath] (Workspace& w) { w.filePath = keepPath ? path : std::string(); });
+            }
+            controller.applySession (st);
+            controller.log (tr ("Sitzung nach Absturz fortgesetzt – Playhead an der gesicherten Stelle"));
         }));
 }
 

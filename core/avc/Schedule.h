@@ -53,6 +53,10 @@ struct ScheduleEntry
     // Liegt der Start zwischen prev (ausschließlich) und now (einschließlich)? Zeiten in Sekunden ab Mitternacht.
     // prev > now bedeutet: Mitternacht wurde überschritten, prev gehört zum Vortag.
     bool due (DayKey today, double prevSeconds, double nowSeconds) const;
+    // Wie due(), liefert aber den Tag, zu dem der Start gehört (nach Mitternacht kann das der Vortag sein)
+    std::optional<DayKey> dueDay (DayKey today, double prevSeconds, double nowSeconds) const;
+    // Sekunden bis zum nächsten Start, wenn er innerhalb von withinSeconds (höchstens 24 h) liegt; startDay = Tag des Starts
+    std::optional<double> secondsUntil (DayKey today, double nowSeconds, double withinSeconds, DayKey* startDay = nullptr) const;
     // Nächster Start ab (day, seconds) einschließlich, höchstens maxDays Tage voraus
     std::optional<DayKey> nextDay (DayKey day, double seconds, int maxDays = 800) const;
     // Kurzbeschreibung, z. B. „12 Termine“ oder „Mo–Fr, ganzjährig“

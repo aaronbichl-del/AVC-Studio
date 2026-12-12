@@ -49,3 +49,7 @@
 - Hintergrund-Threads, die Dateien dekodieren, fangen alle Ausnahmen (bad_alloc!) – sonst beendet Windows das Programm.
 - Begriffe: Der Nutzer will „Loop“, nicht „Schleife“ (Knopf, Menü, Rückgängig-Texte). Fachbegriffe aus QLab englisch lassen, wenn sie im Theater so üblich sind.
 - Browser-Quellen-Test auf CI: Edge startet dort manchmal zu langsam. Auf CI (Umgebungsvariable CI) einmal neu versuchen, dann mit Hinweis überspringen; lokal bleibt es ein Fehler.
+- Absturzbericht: Im Absturz nichts Neues anfordern, was vom Absturz beschädigt sein kann – Zustand und letzte Meldungen vorab in feste Puffer kopieren
+  und nur noch schreiben. Prüfen immer mit absichtlichen Abstürzen (`AVC_TEST_CRASH`), nicht nur durch Lesen des Codes.
+- Eigene Prüfhilfen (Umgebungsvariablen) brauchen immer einen Ausschalter, damit Prüfläufe keine Sitzungsmarker/Dialoge des echten Betriebs auslösen (`AVC_NO_RECOVERY`).
+- XTest-Helfer: Befehle heißen `click:x,y`, `key:space`, `combo:Control_L+k` (mit Doppelpunkt) – ohne Doppelpunkt passiert nichts, ohne Fehlermeldung.

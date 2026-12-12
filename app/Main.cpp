@@ -3,6 +3,9 @@
 #include "MainComponent.h"
 #include "SplashWindow.h"
 #include "Logo.h"
+#include "CrashGuard.h"
+
+#include <stdexcept>
 
 namespace avc::ui
 {
@@ -71,6 +74,11 @@ public:
     void initialise (const juce::String& commandLine) override
     {
         juce::LookAndFeel::setDefaultLookAndFeel (&lookAndFeel);
+        // Absturzschutz: Bericht bei Absturz; Zustand der letzten Sitzung lesen, bevor die neue den Marker überschreibt
+        app::crash::install();
+        if (juce::SystemStats::getEnvironmentVariable ("AVC_SHOT", {}).isEmpty()
+            && juce::SystemStats::getEnvironmentVariable ("AVC_NO_RECOVERY", {}).isEmpty())
+            previousSession = app::crash::readPrevious();
         // Texte in JUCE-Bausteinen (Tastenbelegung, Dateiauswahl) auf Deutsch
         juce::LocalisedStrings::setCurrentMappings (new juce::LocalisedStrings (juce::String::fromUTF8 (
             "language: German\n"
@@ -195,7 +203,20 @@ public:
         if (file.existsAsFile())
             window->main().openFile (file);
         else if (juce::SystemStats::getEnvironmentVariable ("AVC_SHOT", {}).isEmpty())
-            window->main().checkAutosave();
+            window->main().checkPreviousSession (previousSession);
+
+        // Prüfhilfe: AVC_TEST_QUIT=<ms> beendet das Programm regulär nach der Wartezeit (Sitzungsmarker prüfen)
+        if (const int ms = juce::SystemStats::getEnvironmentVariable ("AVC_TEST_QUIT", "0").getIntValue(); ms > 0)
+            juce::Timer::callAfterDelay (ms, [] { juce::JUCEApplication::quit(); });
+
+        // Prüfhilfe: AVC_TEST_CRASH=segv|throw|abort lässt das Programm nach 4 s absichtlich abstürzen (Absturzbericht prüfen)
+        if (const auto crashKind = juce::SystemStats::getEnvironmentVariable ("AVC_TEST_CRASH", {}); crashKind.isNotEmpty())
+            juce::Timer::callAfterDelay (4000, [crashKind]
+            {
+                if (crashKind == "throw") throw std::runtime_error ("Absichtlicher Testabsturz");
+                if (crashKind == "abort") std::abort();
+                *static_cast<volatile int*> (nullptr) = 1;
+            });
 
         // Prüfhilfe: AVC_TEST_DROP=<datei>;<datei>… lässt die Dateien AVC_TEST_DROP_COUNT-mal (Vorgabe 20) in die Liste fallen
         if (const auto drop = juce::SystemStats::getEnvironmentVariable ("AVC_TEST_DROP", {}); drop.isNotEmpty())
@@ -240,6 +261,7 @@ public:
         splash.reset();
         window.reset();
         controller.reset();
+        app::crash::markCleanExit(); // sauber beendet: nächster Start fragt nicht nach Wiederherstellung
         juce::LookAndFeel::setDefaultLookAndFeel (nullptr);
     }
 
@@ -275,6 +297,7 @@ private:
     juce::ApplicationCommandManager commands;
     std::unique_ptr<app::ShowController> controller;
     std::unique_ptr<MainWindow> window;
+    app::crash::Previous previousSession;
     std::unique_ptr<SplashWindow> splash;
 };
 } // namespace avc::ui

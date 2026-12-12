@@ -90,11 +90,38 @@ std::string ScheduleEntry::macroFor (DayKey day) const
     return it != dayMacros.end() ? it->second : macro;
 }
 
+std::optional<DayKey> ScheduleEntry::dueDay (DayKey today, double prev, double now) const
+{
+    if (! enabled) return std::nullopt;
+    if (now < prev) // Mitternacht überschritten: Rest des Vortags und Beginn von heute prüfen
+    {
+        if (time > prev && activeOn (addDays (today, -1))) return addDays (today, -1);
+        if (time <= now && activeOn (today)) return today;
+        return std::nullopt;
+    }
+    if (time > prev && time <= now && activeOn (today)) return today;
+    return std::nullopt;
+}
+
 bool ScheduleEntry::due (DayKey today, double prev, double now) const
 {
-    if (now < prev) // Mitternacht überschritten: Rest des Vortags und Beginn von heute prüfen
-        return (time > prev && activeOn (addDays (today, -1))) || (time <= now && activeOn (today));
-    return time > prev && time <= now && activeOn (today);
+    return dueDay (today, prev, now).has_value();
+}
+
+std::optional<double> ScheduleEntry::secondsUntil (DayKey today, double nowSeconds, double within, DayKey* startDay) const
+{
+    if (! enabled || ! isValidDay (today)) return std::nullopt;
+    for (int offset = 0; offset <= 1; ++offset)
+    {
+        const DayKey day = addDays (today, offset);
+        const double delta = offset * 86400.0 + time - nowSeconds;
+        if (delta > 0.0 && delta <= within && activeOn (day))
+        {
+            if (startDay != nullptr) *startDay = day;
+            return delta;
+        }
+    }
+    return std::nullopt;
 }
 
 std::optional<DayKey> ScheduleEntry::nextDay (DayKey day, double seconds, int maxDays) const
