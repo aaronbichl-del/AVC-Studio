@@ -164,10 +164,10 @@ MainComponent::MainComponent (app::ShowController& c, juce::ApplicationCommandMa
     showModeButton.tooltipText = tipFor (cmd::viewShowMode, tr ("Show-Modus: sperrt jede Bearbeitung für die Vorstellung; GO und Stopp bleiben bedienbar"));
     settingsButton.tooltipText = tipFor (cmd::viewSettings, tr ("Einstellungen: Audio, Video-Stages, Show Control, Licht, Workspace"));
     settingsButton.onClick = [this] { commands.invokeDirectly (cmd::viewSettings, true); };
-    loopButton.label = tr ("Schleife");
+    loopButton.label = tr ("Loop");
     loopButton.onClick = [this] { commands.invokeDirectly (cmd::qToggleLoop, true); };
-    loopButton.tooltipText = tipFor (cmd::qToggleLoop, tr ("Schleife: gewählte Audio-, Video- und MIDI-Datei-Cues endlos wiederholen "
-                                                            "(Playlist-Gruppen: Liste wiederholen). Leuchtet orange, wenn die Schleife an ist.\n"
+    loopButton.tooltipText = tipFor (cmd::qToggleLoop, tr ("Loop: gewählte Audio-, Video- und MIDI-Datei-Cues endlos wiederholen "
+                                                            "(Playlist-Gruppen: Liste wiederholen). Leuchtet orange, wenn der Loop an ist.\n"
                                                             "Beenden während der Wiedergabe: Devamp-Cue oder Stopp; Anzahl der Durchläufe im Reiter „Zeit & Loops“."));
     for (auto* b : { &outputsButton, &showModeButton, &settingsButton, &loopButton })
     {
@@ -647,7 +647,7 @@ void MainComponent::getCommandInfo (juce::CommandID id, juce::ApplicationCommand
         case qToggleLoop:
         {
             const int loopState = selectionLoopState();
-            set ("Schleife ein/aus", "Cue", edit && loopState >= 0);
+            set ("Loop ein/aus", "Cue", edit && loopState >= 0);
             info.setTicked (loopState == 1);
             info.addDefaultKeypress ('l', ctrl | shift);
             break;
@@ -1514,7 +1514,7 @@ void MainComponent::editSelectedCues (const juce::String& label, std::function<v
 
 namespace
 {
-// Zeiger auf das Feld „Durchläufe“ bzw. die Playlist-Schleife; nullptr = Cue lässt sich nicht wiederholen
+// Zeiger auf das Feld „Durchläufe“ bzw. den Playlist-Loop; nullptr = Cue lässt sich nicht wiederholen
 int* loopCount (Cue& c)
 {
     switch (c.type)
@@ -1550,7 +1550,7 @@ int MainComponent::selectionLoopState ()
     {
         const Cue* c = controller.workspace().find (id);
         if (c == nullptr || ! canLoop (*c)) continue;
-        if (! isLooping (*c)) return 0; // mindestens einer ohne Schleife
+        if (! isLooping (*c)) return 0; // mindestens einer ohne Loop
         state = 1;
     }
     return state;
@@ -1561,7 +1561,7 @@ void MainComponent::toggleSelectionLoop ()
     const int state = selectionLoopState();
     if (state < 0) return;
     const bool on = state == 0;
-    editSelectedCues (on ? tr ("Schleife ein") : tr ("Schleife aus"), [on] (Cue& c)
+    editSelectedCues (on ? tr ("Loop ein") : tr ("Loop aus"), [on] (Cue& c)
     {
         if (c.type == CueType::Group)
         {

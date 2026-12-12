@@ -47,3 +47,4 @@
   Neue Medienarten immer mit einem echten Ende-zu-Ende-Test (Probe → Dekoder → Engine liefert Bild) absichern.
 - Shader-Quelltext nur ASCII (auch Kommentare): JUCE-Assertion, manche Treiber lehnen sonst den Shader ab.
 - Hintergrund-Threads, die Dateien dekodieren, fangen alle Ausnahmen (bad_alloc!) – sonst beendet Windows das Programm.
+- Begriffe: Der Nutzer will „Loop“, nicht „Schleife“ (Knopf, Menü, Rückgängig-Texte). Fachbegriffe aus QLab englisch lassen, wenn sie im Theater so üblich sind.

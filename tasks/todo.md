@@ -235,7 +235,7 @@ Reihenfolge: kleine Lücken zuerst, je Punkt Test + CI-Prüfung, dann Download-O
 - `MainComponent.cpp` Syntaxprüfung in Ordnung. Inno-Skript und Windows-Teil (taskkill, Neustart) prüft der CI-Lauf; an echter Stream-Deck-Software noch zu testen.
 ## Sieben Punkte vom 12.12.2026
 
-- [x] 1. Schleife: Knopf „Schleife“ in der Werkzeugleiste (leuchtet orange, Strg+Umschalt+L, Menü Cue); Audio, Video, MIDI-Datei,
+- [x] 1. Loop: Knopf „Loop“ in der Werkzeugleiste (leuchtet orange, Strg+Umschalt+L, Menü Cue); Audio, Video, MIDI-Datei,
       Playlist-Gruppen; erkennt auch endlose Slices und beendet sie beim Ausschalten.
 - [x] 2. JPEG im Video-Cue: Ursache Seek vor dem ersten Lesen (Bild-Demuxer) → nie ein Bild; behoben für alle Standbilder.
       EXIF-Drehung, Fotos > 8192 px werden verkleinert. Test mit progressiv, CMYK, Graustufen, 4:4:4, 4032×3024, 9000×6000, .JPG.

@@ -109,8 +109,8 @@ private:
     icons::IconButton outputsButton { "Video-Ausgabe", icons::Icon::Monitor },
                       showModeButton { "Show-Modus", icons::Icon::Lock },
                       settingsButton { "Einstellungen", icons::Icon::Settings },
-                      loopButton { "Schleife", icons::Icon::Loop };
-    // Schleife der Auswahl: −1 = kein wiederholbarer Cue gewählt, 0 = aus, 1 = endlos
+                      loopButton { "Loop", icons::Icon::Loop };
+    // Loop der Auswahl: −1 = kein wiederholbarer Cue gewählt, 0 = aus, 1 = endlos
     int selectionLoopState ();
     void toggleSelectionLoop ();
     juce::Rectangle<int> listCard, inspectorCard;
