@@ -312,7 +312,7 @@ Reihenfolge: kleine Lücken zuerst, je Punkt Test + CI-Prüfung, dann Download-O
 - [x] 3 Farbfilter (Lee/Rosco, genähert) für RGB-Scheinwerfer im Licht-Cue
 - [x] 2 Licht-Dashboard im Browser (/licht)
 - [x] 1 Licht-Cue aus Art-Net-Eingang aufnehmen (eigene Pakete werden ignoriert)
-- [ ] Push, CI, Setup im Chat
+- [x] Push, CI (Lauf 49028861050 grün), Setup im Chat
 
 Überprüfung: 68 Kern-Testfälle (ASan/UBSan) und 46 Medien-Testfälle grün; in der App unter Xvfb geprüft: Marker startet Licht-Cue nach 8 s,
 Marker per Rechtsklick (rastet auf den Takt), Aufnahme aus Art-Net-Testpaketen, Farbfilter im Inspector und Dashboard, /licht im Browser, Pegel +3 dB.
