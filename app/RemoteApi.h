@@ -23,6 +23,10 @@ namespace remote
     nlohmann::json runningJson (ShowController& c);
     // Für die Browser-Fernbedienung: Standby, Liste, laufende Cues
     nlohmann::json stateJson (ShowController& c);
+    // Licht-Dashboard: Scheinwerfer mit aktuellen Werten; Wert setzen (0–100); alles aus
+    nlohmann::json lightJson (ShowController& c);
+    bool setLight (ShowController& c, const std::string& fixtureId, const std::string& param, double value);
+    void lightsOff (ShowController& c);
     // Befehl ausführen („go“, „panic“, „stop“, „pause“, „resume“, „next“, „previous“, „start“/„stopCue“/„standby“ mit Cue)
     bool command (ShowController& c, const std::string& cmd, const std::string& cue);
     // Bearbeitbare Felder eines Cues (null, wenn es ihn nicht gibt)

@@ -56,6 +56,7 @@ button:active{filter:brightness(1.25)}
 <div id="running"></div>
 <div id="list"></div>
 <div id="status">Verbinde …</div>
+<div style="text-align:center;padding:0 0 8px"><a href="/licht" style="color:var(--dim);font-size:13px">Licht-Dashboard</a></div>
 <div id="sheet"><div id="form"><h3 id="ftitle">Cue bearbeiten</h3><div id="fields"></div><div id="err"></div>
 <div class="btns"><button id="cancel">Abbrechen</button><button id="save">Sichern</button></div></div></div>
 <script>
@@ -114,6 +115,55 @@ $('save').onclick=async()=>{
   try{await call('/api/edit/'+encodeURIComponent(editId),'POST',JSON.stringify(out));$('sheet').classList.remove('open');refresh()}
   catch(e){$('err').textContent=e.message==='pin'?'Kennwort falsch':e.message}};
 refresh();setInterval(refresh,500);
+</script></body></html>)HTML";
+
+// Licht-Dashboard für das Tablet: je Scheinwerfer ein Regler pro Kanal
+const char* const kLight = R"HTML(<!DOCTYPE html>
+<html lang="de"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>AVC Studio – Licht</title>
+<style>
+body{margin:0;background:#121212;color:#ededed;font:15px system-ui,-apple-system,Segoe UI,sans-serif;padding:12px}
+header{display:flex;gap:10px;align-items:center;margin-bottom:12px}
+header b{font-size:19px;margin-right:auto}
+a,button{border:0;border-radius:10px;background:#242426;color:#ededed;font:600 15px system-ui,sans-serif;padding:11px 16px;text-decoration:none}
+#grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(250px,1fr));gap:10px}
+.fx{background:#1b1b1c;border:1px solid #2f2f32;border-radius:12px;padding:12px}
+.fx h4{margin:0 0 6px}
+label{display:grid;grid-template-columns:70px 1fr 38px;gap:8px;align-items:center;color:#9c9c9f;font-size:13px;margin:8px 0}
+input[type=range]{width:100%;height:34px;accent-color:#ff8a1f}
+#status{color:#9c9c9f;font-size:12px;text-align:center;padding:10px}
+</style></head><body>
+<header><b>Licht</b><a href="/">Cues</a><button id="off">Alles auf 0</button></header>
+<div id="grid"></div><div id="status">Verbinde …</div>
+<script>
+let pin='';try{pin=sessionStorage.getItem('avcpin')||''}catch(e){}
+const $=id=>document.getElementById(id);
+async function call(path,method,body){
+  const r=await fetch(path,{method:method||'GET',headers:{'X-AVC-PIN':pin,'Content-Type':'application/json'},cache:'no-store',body:body});
+  if(r.status===401){pin=prompt('Kennwort der Fernbedienung')||'';try{sessionStorage.setItem('avcpin',pin)}catch(e){};throw new Error('pin')}
+  if(!r.ok)throw new Error(r.status);return r.json()}
+function esc(s){return String(s).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]))}
+let shape='',held=null,pending={},busy=false;
+async function send(){
+  if(busy)return;const k=Object.keys(pending)[0];if(!k)return;const v=pending[k];delete pending[k];busy=true;
+  try{await call('/api/light','POST',v)}catch(e){}busy=false;send()}
+async function refresh(){
+  try{const s=await call('/api/light');
+    const now=JSON.stringify(s.fixtures.map(f=>[f.id,f.name,f.channels.map(c=>c.param)]));
+    if(now!==shape){shape=now;
+      $('grid').innerHTML=s.fixtures.map(f=>`<div class="fx"><h4>${esc(f.name)}</h4>${f.channels.map(c=>`<label>${esc(c.param)}<input type="range" min="0" max="100" data-f="${esc(f.id)}" data-p="${esc(c.param)}"><span></span></label>`).join('')}</div>`).join('');
+      document.querySelectorAll('input[type=range]').forEach(e=>{
+        e.oninput=()=>{e.nextElementSibling.textContent=e.value;pending[e.dataset.f+'|'+e.dataset.p]=JSON.stringify({fixture:e.dataset.f,param:e.dataset.p,value:+e.value});send()};
+        e.onpointerdown=()=>held=e})}
+    const values={};s.fixtures.forEach(f=>f.channels.forEach(c=>values[f.id+'|'+c.param]=c.value));
+    document.querySelectorAll('input[type=range]').forEach(e=>{const k=e.dataset.f+'|'+e.dataset.p;
+      if(e!==held&&!(k in pending)){e.value=values[k];e.nextElementSibling.textContent=values[k]}});
+    $('status').textContent=s.fixtures.length?'':'Noch keine Scheinwerfer angelegt.';
+  }catch(e){$('status').textContent='Keine Verbindung'}}
+addEventListener('pointerup',()=>held=null);addEventListener('pointercancel',()=>held=null);
+$('off').onclick=()=>call('/api/light/off','POST').then(refresh).catch(()=>{});
+refresh();setInterval(refresh,700);
 </script></body></html>)HTML";
 
 // Countdown für die Bühne (nur lesen, ohne Kennwort): große Restzeit des wichtigsten laufenden Cues.
@@ -258,6 +308,11 @@ void RemoteServer::serve (juce::StreamingSocket& s)
         respond (s, 200, "text/html; charset=utf-8", kPage);
         return;
     }
+    if (method == "GET" && (path == "/licht" || path == "/licht.html"))
+    {
+        respond (s, 200, "text/html; charset=utf-8", kLight);
+        return;
+    }
     // Countdown-Anzeige: nur lesen, daher ohne Kennwort
     if (method == "GET" && (path == "/countdown" || path == "/countdown.html"))
     {
@@ -284,6 +339,28 @@ void RemoteServer::serve (juce::StreamingSocket& s)
     if (method == "GET" && path == "/api/state")
     {
         respond (s, 200, "application/json; charset=utf-8", remote::stateJson (controller).dump());
+        return;
+    }
+    // Licht: GET liefert Scheinwerfer und Werte, POST setzt einen Wert bzw. alles auf 0
+    if (path == "/api/light" && method == "GET")
+    {
+        respond (s, 200, "application/json; charset=utf-8", remote::lightJson (controller).dump());
+        return;
+    }
+    if (path == "/api/light/off" && method == "POST")
+    {
+        remote::lightsOff (controller);
+        respond (s, 200, "application/json", "{\"status\":\"ok\"}");
+        return;
+    }
+    if (path == "/api/light" && method == "POST")
+    {
+        const auto j = nlohmann::json::parse (body, nullptr, false);
+        const bool ok = j.is_object() && j.value ("fixture", nlohmann::json()).is_string() && j.value ("param", nlohmann::json()).is_string()
+                        && j.value ("value", nlohmann::json()).is_number()
+                        && remote::setLight (controller, j["fixture"].get<std::string>(), j["param"].get<std::string>(), j["value"].get<double>());
+        if (ok) respond (s, 200, "application/json", "{\"status\":\"ok\"}");
+        else respond (s, 400, "application/json", "{\"error\":\"unbekannter Scheinwerfer\"}");
         return;
     }
     // Cue bearbeiten: GET /api/cue/<Nummer oder Kennung> liefert die Felder, POST /api/edit/<…> mit JSON ändert sie

@@ -62,6 +62,8 @@ public:
     DmxUniverse universeAt (int universe, double time) const;
     std::vector<int> universesInUse () const;
     juce::int64 packetsSent () const { return sent.load(); }
+    // Absenderport der eigenen Pakete (damit die Aufnahme sie erkennt); -1 ohne Ausgabe
+    int sourcePort () const { return socket != nullptr ? socket->getBoundPort() : -1; }
 
     double now () const;
 

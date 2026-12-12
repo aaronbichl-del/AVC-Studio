@@ -221,4 +221,49 @@ std::string editCue (ShowController& c, const std::string& cue, const json& fiel
     if (future.wait_for (std::chrono::seconds (3)) != std::future_status::ready) return "Keine Antwort vom Programm";
     return future.get();
 }
+json lightJson (ShowController& c)
+{
+    std::vector<Fixture> fx;
+    {
+        ShowController::Guard g (c.modelLock());
+        fx = c.workspace().settings.light.fixtures;
+    }
+    json list = json::array();
+    for (auto& f : fx)
+    {
+        json ch = json::array();
+        for (auto& p : f.channels)
+            ch.push_back ({ { "param", p }, { "value", std::round (c.dmx().levelOf (f.id, p)) } });
+        list.push_back ({ { "id", f.id }, { "name", f.name }, { "channels", ch } });
+    }
+    return { { "fixtures", list } };
+}
+
+bool setLight (ShowController& c, const std::string& fixtureId, const std::string& param, double value)
+{
+    if (! std::isfinite (value)) return false;
+    {
+        ShowController::Guard g (c.modelLock());
+        const auto& fx = c.workspace().settings.light.fixtures;
+        const bool known = std::any_of (fx.begin(), fx.end(), [&] (const Fixture& f)
+        {
+            return f.id == fixtureId && std::find (f.channels.begin(), f.channels.end(), param) != f.channels.end();
+        });
+        if (! known) return false;
+    }
+    c.dmx().setLevel (fixtureId, param, value);
+    return true;
+}
+
+void lightsOff (ShowController& c)
+{
+    std::vector<Fixture> fx;
+    {
+        ShowController::Guard g (c.modelLock());
+        fx = c.workspace().settings.light.fixtures;
+    }
+    for (auto& f : fx)
+        for (auto& p : f.channels)
+            c.dmx().setLevel (f.id, p, 0.0);
+}
 } // namespace avc::app::remote

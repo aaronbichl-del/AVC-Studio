@@ -57,3 +57,8 @@
 ## Pultmodell vor dem Planen erfragen (12.12.2026)
 - Fehler: Show-Verbindung für die GLD-80 geplant, gebraucht wird die Avantis.
 - Regel: Bei Arbeiten für bestimmte Hardware das Modell nicht aus früheren Projekten ableiten, sondern bestätigen lassen.
+
+## Wiedergabezeiten nicht statisch ausrechnen (12.12.2026)
+- Fehler (in der Durchsicht gefunden): Cue-Marker-Zeiten aus Start/Slices berechnet; Loop-Überblendung, Devamp und Sprünge fehlten.
+- Regel: Alles, was an der Dateiposition hängt, über `PlaybackProgram` verfolgen – dieselbe Logik wie die Ton-Engine.
+- Regel: `Inspector::write` wirkt auf alle markierten Cues – Werte je Cue im Lambda berechnen, nie vom primären Cue kopieren.

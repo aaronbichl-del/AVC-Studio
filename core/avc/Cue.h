@@ -272,6 +272,14 @@ struct CartParams
     int columns = 4, rows = 3;
 };
 
+// Marker in der Mediendatei, der beim Abspielen einen anderen Cue startet
+struct CueMarker
+{
+    double time = 0.0; // Dateisekunden
+    CueId target;
+    bool operator== (const CueMarker&) const = default;
+};
+
 struct Cue
 {
     CueId id = makeId();
@@ -296,6 +304,7 @@ struct Cue
     double fadeInTime = 0.0;  // integrierte Ein-/Ausblendung (Audio, Video)
     double fadeOutTime = 0.0;
     CueId target;             // Ziel-Cue für Steuer- und Fade-Cues
+    std::vector<CueMarker> markers; // nur Audio und Video
     int cartRow = 0, cartColumn = 0; // Position in einem Cue-Cart
 
     AudioParams audio;

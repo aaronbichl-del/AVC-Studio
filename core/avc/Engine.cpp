@@ -249,6 +249,7 @@ void Engine::devampCue (const CueId& id, DevampMode mode, double now)
     for (auto* in : v)
         if (in->media && in->didAction && ! in->actionDone)
         {
+            if (in->markerProgram != nullptr) in->markerProgram->devamp (mode);
             host.devamp (in->id, mode, now);
             in->endFromHost = true;
             in->actionEnd = kInfinite;
@@ -265,6 +266,7 @@ void Engine::jumpToSlice (const CueId& id, int slice, bool relative, double now)
         if (in->media && in->didAction && ! in->actionDone
             && (in->cue->type == CueType::Audio || in->cue->type == CueType::Video))
         {
+            if (in->markerProgram != nullptr) in->markerProgram->jumpToSegment (slice, relative);
             host.jumpToSlice (in->id, slice, relative, now);
             in->endFromHost = true; // Dauer ändert sich: das Ende meldet die Wiedergabe
             in->actionEnd = kInfinite;
@@ -816,6 +818,49 @@ void Engine::cleanup ()
 
 // ------------------------------------------------------------------ Takt
 
+// Cue-Marker: der Instanz folgt ein Wiedergabeprogramm wie in der Ton-Engine; wird die Dateiposition
+// eines Markers bis zum Horizont durchlaufen, startet sein Cue (je Start einmal)
+void Engine::fireMarkers (size_t index, double horizon)
+{
+    Instance* in = instances[index].get();
+    const Cue& c = *in->cue;
+    if (c.type != CueType::Audio && c.type != CueType::Video) return;
+    const MediaTiming& timing = c.type == CueType::Video ? c.video.timing : c.audio.timing;
+    if (timing.rate <= 0.0) return;
+    if (in->markerProgram == nullptr)
+    {
+        in->markerProgram = std::make_unique<PlaybackProgram>();
+        in->markerProgram->setup (timing);
+        in->markersUpTo = std::max (0.0, in->offset - c.preWait); // „Laden bei Zeit“ überspringt frühere Marker
+        in->markerProgram->seek (in->markersUpTo * timing.rate);
+    }
+    const double upTo = in->local (horizon) - c.preWait;
+    if (upTo <= in->markersUpTo) return;
+
+    std::vector<std::pair<double, CueId>> due;
+    double elapsed = in->markersUpTo;
+    in->markerProgram->advance ((upTo - in->markersUpTo) * timing.rate, [&] (double from, double length)
+    {
+        for (auto& m : c.markers)
+            if (m.target != c.id && m.time >= from - 1e-9 && m.time < from + length - 1e-9
+                && std::find (in->firedMarkers.begin(), in->firedMarkers.end(), m) == in->firedMarkers.end())
+            {
+                in->firedMarkers.push_back (m);
+                due.emplace_back (in->global (c.preWait + elapsed + std::max (0.0, m.time - from) / timing.rate), m.target);
+            }
+        elapsed += length / timing.rate;
+    });
+    in->markersUpTo = upTo;
+
+    std::sort (due.begin(), due.end());
+    for (auto& [at, id] : due)
+        if (Cue* target = resolve (id))
+        {
+            if (target->type == CueType::CueList) goList (*target, at);
+            else startInstance (*target, at, 0);
+        }
+}
+
 void Engine::tick (double now)
 {
     const double horizon = now + lookahead;
@@ -868,6 +913,12 @@ void Engine::tick (double now)
                     host.automate (in->id, r);
                 }
             }
+        }
+
+        if (in->actionStarted && in->didAction && ! in->actionDone && ! c.markers.empty())
+        {
+            fireMarkers (i, horizon);
+            in = instances[i].get();
         }
 
         // Fortsetzung (Auto-Continue / Auto-Follow)

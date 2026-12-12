@@ -230,7 +230,7 @@ std::unique_ptr<Cue> Cue::clone (bool newIds) const
     c->id = newIds ? makeId() : id;
     c->type = type; c->number = number; c->name = name; c->notes = notes; c->memos = memos; c->announce = announce; c->color = color;
     c->flagged = flagged; c->armed = armed; c->preWait = preWait; c->postWait = postWait;
-    c->continueMode = continueMode; c->secondTrigger = secondTrigger; c->hotkey = hotkey; c->target = target;
+    c->continueMode = continueMode; c->secondTrigger = secondTrigger; c->hotkey = hotkey; c->target = target; c->markers = markers;
     c->cartRow = cartRow; c->cartColumn = cartColumn;
     c->audio = audio; c->video = video; c->text = text; c->fade = fade; c->group = group; c->control = control; c->cart = cart;
     c->mic = mic; c->light = light; c->network = network; c->midi = midi; c->timecode = timecode; c->script = script; c->camera = camera; c->midiFile = midiFile;

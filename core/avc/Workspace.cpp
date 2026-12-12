@@ -114,6 +114,7 @@ namespace
                    { "playCount", t.playCount }, { "sliceMarkers", t.sliceMarkers }, { "sliceCounts", t.sliceCounts },
                    { "rate", t.rate } };
         if (t.loopCrossfade > 0.0) j["loopCrossfade"] = t.loopCrossfade;
+        if (t.bpm > 0.0) { j["bpm"] = t.bpm; j["beatsPerBar"] = t.beatsPerBar; j["firstBar"] = t.firstBar; }
         return j;
     }
 
@@ -129,6 +130,9 @@ namespace
         t.sliceCounts = get (j, "sliceCounts", std::vector<int> {});
         t.rate = getNum (j, "rate", 1.0);
         t.loopCrossfade = std::clamp (getNum (j, "loopCrossfade", 0.0), 0.0, 60.0);
+        t.bpm = std::clamp (getNum (j, "bpm", 0.0), 0.0, 400.0);
+        t.beatsPerBar = std::clamp (get (j, "beatsPerBar", 4), 1, 16);
+        t.firstBar = std::max (0.0, getNum (j, "firstBar", 0.0));
         return t;
     }
 
@@ -214,6 +218,12 @@ namespace
         if (c.fadeInTime > 0.0) j["fadeIn"] = c.fadeInTime;
         if (c.fadeOutTime > 0.0) j["fadeOut"] = c.fadeOutTime;
         if (! c.target.empty()) j["target"] = c.target;
+        if (! c.markers.empty())
+        {
+            json m = json::array();
+            for (auto& x : c.markers) m.push_back ({ x.time, x.target });
+            j["markers"] = m;
+        }
         if (c.parent != nullptr && c.parent->type == CueType::CueCart)
             j["cart"] = { c.cartRow, c.cartColumn };
 
@@ -389,6 +399,10 @@ namespace
         if (j.contains ("color")) c->color = colorFromJson (j["color"], {});
         c->hotkey = get<std::string> (j, "hotkey", "");
         c->target = get<std::string> (j, "target", "");
+        if (auto it = j.find ("markers"); it != j.end() && it->is_array())
+            for (auto& m : *it)
+                if (m.is_array() && m.size() == 2 && m[0].is_number() && m[1].is_string())
+                    c->markers.push_back ({ m[0].get<double>(), m[1].get<std::string>() });
         c->midiTrigger = get<std::string> (j, "midiTrigger", "");
         c->timecodeTrigger = getNum (j, "timecodeTrigger", -1.0);
         c->wallClockTrigger = std::min (getNum (j, "wallClock", -1.0), 86399.0);
@@ -819,6 +833,7 @@ std::unique_ptr<Cue> Workspace::makeFromTemplate (CueType type) const
             c->number.clear();
             c->children.clear();
             c->target.clear();
+            c->markers.clear();
             return c;
         }
     }
@@ -832,6 +847,7 @@ void Workspace::setTemplate (const Cue& c)
     copy->children.clear();
     copy->number.clear();
     copy->target.clear();
+    copy->markers.clear();
     settings.cueTemplates[c.type] = cuesToJson ({ copy.get() });
 }
 

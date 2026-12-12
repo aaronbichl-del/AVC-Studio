@@ -8,6 +8,28 @@
 
 namespace avc::ui
 {
+// ===================================================================== Farbfilter
+
+void showGelMenu (juce::Component& anchor, std::function<void (const Gel&)> chosen)
+{
+    juce::PopupMenu m;
+    for (size_t i = 0; i < kGels.size(); ++i)
+    {
+        const auto& gel = kGels[i];
+        auto swatch = std::make_unique<juce::DrawableRectangle>();
+        swatch->setRectangle (juce::Parallelogram<float> (juce::Rectangle<float> (0.0f, 0.0f, 16.0f, 16.0f)));
+        swatch->setFill (juce::Colour ((juce::uint8) gel.r, (juce::uint8) gel.g, (juce::uint8) gel.b));
+        juce::PopupMenu::Item item (juce::String::fromUTF8 (gel.name));
+        item.itemID = (int) i + 1;
+        item.image = std::move (swatch);
+        m.addItem (std::move (item));
+    }
+    m.showMenuAsync (juce::PopupMenu::Options().withTargetComponent (&anchor), [chosen] (int r)
+    {
+        if (r > 0 && r <= (int) kGels.size()) chosen (kGels[(size_t) r - 1]);
+    });
+}
+
 // ===================================================================== Dashboard
 
 LightDashboard::LightDashboard (app::ShowController& c) : controller (c)
@@ -19,8 +41,21 @@ LightDashboard::LightDashboard (app::ShowController& c) : controller (c)
     {
         for (auto& s : strips) controller.dmx().setLevel (s.fixture, s.param, 0.0);
     };
+    gelButton.setButtonText (tr ("Farbfilter …"));
+    gelButton.onClick = [this]
+    {
+        juce::Component::SafePointer<LightDashboard> safe (this);
+        showGelMenu (gelButton, [safe] (const Gel& gel) { if (safe != nullptr) safe->applyGelToDashboard (gel); });
+    };
+    captureButton.setButtonText (tr ("Vom Lichtpult aufnehmen"));
+    captureButton.setTooltip (tr ("Liest kurz die Art-Net-Werte eines externen Pults und legt daraus einen Licht-Cue an"));
+    captureButton.onClick = [this] { startCapture(); };
+    status.setColour (juce::Label::textColourId, colours::textDim);
     addAndMakeVisible (storeButton);
     addAndMakeVisible (blackoutButton);
+    addAndMakeVisible (gelButton);
+    addAndMakeVisible (captureButton);
+    addAndMakeVisible (status);
     viewport.setWantsKeyboardFocus (false);
     viewport.setViewedComponent (&content, false);
     viewport.setScrollBarsShown (false, true);
@@ -72,6 +107,7 @@ void LightDashboard::rebuild ()
 
 void LightDashboard::timerCallback ()
 {
+    pollCapture();
     for (auto& s : strips)
         if (! s.slider->isMouseButtonDown())
             s.slider->setValue (std::round (controller.dmx().levelOf (s.fixture, s.param)), juce::dontSendNotification);
@@ -82,7 +118,12 @@ void LightDashboard::storeAsCue ()
     std::vector<LightLevel> levels;
     for (auto& s : strips)
         levels.push_back ({ s.fixture, s.param, s.slider->getValue() });
-    controller.edit (tr ("Licht-Cue aus Dashboard"), [&] (Workspace& w)
+    addLightCue (tr ("Licht-Cue aus Dashboard"), std::move (levels));
+}
+
+void LightDashboard::addLightCue (const juce::String& undoName, std::vector<LightLevel> levels)
+{
+    controller.edit (undoName, [&] (Workspace& w)
     {
         Cue* list = nullptr;
         for (auto& l : w.lists) if (l->type == CueType::CueList) { list = l.get(); break; }
@@ -93,6 +134,79 @@ void LightDashboard::storeAsCue ()
         c->light.command = lightLevelsToCommand (levels, w.settings.light.fixtures);
         list->addChild (std::move (c));
     });
+}
+
+void LightDashboard::applyGelToDashboard (const Gel& gel)
+{
+    std::vector<Fixture> fx;
+    {
+        app::ShowController::Guard g (controller.modelLock());
+        fx = controller.workspace().settings.light.fixtures;
+    }
+    // nur Geräte, die gerade leuchten; sind alle aus, dann alle RGB-Geräte
+    std::vector<LightLevel> levels;
+    for (auto& s : strips)
+        if (const double v = controller.dmx().levelOf (s.fixture, s.param); v > 0.0)
+            levels.push_back ({ s.fixture, s.param, v });
+    if (applyGel (levels, fx, gel) == 0)
+    {
+        status.setText (tr ("Kein RGB-Scheinwerfer gepatcht."), juce::dontSendNotification);
+        return;
+    }
+    for (auto& l : levels)
+        controller.dmx().setLevel (l.fixture, l.param, l.value);
+}
+
+void LightDashboard::startCapture ()
+{
+    if (input != nullptr) return;
+    auto socket = std::make_unique<juce::DatagramSocket> (true);
+    socket->setEnablePortReuse (true);
+    if (! socket->bindToPort (6454))
+    {
+        status.setText (tr ("Art-Net-Port 6454 ist belegt."), juce::dontSendNotification);
+        return;
+    }
+    input = std::move (socket);
+    captured.clear();
+    captureUntil = juce::Time::getMillisecondCounterHiRes() + 1500.0;
+    captureButton.setEnabled (false);
+    status.setText (tr ("Warte auf Art-Net …"), juce::dontSendNotification);
+}
+
+void LightDashboard::pollCapture ()
+{
+    if (input == nullptr) return;
+    const int ownPort = controller.dmx().sourcePort();
+    const auto ownAddresses = juce::IPAddress::getAllAddresses (false);
+    std::uint8_t buffer[600];
+    for (int i = 0; i < 2000 && input->waitUntilReady (true, 0) == 1; ++i)
+    {
+        juce::String ip;
+        int port = 0;
+        const int n = input->read (buffer, sizeof buffer, false, ip, port);
+        if (n <= 0) break;
+        // die eigene Ausgabe nicht wieder aufnehmen
+        if (port == ownPort && ownAddresses.contains (juce::IPAddress (ip))) continue;
+        readArtDmx (buffer, (size_t) n, captured);
+    }
+    if (juce::Time::getMillisecondCounterHiRes() < captureUntil) return;
+
+    input = nullptr;
+    captureButton.setEnabled (true);
+    std::vector<Fixture> fx;
+    {
+        app::ShowController::Guard g (controller.modelLock());
+        fx = controller.workspace().settings.light.fixtures;
+    }
+    auto levels = levelsFromUniverses (fx, captured);
+    if (levels.empty())
+    {
+        status.setText (tr (captured.empty() ? "Kein Art-Net empfangen." : "Empfangene Universen passen nicht zum Patch."), juce::dontSendNotification);
+        return;
+    }
+    addLightCue (tr ("Licht-Cue vom Pult"), std::move (levels));
+    status.setText (tr ("Licht-Cue angelegt."), juce::dontSendNotification);
 }
 
 void LightDashboard::paint (juce::Graphics& g)
@@ -112,7 +226,13 @@ void LightDashboard::resized ()
     auto bar = r.removeFromBottom (32);
     storeButton.setBounds (bar.removeFromLeft (220));
     bar.removeFromLeft (8);
-    blackoutButton.setBounds (bar.removeFromLeft (140));
+    blackoutButton.setBounds (bar.removeFromLeft (120));
+    bar.removeFromLeft (8);
+    gelButton.setBounds (bar.removeFromLeft (130));
+    bar.removeFromLeft (8);
+    captureButton.setBounds (bar.removeFromLeft (210));
+    bar.removeFromLeft (8);
+    status.setBounds (bar);
     r.removeFromBottom (8);
     viewport.setBounds (r);
     const int w = 64;
@@ -136,7 +256,7 @@ LightDashboardWindow::LightDashboardWindow (app::ShowController& c)
     };
     setContentOwned (new Content (c), false);
     setResizable (true, false);
-    centreWithSize (900, 420);
+    centreWithSize (1100, 420);
 }
 
 // ===================================================================== Patch-Editor

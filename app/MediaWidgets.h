@@ -138,11 +138,14 @@ private:
     double xToTime (float x) const;
     float timeToX (double t) const;
     void computePeaks ();
+    double snapped (double t, const juce::ModifierKeys& mods) const;
+    void askMarker (double time);
 
     Inspector& inspector;
     media::AudioDataPtr data;
     std::string file;
     MediaTiming timing;
+    std::vector<std::pair<double, juce::String>> markers; // Zeit, Beschriftung des Ziel-Cues
     std::vector<std::pair<float, float>> peaks;
     media::AudioDataPtr peaksFor;
     int peaksWidth = 0;

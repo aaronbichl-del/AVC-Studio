@@ -2,12 +2,17 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 #pragma once
 
+#include <avc/Gel.h>
+#include <avc/LightCapture.h>
 #include "ShowController.h"
 #include "Theme.h"
 
 namespace avc::ui
 {
 // Fader je Scheinwerfer und Parameter, live auf der DMX-Ausgabe
+// Menü mit den Farbfiltern (Farbfeld + Name)
+void showGelMenu (juce::Component& anchor, std::function<void (const Gel&)> chosen);
+
 class LightDashboard : public juce::Component, private juce::Timer, private juce::ChangeListener
 {
 public:
@@ -21,6 +26,10 @@ private:
     void timerCallback () override;
     void changeListenerCallback (juce::ChangeBroadcaster*) override { rebuild(); }
     void storeAsCue ();
+    void addLightCue (const juce::String& undoName, std::vector<LightLevel> levels);
+    void applyGelToDashboard (const Gel& gel);
+    void startCapture ();
+    void pollCapture ();
 
     struct Strip
     {
@@ -31,7 +40,11 @@ private:
     };
     app::ShowController& controller;
     std::vector<Strip> strips;
-    juce::TextButton storeButton, blackoutButton;
+    juce::TextButton storeButton, blackoutButton, gelButton, captureButton;
+    juce::Label status;
+    std::unique_ptr<juce::DatagramSocket> input; // Art-Net-Aufnahme
+    CapturedUniverses captured;
+    double captureUntil = 0.0;
     juce::Viewport viewport;
     juce::Component content;
     size_t fixtureCount = (size_t) -1;

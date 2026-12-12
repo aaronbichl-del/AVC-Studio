@@ -404,3 +404,13 @@ void PlaybackProgram::devamp (DevampMode mode)
     }
 }
 } // namespace avc
+
+namespace avc
+{
+double MediaTiming::snapToBar (double t) const
+{
+    const double bar = barLength();
+    if (bar <= 0.0) return t;
+    return std::max (0.0, firstBar + std::round ((t - firstBar) / bar) * bar);
+}
+} // namespace avc

@@ -139,6 +139,9 @@ private:
         bool panicking = false;
         double panicEnd = 0.0;
         bool fadeIn = false;
+        double markersUpTo = 0.0;        // Sekunden der Aktion, bis zu denen das Marker-Programm gelaufen ist
+        std::unique_ptr<PlaybackProgram> markerProgram; // Wiedergabeposition für die Cue-Marker
+        std::vector<CueMarker> firedMarkers;            // jeder Marker löst je Start nur einmal aus
         double childEnd = -1e300;       // Gruppe: spätestes Ende eines Kindes (Engine-Zeit)            // Playlist-Crossfade: beim Aktionsstart einblenden
         bool media = false;
         bool didAction = false;         // Aktion tatsächlich ausgeführt (nicht kaputt/deaktiviert)
@@ -158,6 +161,7 @@ private:
     Instance* startInstance (Cue& cue, double at, InstanceId parent, bool force = false);
     void beginAction (Instance& inst, double at);
     void fireContinue (Instance& inst, double at);
+    void fireMarkers (size_t index, double horizon);
     void finishAction (Instance& inst, double at);
     void stopInstance (Instance& inst, double at);
     void pauseInstance (Instance& inst, double at);

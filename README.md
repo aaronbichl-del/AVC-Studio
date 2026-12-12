@@ -89,6 +89,16 @@ und unterstützt ASIO-Audiogeräte.
 - Fehlende Dateien in einem Ordner suchen; Workspace samt Medien in einen Ordner sammeln
 - Doppel-GO-Schutz (einstellbare Mindestzeit zwischen zwei GOs)
 
+### Neu: Wünsche aus der QLab-Community
+
+- **Pegel mehrerer Cues ändern** (Werkzeuge): alle markierten Cues um z. B. +3 dB ändern oder auf einen Wert setzen; Gruppen samt Inhalt
+- **Cue-Marker:** Rechtsklick in die Wellenform (oder Feld „Cue-Marker“, z. B. `0:12 = 5`) startet an dieser Stelle einen Cue, je Start einmal; Schleifen, Devamp und Slice-Sprünge werden berücksichtigt, ein Fade der Rate während der Wiedergabe nicht
+- **Taktraster:** Tempo, Schläge je Takt und erster Takt; Slices, Start/Ende und Marker rasten auf Takte ein (Alt = frei)
+- **Farbfilter:** Lee-/Rosco-Auswahl im Licht-Cue und Licht-Dashboard für RGB-Scheinwerfer (Bildschirm-Näherung, keine Messwerte)
+- **Vom Lichtpult aufnehmen:** Licht-Dashboard liest kurz den Art-Net-Eingang (Port 6454) und legt daraus einen Licht-Cue an
+- **Licht-Dashboard auf dem Tablet:** Adresse der Fernbedienung + `/licht`
+
+
 ## Tastenkürzel
 
 Die Belegung folgt QLab 5 (Strg statt ⌘) und lässt sich unter Einstellungen → Tastenbelegung ändern.

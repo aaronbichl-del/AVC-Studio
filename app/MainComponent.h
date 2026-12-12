@@ -71,6 +71,7 @@ private:
     void groupSelected ();
     void renumberSelected ();
     void loadSelectedToTime ();
+    void adjustSelectedLevels ();
     void movePlayhead (int delta);
     void showContextMenu (const CueId& clicked, juce::Point<int> screenPos);
     void showListMenu (int tabIndex);

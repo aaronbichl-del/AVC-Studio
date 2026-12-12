@@ -35,7 +35,7 @@ namespace cmd
         // Bedienung wie QLab 5 (Tasten siehe getCommandInfo)
         qEditNumber = 0x7000, qEditName, qEditNotes, qEditTarget, qEditPreWait, qEditAction, qEditPostWait, qCycleContinue, qFlag,
         qDeleteNumbers, qMoveUp, qMoveDown, qLoadSelected, qSelectNext, qSelectPrev, qPlayheadNextSeq, qPlayheadPrevSeq,
-        qExpandAll, qCollapseAll, qEditMode, qShowModeOn, qSelectCue, qPlayheadToCue, qLevelsFromTarget, qGeometryFromTarget,
+        qExpandAll, qCollapseAll, qEditMode, qShowModeOn, qSelectCue, qPlayheadToCue, qLevelsFromTarget, qGeometryFromTarget, qAdjustLevels,
         qToggleInspector, qToggleSidebar, qPanicSelected, qSliceNext, qSlicePrev, qSimpleMode, qColumns, qPreflight, qShowLogs, qExportSheet, qRehearsalNote, qRehearsalNotes, qLoudness, qRehearseFrom, qVideoPreview, qToggleLoop, qSchedule, qMacros, qCrashReports
     };
 
@@ -515,7 +515,7 @@ void MainComponent::getAllCommands (juce::Array<juce::CommandID>& c)
                   viewSettings, viewStatus, viewOutputs, viewShowMode, viewFollowPlayhead,
                   qEditNumber, qEditName, qEditNotes, qEditTarget, qEditPreWait, qEditAction, qEditPostWait, qCycleContinue, qFlag,
                   qDeleteNumbers, qMoveUp, qMoveDown, qLoadSelected, qSelectNext, qSelectPrev, qPlayheadNextSeq, qPlayheadPrevSeq,
-                  qExpandAll, qCollapseAll, qEditMode, qShowModeOn, qSelectCue, qPlayheadToCue, qLevelsFromTarget, qGeometryFromTarget,
+                  qExpandAll, qCollapseAll, qEditMode, qShowModeOn, qSelectCue, qPlayheadToCue, qAdjustLevels, qLevelsFromTarget, qGeometryFromTarget,
                   qToggleInspector, qToggleSidebar, qPanicSelected, qSliceNext, qSlicePrev, qSimpleMode, qColumns, qPreflight, qShowLogs, qExportSheet, qRehearsalNote, qRehearsalNotes, qLoudness, qRehearseFrom, qVideoPreview, qToggleLoop, qSchedule, qMacros, qCrashReports });
 }
 
@@ -661,6 +661,7 @@ void MainComponent::getCommandInfo (juce::CommandID id, juce::ApplicationCommand
         case qToggleSidebar: set ("Listen und laufende Cues", "Fenster"); info.setTicked (! sidebarHidden); info.addDefaultKeypress ('l', ctrl); break;
         case qColumns: set ("Spalten…", "Fenster"); break;
         case qShowLogs: set ("Show-Protokolle öffnen", "Datei"); break;
+        case qAdjustLevels: set ("Pegel der markierten Cues ändern …", "Werkzeuge", edit && sel); break;
         case qLoudness: set ("Lautheit angleichen (LUFS) …", "Werkzeuge", edit); break;
         case qRehearseFrom: set ("Ab hier proben (Zustand herstellen)", "Wiedergabe", sel); info.addDefaultKeypress ('g', ctrl | shift); break;
         case qVideoPreview: set ("Video-Vorschau", "Fenster"); info.setTicked (! previewHidden); info.addDefaultKeypress ('p', ctrl | alt); break;
@@ -909,6 +910,7 @@ bool MainComponent::perform (const InvocationInfo& info)
             break;
         }
         case qRehearsalNote: askRehearsalNote (controller, selection.list); break;
+        case qAdjustLevels: adjustSelectedLevels(); break;
         case qLoudness: runLoudnessMatch (controller, topLevelSelection()); break;
         case qRehearseFrom:
             if (! selection.primary().empty()) controller.rehearseFrom (selection.primary());
@@ -1108,7 +1110,7 @@ juce::PopupMenu MainComponent::getMenuForIndex (int index, const juce::String&)
             m.addSeparator(); add (playheadUp); add (playheadDown); add (qPlayheadNextSeq); add (qPlayheadPrevSeq); add (qPlayheadToCue);
             break;
         case 4:
-            add (qPreflight); add (qRehearsalNote); add (qLoudness); add (toolsLauncher); m.addSeparator(); add (qSchedule); add (qMacros); m.addSeparator(); add (toolsRecord); add (toolsRevertFade); m.addSeparator(); add (toolsJumpToTarget); add (toolsHighlightRelated); add (qLevelsFromTarget); add (qGeometryFromTarget); m.addSeparator(); add (toolsMakeTemplate); add (toolsClearTemplate); m.addSeparator(); add (toolsStreamDeck); add (qCrashReports);
+            add (qPreflight); add (qRehearsalNote); add (qAdjustLevels); add (qLoudness); add (toolsLauncher); m.addSeparator(); add (qSchedule); add (qMacros); m.addSeparator(); add (toolsRecord); add (toolsRevertFade); m.addSeparator(); add (toolsJumpToTarget); add (toolsHighlightRelated); add (qLevelsFromTarget); add (qGeometryFromTarget); m.addSeparator(); add (toolsMakeTemplate); add (toolsClearTemplate); m.addSeparator(); add (toolsStreamDeck); add (qCrashReports);
             break;
         case 5:
             add (viewSettings); add (viewStatus); add (viewDashboard); add (viewOverrides); add (viewTimecode); m.addSeparator();
@@ -1572,6 +1574,37 @@ void MainComponent::loadSelectedToTime ()
         double t;
         if (r == 1 && parseTime (w->getTextEditorContents ("time"), t) && std::isfinite (t))
             controller.loadCue (id, t);
+    }), true);
+}
+
+void MainComponent::adjustSelectedLevels ()
+{
+    const auto ids = selection.cues();
+    if (ids.empty() || controller.showMode) return;
+    auto* w = new juce::AlertWindow (tr ("Pegel der markierten Cues ändern"),
+                                     tr ("Wert in dB. „Ändern um“ addiert (z. B. +3 oder -6), „Setzen auf“ überschreibt. Gruppen zählen mit ihrem Inhalt."),
+                                     juce::MessageBoxIconType::NoIcon);
+    w->addTextEditor ("db", "+3", "dB");
+    w->addButton (tr ("Ändern um"), 1, juce::KeyPress (juce::KeyPress::returnKey));
+    w->addButton (tr ("Setzen auf"), 2);
+    w->addButton (tr ("Abbrechen"), 0, juce::KeyPress (juce::KeyPress::escapeKey));
+    w->enterModalState (true, juce::ModalCallbackFunction::create ([this, w, ids] (int r)
+    {
+        const auto text = w->getTextEditorContents ("db").trim().replaceCharacter (',', '.');
+        if (r == 0) return;
+        if (text.isEmpty() || ! text.containsOnly ("+-.0123456789") || ! text.containsAnyOf ("0123456789"))
+        {
+            juce::AlertWindow::showMessageBoxAsync (juce::MessageBoxIconType::WarningIcon, tr ("Pegel ändern"), tr ("Bitte eine Zahl in dB eingeben."));
+            return;
+        }
+        const double db = text.getDoubleValue();
+        controller.edit (tr ("Pegel ändern"), [ids, db, r] (Workspace& ws)
+        {
+            std::vector<Cue*> cues;
+            for (auto& id : ids)
+                if (Cue* c = ws.find (id)) cues.push_back (c);
+            adjustLevels (cues, db, r == 1);
+        });
     }), true);
 }
 

@@ -9,6 +9,8 @@
 
 #include <avc/Avantis.h>
 #include <avc/CueTools.h>
+#include "LightViews.h"
+#include <avc/Gel.h>
 #include <avc/LightCommand.h>
 #include <avc/ObjectAudio.h>
 #include <video/CameraSource.h>
@@ -695,6 +697,14 @@ void Inspector::buildLight (PropPage& p)
         cl->setText (r.ok() ? juce::String ((int) count) + tr (" Werte  ·  Beispiel: 1-4 @ 50   |   Front rot = 100   |   alle @ 0")
                             : juce::String::fromUTF8 (r.error.c_str()), juce::dontSendNotification);
     }));
+    auto gelButton = std::make_unique<juce::TextButton> (tr ("Farbfilter wählen …"));
+    auto* gb = gelButton.get();
+    gb->onClick = [this, gb]
+    {
+        juce::Component::SafePointer<Inspector> safe (this);
+        showGelMenu (*gb, [safe] (const Gel& gel) { if (safe != nullptr) safe->applyGelToCues (gel); });
+    };
+    p.add (std::make_unique<CustomProp> (tr ("Farbe"), std::move (gelButton), 32));
     p.add (std::make_unique<TextProp> (tr ("Fadezeit"),
         [this] { return formatTime (read<double> ([] (const Cue& c) { return c.light.fadeTime; })); },
         [this] (const juce::String& t) { double v; if (! parseTime (t, v) || ! std::isfinite (v) || v < 0) return false; write (tr ("Fadezeit ändern"), [v] (Cue& c) { c.light.fadeTime = v; }, nullptr); return true; }));
@@ -702,6 +712,20 @@ void Inspector::buildLight (PropPage& p)
         [this] { const auto fc = read<FadeCurve> ([] (const Cue& c) { return c.light.curve; }); return fc == FadeCurve::Linear ? 0 : fc == FadeCurve::SCurve ? 1 : fc == FadeCurve::Sharp ? 2 : 3; },
         [this] (int i) { const FadeCurve fc = i == 0 ? FadeCurve::Linear : i == 1 ? FadeCurve::SCurve : i == 2 ? FadeCurve::Sharp : FadeCurve::Slow;
                          write (tr ("Kurve ändern"), [fc] (Cue& c) { c.light.curve = fc; }, nullptr); }));
+}
+
+void Inspector::applyGelToCues (const Gel& gel)
+{
+    std::vector<Fixture> fx;
+    {
+        app::ShowController::Guard g (controller.modelLock());
+        fx = controller.workspace().settings.light.fixtures;
+    }
+    write (tr ("Farbfilter anwenden"), [fx, &gel] (Cue& c)
+    {
+        if (c.type != CueType::Light || applyGel (c.light.levels, fx, gel) == 0) return;
+        c.light.command = lightLevelsToCommand (c.light.levels, fx);
+    }, nullptr);
 }
 
 void Inspector::fadeFromTarget (bool levels)
@@ -1334,6 +1358,72 @@ void Inspector::buildTiming (PropPage& p, bool video)
             double v;
             if (! parseNumber (t, v) || v < 0.03 || v > 33.0) return false;
             write (tr ("Rate ändern"), [timingOf, v] (Cue& c) { timingOf (c).rate = v; }, nullptr);
+            return true;
+        }));
+    p.add (std::make_unique<TextProp> (tr ("Tempo (BPM)"),
+        [this, ctimingOf] { const double v = read<double> ([ctimingOf] (const Cue& c) { return ctimingOf (c).bpm; }); return v > 0 ? num (v, 2) : juce::String (tr ("aus")); },
+        [this, timingOf] (const juce::String& t)
+        {
+            double v = 0.0;
+            if (t.trim().isNotEmpty() && t.trim() != "aus" && (! parseNumber (t, v) || v < 20.0 || v > 400.0)) return false;
+            write (tr ("Tempo ändern"), [timingOf, v] (Cue& c) { timingOf (c).bpm = v; }, nullptr);
+            return true;
+        }));
+    p.add (std::make_unique<TextProp> (tr ("Schläge je Takt"),
+        [this, ctimingOf] { return juce::String (read<int> ([ctimingOf] (const Cue& c) { return ctimingOf (c).beatsPerBar; })); },
+        [this, timingOf] (const juce::String& t)
+        {
+            const int v = t.trim().getIntValue();
+            if (v < 1 || v > 16) return false;
+            write (tr ("Taktart ändern"), [timingOf, v] (Cue& c) { timingOf (c).beatsPerBar = v; }, nullptr);
+            return true;
+        }));
+    p.add (std::make_unique<TextProp> (tr ("Erster Takt"),
+        [this, ctimingOf] { return formatTime (read<double> ([ctimingOf] (const Cue& c) { return ctimingOf (c).firstBar; })); },
+        [this, timingOf] (const juce::String& t)
+        {
+            double v;
+            if (! parseTime (t, v) || ! std::isfinite (v) || v < 0) return false;
+            write (tr ("Ersten Takt ändern"), [timingOf, v] (Cue& c) { timingOf (c).firstBar = v; }, nullptr);
+            return true;
+        }));
+    p.add (std::make_unique<TextProp> (tr ("Cue-Marker"),
+        [this]
+        {
+            app::ShowController::Guard g (controller.modelLock());
+            const auto& w = controller.workspace();
+            juce::StringArray a;
+            if (const Cue* c = w.find (cueId))
+                for (auto& m : c->markers)
+                {
+                    const Cue* t = w.find (m.target);
+                    a.add (formatTime (m.time) + " = " + juce::String::fromUTF8 (t == nullptr ? "?" : t->number.empty() ? t->id.c_str() : t->number.c_str()));
+                }
+            return a.joinIntoString ("; ");
+        },
+        [this] (const juce::String& text)
+        {
+            // „Zeit = Cue-Nummer“, getrennt mit Strichpunkt
+            juce::StringArray parts;
+            parts.addTokens (text, ";", "");
+            std::vector<CueMarker> marks;
+            {
+                app::ShowController::Guard g (controller.modelLock());
+                const auto& w = controller.workspace();
+                for (auto& s : parts)
+                {
+                    if (s.trim().isEmpty()) continue;
+                    double v;
+                    const auto key = s.fromFirstOccurrenceOf ("=", false, false).trim().toStdString();
+                    if (! s.contains ("=") || ! parseTime (s.upToFirstOccurrenceOf ("=", false, false), v) || ! std::isfinite (v) || v < 0) return false;
+                    const Cue* t = w.find (key);
+                    if (t == nullptr) t = w.findByNumber (key);
+                    if (t == nullptr || t->id == cueId) return false;
+                    marks.push_back ({ v, t->id });
+                }
+            }
+            std::stable_sort (marks.begin(), marks.end(), [] (const CueMarker& a, const CueMarker& b) { return a.time < b.time; });
+            write (tr ("Cue-Marker ändern"), [marks] (Cue& c) { c.markers = marks; }, nullptr);
             return true;
         }));
     p.add (std::make_unique<TextProp> (tr ("Slice-Wiederh."),

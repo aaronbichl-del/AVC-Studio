@@ -26,6 +26,11 @@ enum PropertyGroup : unsigned
 // Überträgt die gewählten Eigenschaften (nur solche, die der Zieltyp kennt). Gibt zurück, ob sich etwas geändert hat.
 bool pasteCueProperties (const Cue& src, Cue& dst, unsigned groups);
 
+// Pegel von Audio-, Video- und Mikrofon-Cues ändern (Gruppen samt Kindern, jeder Cue einmal).
+// relative: db addieren (stumme Cues bleiben stumm), sonst db setzen. Begrenzt auf +12 dB.
+// Gibt die Zahl der geänderten Cues zurück.
+int adjustLevels (const std::vector<Cue*>& cues, double db, bool relative);
+
 // Aktueller (eigener) Wert eines Parameters – Grundlage für „Fade-Aktion zurücknehmen“ und „vom Ziel übernehmen“
 double cueParamValue (const Cue& c, const ParamId& p);
 

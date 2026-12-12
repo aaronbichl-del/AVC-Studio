@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 #pragma once
 
+#include <avc/Gel.h>
 #include "Props.h"
 #include "Selection.h"
 #include "ShowController.h"
@@ -38,6 +39,7 @@ public:
     // Ändert den aktuellen Cue – bei allSelected alle ausgewählten Cues gleichen Typs
     void write (const juce::String& label, const std::function<void (Cue&)>& fn, const void* mergeKey, bool allSelected = true);
     // Fade-Cue: Pegel bzw. Geometrie vom Ziel übernehmen (Strg+Umschalt+T wie in QLab)
+    void applyGelToCues (const Gel& gel);
     void fadeFromTarget (bool levels);
 
 private:

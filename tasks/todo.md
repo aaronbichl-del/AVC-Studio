@@ -304,3 +304,16 @@ Reihenfolge: kleine Lücken zuerst, je Punkt Test + CI-Prüfung, dann Download-O
 ## Super Rack aus der Show-Verbindung entfernt (12.12.2026)
 - [x] Cue → „Pult-Szene (Avantis)“: einzelner Netzwerk-Cue, Feld „Avantis-Szene“
 - [ ] Push auf main, CI-Lauf prüfen
+
+## Sechs Wünsche aus der QLab-Community (12.12.2026)
+- [x] 6 Pegel aller markierten Cues ändern (relativ oder fest), Gruppen samt Kindern
+- [x] 5 Cue-Marker: Zeitpunkt in der Datei startet einen Cue (erster Durchlauf); in der Wellenform und als Textfeld
+- [x] 4 Taktraster: BPM, Schläge je Takt, erster Takt; Slices und Marker rasten auf Takte ein
+- [x] 3 Farbfilter (Lee/Rosco, genähert) für RGB-Scheinwerfer im Licht-Cue
+- [x] 2 Licht-Dashboard im Browser (/licht)
+- [x] 1 Licht-Cue aus Art-Net-Eingang aufnehmen (eigene Pakete werden ignoriert)
+- [ ] Push, CI, Setup im Chat
+
+Überprüfung: 68 Kern-Testfälle (ASan/UBSan) und 46 Medien-Testfälle grün; in der App unter Xvfb geprüft: Marker startet Licht-Cue nach 8 s,
+Marker per Rechtsklick (rastet auf den Takt), Aufnahme aus Art-Net-Testpaketen, Farbfilter im Inspector und Dashboard, /licht im Browser, Pegel +3 dB.
+Nicht geprüft: echtes Lichtpult, echtes Tablet, Windows-Laufzeit.

@@ -2,6 +2,8 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 #define DOCTEST_CONFIG_IMPLEMENT_WITH_MAIN
 #include <avc/Avantis.h>
+#include <avc/Gel.h>
+#include <avc/LightCapture.h>
 #include <doctest/doctest.h>
 
 #include "avc/Engine.h"
@@ -2010,4 +2012,128 @@ TEST_CASE ("Avantis: Szene als Bankwahl und Programmwechsel")
     CHECK (r->settings.networkPatches.back().avantis);
     CHECK (r->settings.networkPatches.back().midiChannel == 3);
     CHECK_FALSE (r->settings.networkPatches.front().avantis);
+}
+
+TEST_CASE ("Taktraster")
+{
+    MediaTiming t;
+    t.fileDuration = 60.0;
+    CHECK (t.snapToBar (5.3) == doctest::Approx (5.3));
+    t.bpm = 120.0; // Takt = 2 s
+    t.firstBar = 0.5;
+    CHECK (t.snapToBar (5.3) == doctest::Approx (4.5));
+    CHECK (t.snapToBar (5.6) == doctest::Approx (6.5));
+    CHECK (t.snapToBar (0.0) == doctest::Approx (0.5).epsilon (1.0));
+}
+
+TEST_CASE ("Cue-Marker starten ihren Cue beim ersten Durchlauf")
+{
+    Rig r;
+    Cue* audio = add (r.list, CueType::Audio, "1");
+    audio->audio.timing.fileDuration = 10.0;
+    Cue* wait = add (r.list, CueType::Wait, "2");
+    audio->markers.push_back ({ 3.0, wait->id });
+    audio->markers.push_back ({ 1.0, audio->id }); // auf sich selbst: wird ignoriert
+    r.go ();
+    r.run (2.5);
+    CHECK_FALSE (r.e().isActive (*wait));
+    r.run (3.5);
+    CHECK (r.e().isActive (*wait));
+
+    auto w = std::make_unique<Workspace>();
+    auto c = makeCue (CueType::Audio);
+    c->markers = { { 3.5, "abc" } };
+    c->audio.timing.bpm = 90.0;
+    c->audio.timing.beatsPerBar = 3;
+    w->lists.front()->addChild (std::move (c));
+    auto copy = std::make_unique<Workspace> (false);
+    std::string err;
+    REQUIRE (copy->fromJson (w->toJson(), err));
+    const Cue& back = *copy->lists.front()->children.back();
+    CHECK (back.markers == std::vector<CueMarker> { { 3.5, "abc" } });
+    CHECK (back.audio.timing.bpm == doctest::Approx (90.0));
+    CHECK (back.audio.timing.beatsPerBar == 3);
+    CHECK (back.clone (true)->markers == back.markers);
+}
+
+TEST_CASE ("Pegel mehrerer Cues ändern")
+{
+    auto group = makeCue (CueType::Group);
+    Cue* a = group->addChild (makeCue (CueType::Audio));
+    Cue* v = group->addChild (makeCue (CueType::Video));
+    group->addChild (makeCue (CueType::Memo));
+    a->audio.mainDb = -6.0;
+    v->video.mainDb = kSilentDb;
+    CHECK (adjustLevels ({ group.get(), a }, 3.0, true) == 1); // stumm bleibt stumm, a nur einmal
+    CHECK (a->audio.mainDb == doctest::Approx (-3.0));
+    CHECK (adjustLevels ({ group.get() }, 40.0, false) == 2);
+    CHECK (a->audio.mainDb == doctest::Approx (12.0));
+    CHECK (v->video.mainDb == doctest::Approx (12.0));
+}
+
+TEST_CASE ("Licht: ArtDmx aufnehmen und Farbfilter anwenden")
+{
+    std::vector<std::uint8_t> p (18 + 4, 0);
+    std::memcpy (p.data(), "Art-Net", 8);
+    p[9] = 0x50; p[14] = 1; p[17] = 4;
+    p[18] = 255; p[19] = 128; p[20] = 0; p[21] = 51;
+    CapturedUniverses u;
+    CHECK (readArtDmx (p.data(), p.size(), u));
+    CHECK_FALSE (readArtDmx (p.data(), 10, u));
+    p[9] = 0x20;
+    CHECK_FALSE (readArtDmx (p.data(), p.size(), u));
+
+    Fixture rgb;
+    rgb.name = "1"; rgb.universe = 1; rgb.address = 1;
+    rgb.channels = { "red", "green", "blue", "white" };
+    Fixture other;
+    other.universe = 2;
+    const auto levels = levelsFromUniverses ({ rgb, other }, u);
+    REQUIRE (levels.size() == 4);
+    CHECK (levels[0].value == doctest::Approx (100.0));
+    CHECK (levels[1].value == doctest::Approx (50.2));
+    CHECK (levels[3].value == doctest::Approx (20.0));
+
+    std::vector<LightLevel> l;
+    CHECK (applyGel (l, { rgb, other }, kGels[3]) == 1);
+    REQUIRE (l.size() == 4);
+    CHECK (l[0].value == doctest::Approx (89.0));
+    CHECK (l[3].value == doctest::Approx (0.0));
+    CHECK (applyGel (l, { rgb, other }, kGels[0]) == 1);
+    CHECK (l.size() == 4);
+    CHECK (l[3].value == doctest::Approx (100.0));
+}
+
+TEST_CASE ("Cue-Marker folgen Schleifen, Überblendung und Devamp")
+{
+    Rig r;
+    Cue* audio = add (r.list, CueType::Audio, "1");
+    audio->audio.timing.fileDuration = 10.0;
+    audio->audio.timing.sliceMarkers = { 2.0 };
+    audio->audio.timing.sliceCounts = { -1, 1 };   // Endlosschleife über die ersten 2 s
+    Cue* wait = add (r.list, CueType::Wait, "2");
+    wait->control.waitDuration = 30.0;
+    audio->markers.push_back ({ 3.0, wait->id });
+    r.go ();
+    r.run (7.0);
+    CHECK_FALSE (r.e().isActive (*wait));
+    r.e().devampCue (audio->id, DevampMode::NextSlice, r.now);
+    r.run (8.5); // laufender Durchgang endet bei 8 s, Marker bei 9 s
+    CHECK_FALSE (r.e().isActive (*wait));
+    r.run (9.5);
+    CHECK (r.e().isActive (*wait));
+
+    Rig x;
+    Cue* loop = add (x.list, CueType::Audio, "1");
+    loop->audio.timing.fileDuration = 10.0;
+    loop->audio.timing.sliceMarkers = { 4.0 };
+    loop->audio.timing.sliceCounts = { 3, 1 };
+    loop->audio.timing.loopCrossfade = 1.0;        // 3 Durchgänge dauern 4 + 3 + 3 = 10 s
+    Cue* w2 = add (x.list, CueType::Wait, "2");
+    loop->markers.push_back ({ 5.0, w2->id });
+    x.go ();
+    x.run (10.5);
+    CHECK_FALSE (x.e().isActive (*w2));
+    x.run (11.5);
+    CHECK (x.e().isActive (*w2));
 }

@@ -101,6 +101,7 @@ DmxEngine::DmxEngine (const EngineClock* c, bool startSender) : clock (c)
     if (startSender)
     {
         socket = std::make_unique<juce::DatagramSocket> (true);
+        socket->bindToPort (0);
         sender = std::make_unique<DmxSenderThread> (*this);
         sender->startThread (juce::Thread::Priority::high);
     }

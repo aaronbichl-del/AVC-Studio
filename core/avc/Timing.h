@@ -128,6 +128,15 @@ struct MediaTiming
     double rate = 1.0;
     double loopCrossfade = 0.0; // Überblendzeit am Loop-Punkt (Dateisekunden; 0 = harter Sprung)
 
+    // Taktraster zum Setzen von Slices und Markern (bpm 0 = aus)
+    double bpm = 0.0;
+    int beatsPerBar = 4;
+    double firstBar = 0.0;      // Dateisekunde, an der ein Takt beginnt
+
+    double barLength () const { return bpm > 0.0 && beatsPerBar > 0 ? 60.0 / bpm * beatsPerBar : 0.0; }
+    // nächster Taktanfang (ohne Raster unverändert)
+    double snapToBar (double t) const;
+
     double effectiveEnd () const;
     // Dauer der Aktion in Sekunden (Echtzeit, Rate berücksichtigt); kInfinite bei Endlosschleifen
     double actionDuration () const;

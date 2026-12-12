@@ -246,3 +246,32 @@ bool wallClockDue (const Cue& c, double prev, double now, int weekday)
     return c.wallClockTrigger > prev && c.wallClockTrigger <= now;
 }
 } // namespace avc
+
+namespace avc
+{
+namespace
+{
+    void collectCues (Cue* c, std::vector<Cue*>& out)
+    {
+        if (std::find (out.begin(), out.end(), c) == out.end()) out.push_back (c);
+        for (auto& child : c->children) collectCues (child.get(), out);
+    }
+}
+
+int adjustLevels (const std::vector<Cue*>& cues, double db, bool relative)
+{
+    std::vector<Cue*> all;
+    for (Cue* c : cues) collectCues (c, all);
+    int changed = 0;
+    for (Cue* c : all)
+    {
+        double* level = c->type == CueType::Audio ? &c->audio.mainDb
+                      : c->type == CueType::Video ? &c->video.mainDb
+                      : c->type == CueType::Mic ? &c->mic.mainDb : nullptr;
+        if (level == nullptr) continue;
+        const double next = std::min (12.0, relative ? *level + db : db);
+        if (next != *level) { *level = next; ++changed; }
+    }
+    return changed;
+}
+} // namespace avc

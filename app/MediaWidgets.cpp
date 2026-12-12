@@ -573,6 +573,13 @@ void WaveformView::reload ()
         if (c == nullptr) return;
         file = c->type == CueType::Video ? c->video.file : c->audio.file;
         timing = c->type == CueType::Video ? c->video.timing : c->audio.timing;
+        markers.clear();
+        for (auto& m : c->markers)
+        {
+            const Cue* t = inspector.controller.workspace().find (m.target);
+            markers.emplace_back (m.time, t == nullptr ? juce::String ("?")
+                                                       : juce::String::fromUTF8 (t->number.empty() ? t->displayName().c_str() : t->number.c_str()));
+        }
     }
     repaint();
 }
@@ -659,8 +666,27 @@ void WaveformView::paint (juce::Graphics& g)
     g.fillRect (xs - 1.0f, 0.0f, 2.0f, r.getHeight());
     g.setColour (colours::panic);
     g.fillRect (xe - 1.0f, 0.0f, 2.0f, r.getHeight());
-    // Slices
+    // Taktraster
+    if (const double bar = timing.barLength(); bar > 0.0 && timeToX (bar) - timeToX (0.0) >= 5.0f)
+    {
+        g.setColour (colours::text.withAlpha (0.18f));
+        double t = std::fmod (timing.firstBar, bar);
+        for (; t < timing.fileDuration; t += bar)
+            g.fillRect (timeToX (t), 0.0f, 1.0f, r.getHeight());
+    }
+    // Cue-Marker (unten, mit Nummer des Ziels)
     g.setFont (uiFont (11.0f, true));
+    for (auto& [time, label] : markers)
+    {
+        const float x = timeToX (time);
+        g.setColour (colours::running);
+        g.fillRect (x - 0.5f, 0.0f, 1.0f, r.getHeight());
+        juce::Path flag;
+        flag.addTriangle (x, r.getHeight() - 14.0f, x + 9.0f, r.getHeight() - 9.0f, x, r.getHeight() - 4.0f);
+        g.fillPath (flag);
+        g.drawText (label, juce::Rectangle<float> (x + 11.0f, r.getHeight() - 16.0f, 60.0f, 14.0f), juce::Justification::centredLeft);
+    }
+    // Slices
     double prev = timing.startTime;
     for (size_t i = 0; i <= timing.sliceMarkers.size(); ++i)
     {
@@ -726,6 +752,16 @@ void WaveformView::mouseDown (const juce::MouseEvent& e)
     auto near = [&] (double t) { return std::abs (timeToX (t) - x) < 6.0f; };
     if (e.mods.isPopupMenu())
     {
+        for (size_t i = 0; i < markers.size(); ++i)
+            if (near (markers[i].first))
+            {
+                inspector.write (tr ("Cue-Marker entfernen"), [i] (Cue& c)
+                {
+                    if (i < c.markers.size()) c.markers.erase (c.markers.begin() + (long) i);
+                }, nullptr, false);
+                reload();
+                return;
+            }
         for (size_t i = 0; i < timing.sliceMarkers.size(); ++i)
             if (near (timing.sliceMarkers[i]))
             {
@@ -737,6 +773,8 @@ void WaveformView::mouseDown (const juce::MouseEvent& e)
                 }, nullptr, false);
                 return;
             }
+        const double free = xToTime (x), bar = snapped (free, e.mods);
+        askMarker (bar >= timing.startTime && bar < timing.effectiveEnd() ? bar : free);
         return;
     }
     if (near (timing.startTime)) dragging = 1;
@@ -746,10 +784,44 @@ void WaveformView::mouseDown (const juce::MouseEvent& e)
             if (near (timing.sliceMarkers[i])) dragging = 3 + (int) i;
 }
 
+// Mit Taktraster auf den nächsten Taktanfang; Alt hält die freie Position
+double WaveformView::snapped (double t, const juce::ModifierKeys& mods) const
+{
+    return mods.isAltDown() ? t : std::min (timing.snapToBar (t), timing.fileDuration);
+}
+
+// Rechtsklick in die Wellenform: Marker, der an dieser Stelle einen Cue startet
+void WaveformView::askMarker (double time)
+{
+    auto* w = new juce::AlertWindow (tr ("Cue-Marker bei ") + formatTime (time),
+                                     tr ("Welcher Cue soll an dieser Stelle starten? (Cue-Nummer)"), juce::MessageBoxIconType::NoIcon);
+    w->addTextEditor ("cue", "", tr ("Cue"));
+    w->addButton (tr ("Setzen"), 1, juce::KeyPress (juce::KeyPress::returnKey));
+    w->addButton (tr ("Abbrechen"), 0, juce::KeyPress (juce::KeyPress::escapeKey));
+    juce::Component::SafePointer<WaveformView> safe (this);
+    w->enterModalState (true, juce::ModalCallbackFunction::create ([safe, w, time, id = inspector.cueId] (int result)
+    {
+        if (result != 1 || safe == nullptr || safe->inspector.cueId != id) return;
+        CueId target;
+        {
+            app::ShowController::Guard g (safe->inspector.controller.modelLock());
+            if (const Cue* t = safe->inspector.controller.workspace().findByNumber (w->getTextEditorContents ("cue").trim().toStdString()))
+                target = t->id;
+        }
+        if (target.empty() || target == id)
+        {
+            juce::AlertWindow::showMessageBoxAsync (juce::MessageBoxIconType::WarningIcon, tr ("Cue-Marker"), tr ("Diesen Cue gibt es nicht."));
+            return;
+        }
+        safe->inspector.write (tr ("Cue-Marker setzen"), [time, target] (Cue& c) { c.markers.push_back ({ time, target }); }, nullptr, false);
+        safe->reload();
+    }), true);
+}
+
 void WaveformView::mouseDrag (const juce::MouseEvent& e)
 {
     if (dragging == 0) return;
-    const double t = xToTime ((float) e.x);
+    const double t = snapped (xToTime ((float) e.x), e.mods);
     const int which = dragging;
     inspector.write (tr ("Zeitmarke verschieben"), [which, t] (Cue& c)
     {
@@ -770,7 +842,7 @@ void WaveformView::mouseUp (const juce::MouseEvent&) { dragging = 0; }
 void WaveformView::mouseDoubleClick (const juce::MouseEvent& e)
 {
     if (inspector.controller.showMode) return;
-    const double t = xToTime ((float) e.x);
+    const double t = snapped (xToTime ((float) e.x), e.mods);
     inspector.write (tr ("Slice hinzufügen"), [t] (Cue& c)
     {
         auto& tm = c.type == CueType::Video ? c.video.timing : c.audio.timing;
