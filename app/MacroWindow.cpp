@@ -160,7 +160,9 @@ public:
         controller.edit (tr ("Macro entfernen"), [id] (Workspace& w)
         {
             auto& ms = w.settings.macros;
-            ms.erase (std::remove_if (ms.begin(), ms.end(), [&] (const Macro& m) { return m.id == id; }), ms.end());
+            std::vector<Macro> keep;
+            for (auto& m : ms) if (m.id != id) keep.push_back (m);
+            ms = keep;
             // Spielplan-Verweise lösen
             for (auto& e : w.settings.schedule)
             {
@@ -192,8 +194,11 @@ public:
         change (tr ("Cues zum Macro hinzufügen"), [ids] (Macro& m)
         {
             for (auto& id : ids)
-                if (std::none_of (m.steps.begin(), m.steps.end(), [&] (const MacroStep& s) { return s.cue == id; }))
-                    m.steps.push_back ({ id, false });
+            {
+                bool known = false;
+                for (auto& st : m.steps) known = known || st.cue == id;
+                if (! known) m.steps.push_back ({ id, false });
+            }
         });
     }
 
@@ -355,7 +360,9 @@ public:
             if (x >= delLeft)
                 owner.change (tr ("Cue aus Macro entfernen"), [id] (Macro& mm)
                 {
-                    mm.steps.erase (std::remove_if (mm.steps.begin(), mm.steps.end(), [&] (const MacroStep& s) { return s.cue == id; }), mm.steps.end());
+                    std::vector<MacroStep> keep;
+                    for (auto& st : mm.steps) if (st.cue != id) keep.push_back (st);
+                    mm.steps = keep;
                 });
             else if (x >= skipLeft)
                 owner.change (tr ("Cue auslassen"), [id] (Macro& mm) { for (auto& s : mm.steps) if (s.cue == id) s.play = false; });
