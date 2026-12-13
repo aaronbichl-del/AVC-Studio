@@ -117,6 +117,7 @@ private:
     std::vector<std::unique_ptr<icons::IconButton>> cueButtons;
     icons::IconButton outputsButton { "Video-Ausgabe", icons::Icon::Monitor },
                       showModeButton { "Show-Modus", icons::Icon::Lock },
+                      remoteButton { "Fernbedienung", icons::Icon::Network },
                       settingsButton { "Einstellungen", icons::Icon::Settings },
                       loopButton { "Loop", icons::Icon::Loop };
     // Loop der Auswahl: −1 = kein wiederholbarer Cue gewählt, 0 = aus, 1 = endlos

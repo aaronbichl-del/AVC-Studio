@@ -170,6 +170,9 @@ MainComponent::MainComponent (app::ShowController& c, juce::ApplicationCommandMa
     }
     outputsButton.label = tr ("Video-Ausgabe");
     outputsButton.onClick = [this] { commands.invokeDirectly (cmd::viewOutputs, true); };
+    remoteButton.label = tr ("Fernbedienung");
+    remoteButton.onClick = [this] { commands.invokeDirectly (cmd::qRemote, true); };
+    remoteButton.tooltipText = [] { return tr ("Fernbedienung: Show mit Handy oder Tablet im Browser bedienen – Schalter, Adresse und QR-Code. Leuchtet orange, wenn sie an ist."); };
     showModeButton.label = tr ("Show-Modus");
     showModeButton.onClick = [this] { commands.invokeDirectly (cmd::viewShowMode, true); };
     outputsButton.tooltipText = tipFor (cmd::viewOutputs, tr ("Video-Ausgänge aller Stages ein- oder ausblenden"));
@@ -181,7 +184,7 @@ MainComponent::MainComponent (app::ShowController& c, juce::ApplicationCommandMa
     loopButton.tooltipText = tipFor (cmd::qToggleLoop, tr ("Loop: gewählte Audio-, Video- und MIDI-Datei-Cues endlos wiederholen "
                                                             "(Playlist-Gruppen: Liste wiederholen). Leuchtet orange, wenn der Loop an ist.\n"
                                                             "Beenden während der Wiedergabe: Devamp-Cue oder Stopp; Anzahl der Durchläufe im Reiter „Zeit & Loops“."));
-    for (auto* b : { &outputsButton, &showModeButton, &settingsButton, &loopButton })
+    for (auto* b : { &outputsButton, &remoteButton, &showModeButton, &settingsButton, &loopButton })
     {
         b->setWantsKeyboardFocus (false);
         addAndMakeVisible (*b);
@@ -283,6 +286,8 @@ void MainComponent::resized ()
     settingsButton.setBounds (bar.removeFromRight (36));
     bar.removeFromRight (6);
     showModeButton.setBounds (bar.removeFromRight (132));
+    bar.removeFromRight (6);
+    remoteButton.setBounds (bar.removeFromRight (148));
     bar.removeFromRight (6);
     outputsButton.setBounds (bar.removeFromRight (148));
     bar.removeFromRight (16);
@@ -466,6 +471,7 @@ void MainComponent::timerCallback ()
     }
     outputsButton.setToggleState (controller.stages().areOutputsVisible(), juce::dontSendNotification);
     showModeButton.setToggleState (controller.showMode, juce::dontSendNotification);
+    remoteButton.setToggleState (controller.control().remoteAddress().isNotEmpty(), juce::dontSendNotification);
     for (auto& b : cueButtons) b->setEnabled (! controller.showMode);
     {
         const int loopState = selectionLoopState();
