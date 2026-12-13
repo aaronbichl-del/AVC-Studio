@@ -254,6 +254,8 @@ public:
     std::vector<std::unique_ptr<Cue>> cuesFromJson (const std::string& json, bool newIds) const;
 
     bool save (const std::string& path, std::string& error);
+    /** Schreibt fertigen Text atomar (temporäre Datei, .bak, Umbenennen) – ohne Zugriff auf den Workspace, daher auch ohne Sperre aufrufbar. */
+    static bool writeFile (const std::string& path, const std::string& text, std::string& error);
     bool load (const std::string& path, std::string& error);
 
     std::string resolvePath (const std::string& stored) const;  // relativ → absolut

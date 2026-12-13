@@ -359,8 +359,13 @@ Ziel: absolut zuverlässiger Betrieb in einer echten Show. Vorgehen: erst messen
 - Audio-Thread: `ScopedNoDenormals`; Plugin-Ausnahme schaltet das Plugin auf Bypass.
 - MIDI-Takt und Active Sensing werden verworfen (keine Warteschlangenflut im Nachrichten-Thread).
 
-### Noch offen (aus der Durchsicht, nicht reproduziert)
-- Beim `edit()` wird die Vorbereitung (`preload`, Dateiprüfungen) unter `modelLock` gemacht – auf Netzlaufwerken zäh.
-- `save/saveAs` und `refreshMediaInfo` schreiben/öffnen Dateien unter `modelLock`.
+### Zweite Runde (13.12.2026)
+- [x] Speichern: Text unter der Sperre erzeugen, Datei ohne Sperre schreiben (`Workspace::writeFile`); Änderungszähler, damit zwischenzeitliche Änderungen „ungespeichert“ bleiben. In der App geprüft (Strg+S schreibt Datei und `.bak`).
+- [x] Bildschirmwechsel im Betrieb: `StageManager::checkDisplays` im 250-ms-Takt baut die Ausgabefenster neu auf.
+- [x] Effekte werden nach jedem Gerätestart neu aufgebaut (andere Abtastrate).
+- Nach Nachprüfung kein Fehler: `refreshEffects` baut Plugins ohne Sperre; `preload` liest nur über den asynchronen Cache.
+
+### Noch offen
 - Video-Decoder ohne `interrupt_callback` (hängende Netzfreigabe kann den Reaper blockieren).
-- Kein Display-Wechsel-Hörer für die Stage-Ausgabe.
+- `refreshMediaInfo` öffnet Dateien unter `modelLock` (nur beim Laden/Ersetzen).
+- Bildschirmwechsel nur unter Windows mit echtem Beamer prüfbar (Checkliste).

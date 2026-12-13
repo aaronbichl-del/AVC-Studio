@@ -857,10 +857,33 @@ juce::StringArray StageManager::displayNames ()
     return names;
 }
 
+namespace
+{
+    juce::String displaySignatureNow ()
+    {
+        juce::String sig;
+        for (auto* d : orderedDisplays())
+            sig << d->logicalBounds.toString() << '@' << d->scale << ';';
+        return sig;
+    }
+}
+
+bool StageManager::checkDisplays ()
+{
+    const auto now = displaySignatureNow();
+    if (now == displaySignature) return false;
+    const bool first = displaySignature.isEmpty();
+    displaySignature = now;
+    if (first || ! outputsVisible) return false; // ohne sichtbare Ausgabe gibt es nichts neu zu setzen
+    rebuild();
+    return true;
+}
+
 void StageManager::configure (const std::vector<avc::VideoStage>& s)
 {
     stages = s;
     engine.setStages (s);
+    displaySignature = displaySignatureNow();
     rebuild();
 }
 

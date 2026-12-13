@@ -77,6 +77,8 @@ public:
     juce::Component* createMonitor (const std::string& stageId);
     // Für den Einstellungsdialog: Namen der Bildschirme (Index 0 = Hauptbildschirm)
     static juce::StringArray displayNames ();
+    /** Bei Bildschirmwechsel (Beamer ab-/angesteckt, Auflösung geändert) die Ausgabefenster neu aufbauen; gibt true zurück, wenn es geschah. */
+    bool checkDisplays ();
 
 private:
     class OutputWindow;
@@ -89,5 +91,6 @@ private:
     class NdiWindow;
     std::vector<std::unique_ptr<NdiWindow>> ndiWindows;
     bool outputsVisible = false;
+    juce::String displaySignature;
 };
 } // namespace avc::media

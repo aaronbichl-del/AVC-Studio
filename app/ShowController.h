@@ -262,6 +262,7 @@ private:
     double deviceRate = 48000.0;
 
     bool dirty = false;
+    std::uint64_t editCount = 0; // zählt Änderungen, damit Speichern nur den gespeicherten Stand als sauber markiert
     juce::String lastEditLabel;
     const void* lastMergeKey = nullptr;
     juce::uint32 lastEditTime = 0;

@@ -1311,8 +1311,13 @@ bool Workspace::save (const std::string& path, std::string& error)
 {
     const std::string oldPath = filePath;
     filePath = path;
-    const std::string text = toJson (true);
+    if (writeFile (path, toJson (true), error)) return true;
+    filePath = oldPath;
+    return false;
+}
 
+bool Workspace::writeFile (const std::string& path, const std::string& text, std::string& error)
+{
     // erst in eine temporäre Datei schreiben, dann ersetzen – eine abgebrochene Speicherung zerstört nie die alte Datei
     const fs::path target = toPath (path);
     const fs::path tmp = toPath (path + ".tmp");
@@ -1321,7 +1326,6 @@ bool Workspace::save (const std::string& path, std::string& error)
         if (! out)
         {
             error = "Datei kann nicht geschrieben werden: " + path;
-            filePath = oldPath;
             return false;
         }
         out << text;
@@ -1329,7 +1333,6 @@ bool Workspace::save (const std::string& path, std::string& error)
         if (! out)
         {
             error = "Schreiben fehlgeschlagen (Datenträger voll?): " + path;
-            filePath = oldPath;
             return false;
         }
     }
@@ -1340,7 +1343,6 @@ bool Workspace::save (const std::string& path, std::string& error)
     if (ec)
     {
         error = "Datei kann nicht ersetzt werden: " + ec.message();
-        filePath = oldPath;
         return false;
     }
     return true;

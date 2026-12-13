@@ -179,7 +179,8 @@ void ShowController::audioDeviceAboutToStart (juce::AudioIODevice* device)
     audioEngine.prepare (deviceRate, std::max (4096, device->getCurrentBufferSizeSamples() * 2));
     deviceActive.store (true);
     // Zusatzgeräte an Rate und Blockgröße des Hauptgeräts anpassen
-    juce::MessageManager::callAsync ([this] { updateExtraDevices (true); });
+    // Effekte (Plugins, Master) für die neue Abtastrate neu aufbauen – nach einem Gerätewechsel ist sie womöglich anders
+    juce::MessageManager::callAsync ([this] { updateExtraDevices (true); requestEffectRefresh(); });
     log (tr ("Audiogerät gestartet: ") + device->getName() + " (" + juce::String (deviceRate, 0) + " Hz, "
          + juce::String (device->getCurrentBufferSizeSamples()) + " Samples)");
 }
@@ -405,6 +406,7 @@ void ShowController::panicCue (const CueId& id)
 void ShowController::markDirty ()
 {
     dirty = true;
+    ++editCount;
     ++changeCounter; // Workspace-Abgleich: Änderung zum Backup schicken
     lastChangeMs = juce::Time::getMillisecondCounter();
 }
@@ -670,17 +672,30 @@ bool ShowController::save (juce::String& error)
 
 bool ShowController::saveAs (const juce::File& f, juce::String& error)
 {
+    // Text unter der Sperre erzeugen, die (womöglich langsame) Dateiarbeit ohne Sperre – GO bleibt währenddessen bedienbar
+    std::string text, oldPath;
+    std::uint64_t seen = 0;
+    const std::string path = f.getFullPathName().toStdString();
     {
         Guard g (lock);
-        std::string err;
-        if (! ws.save (f.getFullPathName().toStdString(), err))
-        {
-            error = juce::String::fromUTF8 (err.c_str());
-            return false;
-        }
-        dirty = false;
-        autosaveFile().deleteFile();
+        oldPath = ws.filePath;
+        ws.filePath = path;
+        text = ws.toJson (true);
+        seen = editCount;
     }
+    std::string err;
+    if (! Workspace::writeFile (path, text, err))
+    {
+        Guard g (lock);
+        ws.filePath = oldPath;
+        error = juce::String::fromUTF8 (err.c_str());
+        return false;
+    }
+    {
+        Guard g (lock);
+        if (editCount == seen) dirty = false; // zwischenzeitliche Änderungen bleiben „ungespeichert“
+    }
+    autosaveFile().deleteFile();
     log (tr ("Gespeichert: ") + f.getFullPathName());
     sendSynchronousChangeMessage();
     return true;
@@ -714,6 +729,8 @@ void ShowController::timerCallback ()
     updateBackupState();
     checkAnnouncements();
     watchDevice();
+    if (stageManager != nullptr && stageManager->checkDisplays())
+        log (tr ("Bildschirme haben sich geändert: Video-Ausgabe neu aufgebaut"));
     if (showControl != nullptr)
     {
         showControl->tick();
@@ -1243,6 +1260,7 @@ bool ShowController::applyRemoteWorkspace (const std::string& json, juce::String
                 cueEngine->cueEdited (c);
         });
         dirty = true;
+        ++editCount;
     }
     // Backup sichert den Stand sofort in seine eigene Datei (überlebt einen Neustart)
     juce::String saveError;
