@@ -26,3 +26,4 @@ Was hier unter Linux nicht geprüft werden kann. Vor jeder Show einmal durchgehe
 - [ ] Explorer: Dateien und Ordner ins Fenster ziehen, auch viele auf einmal
 - [ ] Workspace auf USB-Stick/Netzlaufwerk: Stick im Betrieb ziehen – Warnung, kein Absturz
 - [ ] Backup-Rechner: Umschalten bei Ausfall
+- [ ] Fernbedienung: Werkzeuge → Fernbedienung einschalten, Windows-Firewall „Zugriff zulassen“, QR-Code mit Tablet scannen, GO per Browser

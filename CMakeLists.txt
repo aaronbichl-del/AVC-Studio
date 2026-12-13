@@ -161,7 +161,7 @@ if(AVC_BUILD_APP)
     juce_add_binary_data(AVCFonts NAMESPACE AvcFonts HEADER_NAME AvcFonts.h SOURCES ${AVC_FONT_FILES})
     set_target_properties(AVCFonts PROPERTIES POSITION_INDEPENDENT_CODE ON)
     file(GLOB AVC_APP_SOURCES CONFIGURE_DEPENDS app/*.cpp app/*.h)
-    target_sources(AVCStudio PRIVATE ${AVC_APP_SOURCES} ${AVC_MEDIA_SOURCES})
+    target_sources(AVCStudio PRIVATE ${AVC_APP_SOURCES} ${AVC_MEDIA_SOURCES} third_party/qrcodegen/qrcodegen.cpp)
     target_include_directories(AVCStudio PRIVATE media app)
     target_compile_definitions(AVCStudio PRIVATE
         ${AVC_JUCE_DEFS}

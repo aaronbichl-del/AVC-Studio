@@ -370,3 +370,8 @@ Ziel: absolut zuverlässiger Betrieb in einer echten Show. Vorgehen: erst messen
 ### Noch offen
 - `refreshMediaInfo` öffnet Dateien unter `modelLock` (nur beim Laden/Ersetzen).
 - Bildschirmwechsel nur unter Windows mit echtem Beamer prüfbar (Checkliste).
+
+## Fernbedienung auf einen Klick (13.12.2026)
+- [x] Werkzeuge → „Fernbedienung …“: Schalter ein/aus, Adresse, QR-Code (Nayuki qrcodegen, MIT), „Adresse kopieren“, Kennwortfeld, Hinweis zur Windows-Firewall
+- Prüfung: Server startet beim Einschalten (HTTP 200, /api/state), QR-Code per OpenCV ausgelesen = Adresse
+- Offen: Firewall-Abfrage von Windows und echtes Tablet nur am Show-Rechner prüfbar

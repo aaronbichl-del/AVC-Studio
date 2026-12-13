@@ -10,6 +10,7 @@
 | Signalsmith Stretch und Signalsmith Linear | Rate mit Tonhöhenerhalt (Time-Stretch) | MIT-Lizenz (`third_party/signalsmith/`) |
 | Fira Sans (Mozilla/Carrois) | Schrift der Oberfläche | SIL Open Font License 1.1 (`resources/fonts/FiraSans-OFL.txt`) |
 | JetBrains Mono | Schrift für Zeiten und Nummern | SIL Open Font License 1.1 (`resources/fonts/JetBrainsMono-OFL.txt`) |
+| QR Code generator library (Project Nayuki) | QR-Code der Fernbedienung | MIT-Lizenz (`third_party/qrcodegen/LICENSE.txt`) |
 | doctest | Tests (nicht im Programm enthalten) | MIT-Lizenz (`third_party/doctest/LICENSE.txt`) |
 
 ASIO ist eine Marke der Steinberg Media Technologies GmbH. QLab ist eine Marke von Figure 53, LLC;
