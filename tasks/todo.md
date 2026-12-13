@@ -339,3 +339,15 @@ nachgestellt; Dauerlauf 170 s mit 8345 Befehlen samt Datenmüll ohne Absturz, Sp
 - Nicht auf echtem Windows mit Audio-Interface geprüft (Ausfall/Rückkehr von ASIO dort proben).
 - Ein nicht vorbereiteter Video-Decoder öffnet beim GO noch synchron.
 - Älterer Fehler (nach Codelesen): Ein- und Ausblendung im selben Cue – die Ausblendung ersetzt die Einblendung.
+
+## Showtauglichkeit: Zuverlässigkeits-Audit (13.12.2026)
+
+Ziel: absolut zuverlässiger Betrieb in einer echten Show. Vorgehen: erst messen und beweisen, dann nur reparieren, was gefunden wird.
+
+- [ ] A. Aktuellen Stand bauen; Kern (ASan/UBSan), Medien, Lasttest laufen lassen (Ausgangslage)
+- [ ] B. ThreadSanitizer über Kern- und Medientests (Datenrennen zwischen UI-, Audio-, Video- und Netzwerk-Threads)
+- [ ] C. Zufallstests (Fuzzing) für alles, was Fremdes einliest: Workspace-JSON, OSC-Pakete, HTTP-Fernbedienung, MIDI-Datei, Sitzungs-/Spielplan-Dateien, Licht-Import
+- [ ] D. Echtzeit-Prüfung des Audio-Threads: Allokations-/Sperrenzähler im Render-Test, Durchsicht des Codes auf Sperren, Allokation, Dateizugriff
+- [ ] E. Dauerlauf unter AddressSanitizer: Zufalls-Befehle per OSC über mehrere Stunden-Äquivalente, Speicherverlauf (RSS) beobachten
+- [ ] F. Fehlerfälle: Audiogerät verschwindet, Bildschirm abgesteckt, Medien fehlen/ändern sich, Datenträger voll, Workspace beschädigt
+- [ ] G. Ergebnisse als Abnahme-Checkliste für den Windows-Rechner (was ich hier nicht prüfen kann) in README/Handbuch
