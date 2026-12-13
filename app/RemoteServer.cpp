@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 #include "RemoteServer.h"
 
+#include <algorithm>
+
 #include "RemoteApi.h"
 #include "ShowController.h"
 
@@ -247,12 +249,31 @@ void RemoteServer::stop ()
     boundPort = 0;
 }
 
-juce::String RemoteServer::address () const
+juce::StringArray RemoteServer::addresses () const
 {
     if (boundPort == 0) return {};
+    // Rangfolge: 192.168.x.x (Heim-/Router-Netz) vor 10.x.x.x vor 172.16–31 (oft WSL/Docker/Hyper-V); 169.254 (ohne Netz) entfällt
+    struct Item { int rank; juce::String text; };
+    std::vector<Item> items;
     for (auto& a : juce::IPAddress::getAllAddresses())
-        if (! a.isIPv6 && a.toString() != "127.0.0.1") return "http://" + a.toString() + ":" + juce::String (boundPort);
-    return "http://localhost:" + juce::String (boundPort);
+    {
+        if (a.isIPv6) continue;
+        const auto t = a.toString();
+        if (t == "127.0.0.1" || t.startsWith ("169.254.") || t == "0.0.0.0") continue;
+        const int rank = t.startsWith ("192.168.") ? 0 : t.startsWith ("10.") ? 1 : 2;
+        items.push_back ({ rank, "http://" + t + ":" + juce::String (boundPort) });
+    }
+    std::stable_sort (items.begin(), items.end(), [] (const Item& x, const Item& y) { return x.rank < y.rank; });
+    juce::StringArray out;
+    for (auto& i : items) out.addIfNotAlreadyThere (i.text);
+    if (out.isEmpty()) out.add ("http://localhost:" + juce::String (boundPort));
+    return out;
+}
+
+juce::String RemoteServer::address () const
+{
+    const auto all = addresses();
+    return all.isEmpty() ? juce::String() : all[0];
 }
 
 namespace

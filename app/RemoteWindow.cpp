@@ -68,7 +68,7 @@ class RemoteWindow::Content : public juce::Component, private juce::Timer
 public:
     explicit Content (app::ShowController& c) : controller (c)
     {
-        setSize (560, 600);
+        setSize (560, 630);
         addAndMakeVisible (title);
         title.setText (tr ("Fernbedienung im Browser"), juce::dontSendNotification);
         title.setFont (uiFont (22.0f, true));
@@ -82,6 +82,13 @@ public:
         address.setFont (monoFont (20.0f, true));
         address.setJustificationType (juce::Justification::centred);
         address.setColour (juce::Label::textColourId, colours::accent);
+
+        address.addMouseListener (this, false);
+        address.setMouseCursor (juce::MouseCursor::PointingHandCursor);
+        addAndMakeVisible (others);
+        others.setFont (uiFont (12.0f));
+        others.setJustificationType (juce::Justification::centred);
+        others.setColour (juce::Label::textColourId, colours::textDim);
 
         addAndMakeVisible (copy);
         copy.setButtonText (tr ("Adresse kopieren"));
@@ -106,7 +113,8 @@ public:
         hint.setText (tr ("So geht's: Schalter einschalten, dann mit Handy oder Tablet im selben WLAN den QR-Code mit der Kamera scannen "
                           "oder die Adresse im Browser eingeben.\n\n"
                           "Zusätzliche Seiten: …/licht (Licht), …/countdown (Anzeige für die Bühne, ohne Kennwort).\n\n"
-                          "Beim ersten Einschalten fragt Windows nach der Firewall: „Zugriff zulassen“ (privates Netzwerk)."),
+                          "Beim ersten Einschalten fragt Windows nach der Firewall: „Zugriff zulassen“ (privates Netzwerk). "
+                          "Handy und Rechner müssen im selben WLAN sein – nicht Mobilfunk, nicht „Gast-WLAN“."),
                       juce::dontSendNotification);
 
         loadFromWorkspace();
@@ -122,6 +130,7 @@ public:
         toggle.setBounds (r.removeFromTop (44));
         r.removeFromTop (12);
         address.setBounds (r.removeFromTop (32));
+        others.setBounds (r.removeFromTop (18));
         r.removeFromTop (4);
         auto row = r.removeFromTop (190);
         qr.setBounds (row.withSizeKeepingCentre (190, 190));
@@ -136,6 +145,11 @@ public:
     }
 
     void paint (juce::Graphics& g) override { g.fillAll (colours::background); }
+
+    void mouseUp (const juce::MouseEvent& e) override
+    {
+        if (e.eventComponent == &address) { ++addressIndex; refresh(); }
+    }
 
 private:
     void timerCallback () override { refresh(); }
@@ -169,7 +183,11 @@ private:
             app::ShowController::Guard g (controller.modelLock());
             enabled = controller.workspace().settings.control.remoteEnabled;
         }
-        currentAddress = enabled ? controller.control().remoteAddress() : juce::String();
+        const auto all = enabled ? controller.control().remoteAddresses() : juce::StringArray();
+        if (addressIndex >= all.size()) addressIndex = 0;
+        currentAddress = all.isEmpty() ? juce::String() : all[addressIndex];
+        others.setText (all.size() > 1 ? tr ("Klappt es nicht? Auf die Adresse klicken – nächste Adresse (") + juce::String (addressIndex + 1) + "/" + juce::String (all.size()) + ")" : juce::String(),
+                        juce::dontSendNotification);
         toggle.setButtonText (enabled ? tr ("Fernbedienung ist EIN – zum Ausschalten klicken") : tr ("Fernbedienung ist AUS – zum Einschalten klicken"));
         toggle.setColour (juce::TextButton::buttonColourId, enabled ? colours::goDark : colours::panelLight);
         toggle.setColour (juce::TextButton::textColourOffId, colours::text);
@@ -182,7 +200,8 @@ private:
     }
 
     app::ShowController& controller;
-    juce::Label title, address, pinLabel, hint;
+    juce::Label title, address, others, pinLabel, hint;
+    int addressIndex = 0;
     juce::TextButton toggle, copy;
     juce::TextEditor pin;
     QrView qr;

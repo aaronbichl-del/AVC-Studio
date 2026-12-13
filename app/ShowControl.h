@@ -114,6 +114,7 @@ public:
 
     // Anzeige
     int oscListeners () const;
+    juce::StringArray remoteAddresses () const;
     juce::String remoteAddress () const;   // leer = Fernbedienung aus
     struct TimecodeStatus
     {

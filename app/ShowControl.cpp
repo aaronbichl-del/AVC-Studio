@@ -301,6 +301,7 @@ bool ShowControl::networkSuspended (const juce::String& host) const
 
 int ShowControl::oscListeners () const { return oscServer->listenerCount(); }
 
+juce::StringArray ShowControl::remoteAddresses () const { return remoteServer->addresses(); }
 juce::String ShowControl::remoteAddress () const { return remoteServer->address(); }
 
 void ShowControl::tick () { oscServer->tick(); }

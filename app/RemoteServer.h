@@ -22,7 +22,8 @@ public:
     bool start (int port, const std::string& pin);
     void stop ();
     int port () const { return boundPort; }
-    juce::String address () const; // z. B. http://192.168.1.20:8080
+    juce::String address () const; // z. B. http://192.168.1.20:8080 (die wahrscheinlichste)
+    juce::StringArray addresses () const; // alle Adressen, wahrscheinlichste zuerst (Heimnetz vor virtuellen Adaptern)
 
     std::function<bool()> isSuspended; // Übersteuerung „Netzwerk“
 
