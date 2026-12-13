@@ -255,13 +255,31 @@ juce::String RemoteServer::address () const
     return "http://localhost:" + juce::String (boundPort);
 }
 
+namespace
+{
+    // Kleinschreibung nur für ASCII: die Länge bleibt gleich, sodass Positionen im Original passen
+    // (juce::String::toLowerCase kann bei UTF-8 die Bytezahl ändern und Versätze verschieben)
+    std::string asciiLower (std::string t)
+    {
+        for (auto& ch : t)
+            if (ch >= 'A' && ch <= 'Z') ch = (char) (ch - 'A' + 'a');
+        return t;
+    }
+}
+
 void RemoteServer::run ()
 {
     while (! threadShouldExit() && listener != nullptr)
     {
         std::unique_ptr<juce::StreamingSocket> s (listener->waitForNextConnection());
         if (s == nullptr) continue;
-        serve (*s);
+        try { serve (*s); }
+        catch (const std::exception& e)
+        {
+            // eine fehlerhafte Anfrage darf den Server nie beenden
+            try { respond (*s, 500, "text/plain; charset=utf-8", std::string ("Interner Fehler: ") + e.what()); } catch (...) {}
+        }
+        catch (...) {}
     }
 }
 
@@ -281,9 +299,12 @@ void RemoteServer::serve (juce::StreamingSocket& s)
     const auto headEnd = req.find ("\r\n\r\n") + 4;
     size_t contentLength = 0;
     {
-        const auto lower = juce::String (req.substr (0, headEnd)).toLowerCase().toStdString();
+        const auto lower = asciiLower (req.substr (0, headEnd));
         if (const auto h = lower.find ("\r\ncontent-length:"); h != std::string::npos)
-            contentLength = (size_t) std::max (0, juce::String (req.substr (h + 17, lower.find ("\r\n", h + 17) - h - 17)).trim().getIntValue());
+        {
+            const auto e = lower.find ("\r\n", h + 17);
+            contentLength = (size_t) std::max (0, juce::String (req.substr (h + 17, e == std::string::npos ? std::string::npos : e - h - 17)).trim().getIntValue());
+        }
     }
     if (contentLength > 65536) { respond (s, 400, "text/plain", "zu groß"); return; }
     while (req.size() < headEnd + contentLength)
@@ -328,7 +349,7 @@ void RemoteServer::serve (juce::StreamingSocket& s)
     if (! pin.empty())
     {
         std::string given;
-        const auto lower = juce::String (req).toLowerCase().toStdString();
+        const auto lower = asciiLower (req.substr (0, headEnd));
         if (const auto h = lower.find ("\r\nx-avc-pin:"); h != std::string::npos)
         {
             const auto start = h + 12, end = req.find ("\r\n", start);

@@ -63,3 +63,9 @@
 - Regel: Alles, was an der Dateiposition hängt, über `PlaybackProgram` verfolgen – dieselbe Logik wie die Ton-Engine.
 - Regel: `Inspector::write` wirkt auf alle markierten Cues – Werte je Cue im Lambda berechnen, nie vom primären Cue kopieren.
 - Nie im Prädikat von `remove_if`/`erase_if` dieselbe Liste durchsuchen (verschobene `unique_ptr` sind leer); erst bestimmen, dann entfernen. Dauertest mit Netzbefehlen vor größeren Lieferungen.
+
+## Fremde Eingaben immer fangen (13.12.2026)
+- Fehler (durch Zufallstest gefunden): nlohmann::json wirft `type_error` bei falsch typisierten Feldern, `std::stol` wirft bei großen Zahlen – beides ließ Dateien und Befehle abstürzen.
+- Regel: Jede Stelle, die Dateien, Netzwerk oder Zwischenablage einliest, hat ein `try/catch` und lässt den bisherigen Zustand unverändert; erst am Ende zuweisen.
+- Regel: Vor Auslieferung `tests/FuzzCore.cpp` laufen lassen (`/tmp/fuzzcore 100000 <Startwert> <Ordner mit .avcs>`).
+- Regel: Positionen aus einer umgewandelten Kopie (`toLowerCase`) nie im Original verwenden – bei UTF-8 ändert sich die Länge.

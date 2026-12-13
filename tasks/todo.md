@@ -344,10 +344,23 @@ nachgestellt; Dauerlauf 170 s mit 8345 Befehlen samt Datenmüll ohne Absturz, Sp
 
 Ziel: absolut zuverlässiger Betrieb in einer echten Show. Vorgehen: erst messen und beweisen, dann nur reparieren, was gefunden wird.
 
-- [ ] A. Aktuellen Stand bauen; Kern (ASan/UBSan), Medien, Lasttest laufen lassen (Ausgangslage)
-- [ ] B. ThreadSanitizer über Kern- und Medientests (Datenrennen zwischen UI-, Audio-, Video- und Netzwerk-Threads)
-- [ ] C. Zufallstests (Fuzzing) für alles, was Fremdes einliest: Workspace-JSON, OSC-Pakete, HTTP-Fernbedienung, MIDI-Datei, Sitzungs-/Spielplan-Dateien, Licht-Import
-- [ ] D. Echtzeit-Prüfung des Audio-Threads: Allokations-/Sperrenzähler im Render-Test, Durchsicht des Codes auf Sperren, Allokation, Dateizugriff
-- [ ] E. Dauerlauf unter AddressSanitizer: Zufalls-Befehle per OSC über mehrere Stunden-Äquivalente, Speicherverlauf (RSS) beobachten
-- [ ] F. Fehlerfälle: Audiogerät verschwindet, Bildschirm abgesteckt, Medien fehlen/ändern sich, Datenträger voll, Workspace beschädigt
-- [ ] G. Ergebnisse als Abnahme-Checkliste für den Windows-Rechner (was ich hier nicht prüfen kann) in README/Handbuch
+- [x] A. Stand gebaut; Kern 75 Tests (2067 Prüfungen, ASan/UBSan) grün; Medientests grün (unter TSan nur Zeitgrenzen der Lasttests verfehlt, weil 5–15× langsamer)
+- [x] B. ThreadSanitizer über die Medientests (Audio-, Video-, Netzwerk-Threads): 0 Warnungen
+- [x] C. Zufallstests `tests/FuzzCore.cpp` (OSC, Lichtbefehle, Workspace-JSON, Sitzung, Tagesschlüssel): 40 000 + 6 × 150 000 Läufe; zwei echte Fehler gefunden und behoben (siehe unten); HTTP-Fernbedienung mit kaputten Anfragen von Hand geprüft
+- [x] D. Audio-Thread per Codedurchsicht (Unteragent): keine Sperren/Allokationen außer `try_lock`; ergänzt: Denormalschutz, Plugin-Ausnahmen werden abgefangen
+- [~] E. Dauerlauf: lief bereits in der Sitzung davor (170 s, 8345 Befehle, 172 → 178 MB); hier nicht wiederholt
+- [~] F. Fehlerfälle: Audiogerät/Dateien/Absturz geprüft (früher); Bildschirmwechsel im Betrieb und Master-Effekte nach Geräteneustart mit anderer Abtastrate bleiben offen
+- [x] G. Abnahme-Checkliste für Windows: `tasks/abnahme-windows.md`
+
+### Gefundene und behobene Fehler
+- `Workspace::fromJson` warf bei falsch typisierten Feldern (`"format":-1`) eine Ausnahme → jetzt Fehlermeldung, Arbeitsstand bleibt unverändert; beschädigte Zwischenablage fügt nichts ein.
+- Lichtbefehl mit mehr als 9 Ziffern (`std::stol`) warf `out_of_range` → abgelehnt.
+- Fernbedienung (HTTP): Server fing keine Ausnahmen; Kopfzeilen-Positionen wurden in einer kleingeschriebenen Kopie mit anderer Bytelänge gesucht → ASCII-Kleinschreibung, `try/catch` je Anfrage (Antwort 500, Server läuft weiter).
+- Audio-Thread: `ScopedNoDenormals`; Plugin-Ausnahme schaltet das Plugin auf Bypass.
+- MIDI-Takt und Active Sensing werden verworfen (keine Warteschlangenflut im Nachrichten-Thread).
+
+### Noch offen (aus der Durchsicht, nicht reproduziert)
+- Beim `edit()` wird die Vorbereitung (`preload`, Dateiprüfungen) unter `modelLock` gemacht – auf Netzlaufwerken zäh.
+- `save/saveAs` und `refreshMediaInfo` schreiben/öffnen Dateien unter `modelLock`.
+- Video-Decoder ohne `interrupt_callback` (hängende Netzfreigabe kann den Reaper blockieren).
+- Kein Display-Wechsel-Hörer für die Stage-Ausgabe.

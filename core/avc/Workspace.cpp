@@ -1021,6 +1021,16 @@ std::string Workspace::toJson (bool pretty) const
 
 bool Workspace::fromJson (const std::string& text, std::string& error)
 {
+    // Ein Feld mit falschem Typ löst in nlohmann::json eine Ausnahme aus. Beschädigte Dateien dürfen nie das Programm beenden;
+    // der Arbeitsstand wird erst am Ende von fromJsonImpl ersetzt, bei einer Ausnahme bleibt also alles unverändert.
+    try { return fromJsonImpl (text, error); }
+    catch (const std::exception& e) { error = std::string ("Die Datei enthält ungültige Werte: ") + e.what(); }
+    catch (...) { error = "Die Datei enthält ungültige Werte."; }
+    return false;
+}
+
+bool Workspace::fromJsonImpl (const std::string& text, std::string& error)
+{
     json root;
     try { root = json::parse (text); }
     catch (const std::exception& e) { error = std::string ("Die Datei ist beschädigt: ") + e.what(); return false; }
@@ -1288,8 +1298,12 @@ std::vector<std::unique_ptr<Cue>> Workspace::cuesFromJson (const std::string& te
     try { root = json::parse (text); } catch (...) { return out; }
     if (! root.is_object() || root.value ("format", "") != "avc-studio-cues") return out;
     PathFn same = [] (const std::string& p) { return p; };
-    for (auto& cj : root.value ("cues", json::array()))
-        out.push_back (cueFromJson (cj, same, newIds));
+    try
+    {
+        for (auto& cj : root.value ("cues", json::array()))
+            out.push_back (cueFromJson (cj, same, newIds));
+    }
+    catch (...) { out.clear(); } // beschädigte Zwischenablage: nichts einfügen statt abzustürzen
     return out;
 }
 

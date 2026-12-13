@@ -2227,3 +2227,32 @@ TEST_CASE ("Panik beendet einen noch ladenden Cue sofort")
     r.e().panic (0.5);
     CHECK_FALSE (r.e().isActive (*audio));
 }
+
+TEST_CASE ("Beschädigte Eingaben lösen keine Ausnahme aus")
+{
+    // Workspace: Feld mit falschem Typ (Fund aus dem Zufallstest) – false mit Fehlertext, Arbeitsstand bleibt unverändert
+    Workspace w;
+    w.addList();
+    const std::string before = w.toJson();
+    std::string err;
+    CHECK_FALSE (w.fromJson (R"({"format":"avc-studio","version":1,"settings":{"fixtures":5,"patches":[{"id":7}],"light":{"fixtures":[{"channels":3}]}}})", err));
+    CHECK_FALSE (w.fromJson (R"({"format":-1})", err));
+    CHECK_FALSE (w.fromJson (R"({"format":"avc-studio","version":"x"})", err));
+    CHECK (w.toJson() == before);
+    // Einfügen aus der Zwischenablage: Müll darf keine Ausnahme auslösen
+    CHECK_NOTHROW ((void) w.cuesFromJson (R"({"format":"avc-studio-cues","cues":[{"id":5,"children":"x"},[],7]})", true));
+    CHECK_NOTHROW ((void) w.cuesFromJson (R"({"format":"avc-studio-cues","cues":"x"})", true));
+
+    // Lichtbefehl: Zahlen, die in kein long passen
+    std::vector<Fixture> fixtures;
+    for (int n = 1; n <= 4; ++n)
+    {
+        Fixture f;
+        f.name = std::to_string (n);
+        f.address = n;
+        fixtures.push_back (f);
+    }
+    (void) parseLightCommand ("1-999999999999999999999 @ 50", fixtures);
+    (void) parseLightCommand ("99999999999999999999 @ 50\n1 @ 1e999", fixtures);
+    (void) parseLightCommand ("1-2000000000 @ 10", fixtures);
+}

@@ -186,7 +186,8 @@ void PluginChain::process (float* const* channels, int numChannels, int numSampl
         }
         juce::AudioBuffer<float> buf (ptrs.data(), n, numSamples);
         midi.clear();
-        p.processBlock (buf, midi);
+        try { p.processBlock (buf, midi); }
+        catch (...) { bypass[i] = true; } // ein fehlerhaftes Plugin wird übergangen, statt die Wiedergabe zu beenden
     }
 }
 

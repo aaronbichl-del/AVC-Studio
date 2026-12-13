@@ -766,6 +766,8 @@ juce::String ShowControl::receivedTimecode () const
 
 void ShowControl::handleIncomingMidiMessage (juce::MidiInput*, const juce::MidiMessage& m)
 {
+    // MIDI-Takt (24-mal je Viertelnote) und Active Sensing tragen keine Bedeutung für Cues und würden nur die Warteschlange füllen
+    if (m.isMidiClock() || m.isActiveSense()) return;
     if (midiSuspended (m)) return;
     // Viertelbilder direkt hier auswerten (häufig), alles andere im Nachrichten-Thread
     if (m.isQuarterFrame())

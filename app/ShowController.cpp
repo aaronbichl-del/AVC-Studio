@@ -195,6 +195,7 @@ void ShowController::audioDeviceStopped ()
 void ShowController::audioDeviceIOCallbackWithContext (const float* const* inputs, int numInputs, float* const* outputs, int numOutputs,
                                                        int numSamples, const juce::AudioIODeviceCallbackContext&)
 {
+    juce::ScopedNoDenormals noDenormals; // Denormalzahlen in Hall und Filtern würden sonst die Rechenzeit vervielfachen
     lastCallbackMs.store (juce::Time::getMillisecondCounter(), std::memory_order_relaxed);
     std::unique_lock<std::mutex> g (processLock, std::try_to_lock);
     if (! g.owns_lock() || ! deviceActive.load())

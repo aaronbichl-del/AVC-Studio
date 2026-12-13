@@ -1,0 +1,28 @@
+# Abnahme auf dem Show-Rechner (Windows)
+
+Was hier unter Linux nicht geprüft werden kann. Vor jeder Show einmal durchgehen und abhaken.
+
+## Audio
+- [ ] ASIO-Gerät auswählen, 16 Kanäle ausgeben, Latenz bei 128 Samples ohne Knacken
+- [ ] Stecker des Interfaces im Betrieb ziehen: Warnung erscheint, Wiedergabe kommt nach dem Einstecken zurück
+- [ ] 50 Audio-Cues gleichzeitig, CPU-Last unter 50 %
+
+## Bild
+- [ ] Zweiter Bildschirm / Beamer: Stage-Ausgabe auf dem richtigen Schirm, Vollbild
+- [ ] Kabel des Beamers im Betrieb ziehen und stecken: Ausgabe kommt zurück (noch nicht gebaut: bitte probieren und melden)
+- [ ] Vier 1080p-Videos gleichzeitig ohne Ruckeln, JPEG/PNG als Standbild
+
+## Steuerung
+- [ ] MIDI-Gerät: MIDI Learn, Note/Program Change löst GO aus; MIDI-Takt am selben Eingang stört nicht
+- [ ] Zeitcode (MTC/LTC) laufen lassen, Cues starten pünktlich
+- [ ] Stream Deck mit echtem Gerät: Tasten, Anzeige, Plugin
+- [ ] OSC von zweitem Rechner / Tablet-Fernbedienung im WLAN
+
+## Betriebssicherheit
+- [ ] Rechner nach Sleep/Ruhezustand prüfen: kein Standby während der Show
+- [ ] Absichtlich Prozess im Task-Manager beenden: Wiederherstellungsdialog, „Fortsetzen“ stellt den Stand her
+- [ ] Absturzbericht (`Dokumente\AVC Studio\Absturzberichte`) enthält `.dmp`
+- [ ] Spielplan: Vorwarnung erscheint, „Heute nicht starten“ wirkt
+- [ ] Explorer: Dateien und Ordner ins Fenster ziehen, auch viele auf einmal
+- [ ] Workspace auf USB-Stick/Netzlaufwerk: Stick im Betrieb ziehen – Warnung, kein Absturz
+- [ ] Backup-Rechner: Umschalten bei Ausfall

@@ -28,7 +28,7 @@ namespace
 
     bool parseInt (const std::string& s, long& v)
     {
-        if (s.empty()) return false;
+        if (s.empty() || s.size() > 9) return false; // mehr als 9 Ziffern passen in keine Adresse und lösen sonst eine Ausnahme aus
         for (char ch : s) if (! std::isdigit ((unsigned char) ch)) return false;
         v = std::stol (s);
         return true;

@@ -247,6 +247,7 @@ public:
     // JSON (UTF-8). Medienpfade werden relativ zum Workspace-Ordner gespeichert, wenn möglich.
     std::string toJson (bool pretty = true) const;
     bool fromJson (const std::string& json, std::string& error);
+    bool fromJsonImpl (const std::string& json, std::string& error); // ohne Absicherung gegen Ausnahmen; nur fromJson ruft sie
 
     // Nur die Cue-Daten (für Rückgängig, Zwischenablage)
     std::string cuesToJson (const std::vector<const Cue*>& cues) const;
