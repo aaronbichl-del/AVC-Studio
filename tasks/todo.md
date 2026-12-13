@@ -365,7 +365,8 @@ Ziel: absolut zuverlässiger Betrieb in einer echten Show. Vorgehen: erst messen
 - [x] Effekte werden nach jedem Gerätestart neu aufgebaut (andere Abtastrate).
 - Nach Nachprüfung kein Fehler: `refreshEffects` baut Plugins ohne Sperre; `preload` liest nur über den asynchronen Cache.
 
+- [x] Video-Decoder: Öffnen und Stream-Analyse brechen nach 15 s ab (hängende Netzfreigabe blockiert keinen Thread mehr); 46 Medientests grün.
+
 ### Noch offen
-- Video-Decoder ohne `interrupt_callback` (hängende Netzfreigabe kann den Reaper blockieren).
 - `refreshMediaInfo` öffnet Dateien unter `modelLock` (nur beim Laden/Ersetzen).
 - Bildschirmwechsel nur unter Windows mit echtem Beamer prüfbar (Checkliste).

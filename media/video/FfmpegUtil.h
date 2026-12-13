@@ -9,13 +9,17 @@ extern "C"
 #include <libavutil/display.h>
 #include <libavutil/imgutils.h>
 #include <libavutil/opt.h>
+#include <libavutil/time.h>
 #include <libswresample/swresample.h>
 #include <libswscale/swscale.h>
 }
 
+#include <atomic>
+#include <cerrno>
 #include <cmath>
 #include <cstdint>
 #include <filesystem>
+#include <memory>
 #include <string>
 #include <vector>
 
@@ -45,13 +49,26 @@ inline std::string errorText (int err)
 struct FormatCtx
 {
     AVFormatContext* ctx = nullptr;
+    // Frist (Mikrosekunden, 0 = keine) – Heap, damit der Zeiger in ctx beim Verschieben gültig bleibt
+    std::unique_ptr<std::atomic<std::int64_t>> deadline { new std::atomic<std::int64_t> (0) };
     ~FormatCtx() { if (ctx) avformat_close_input (&ctx); }
-    // FFmpeg erwartet UTF-8-Pfade (unter Windows wandelt das file-Protokoll selbst in UTF-16 um)
-    int open (const std::string& utf8)
+    // FFmpeg erwartet UTF-8-Pfade (unter Windows wandelt das file-Protokoll selbst in UTF-16 um).
+    // Das Öffnen bricht nach timeoutSeconds ab: eine hängende Netzfreigabe darf keinen Thread für immer blockieren.
+    int open (const std::string& utf8, double timeoutSeconds = 15.0)
     {
-        int r = avformat_open_input (&ctx, utf8.c_str(), nullptr, nullptr);
-        if (r < 0) return r;
-        return avformat_find_stream_info (ctx, nullptr);
+        ctx = avformat_alloc_context();
+        if (ctx == nullptr) return AVERROR (ENOMEM);
+        ctx->interrupt_callback.opaque = deadline.get();
+        ctx->interrupt_callback.callback = [] (void* q)
+        {
+            const auto d = static_cast<std::atomic<std::int64_t>*> (q)->load();
+            return d != 0 && av_gettime_relative() > d ? 1 : 0;
+        };
+        deadline->store (av_gettime_relative() + (std::int64_t) (timeoutSeconds * 1.0e6));
+        int r = avformat_open_input (&ctx, utf8.c_str(), nullptr, nullptr); // setzt ctx bei Fehler auf nullptr
+        if (r >= 0) r = avformat_find_stream_info (ctx, nullptr);
+        deadline->store (0); // Lesen im laufenden Betrieb ohne Frist
+        return r;
     }
 };
 
