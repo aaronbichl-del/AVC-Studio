@@ -68,7 +68,7 @@ private:
     void copySelected (bool cut);
     void paste ();
     void duplicateSelected ();
-    void newShowScene ();
+    void newShowScene (bool mute = false);
     void groupSelected ();
     void renumberSelected ();
     void loadSelectedToTime ();

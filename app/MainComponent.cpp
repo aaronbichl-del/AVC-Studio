@@ -27,7 +27,7 @@ namespace cmd
         editFind, editPasteProps,
         cueAudio = 0x3000, cueVideo, cueText, cueFade, cueGroup, cueMemo, cueWait, cueStart, cueStop, cuePause, cueLoad, cueReset,
         cueGoTo, cueTarget, cueArm, cueDisarm, cueDevamp, newList, newCart,
-        cueMic, cueLight, cueNetwork, cueMidi, cueTimecode, cueScript, cueCamera, cueMidiFile, cueShowScene,
+        cueMic, cueLight, cueNetwork, cueMidi, cueTimecode, cueScript, cueCamera, cueMidiFile, cueShowScene, cueShowMute,
         playGo = 0x4000, playPanic, playStopAll, playPauseAll, playResumeAll, playStartSelected, playStopSelected, playAudition,
         playLoadToTime, playheadUp, playheadDown, playPauseSelected,
         viewSettings = 0x5000, viewStatus, viewOutputs, viewShowMode, viewFollowPlayhead, viewDashboard,
@@ -521,7 +521,7 @@ void MainComponent::getAllCommands (juce::Array<juce::CommandID>& c)
                   editUndo, editRedo, editCut, editCopy, editPaste, editDuplicate, editDelete, editSelectAll, editRenumber, editGroup, editRename,
                   cueAudio, cueVideo, cueText, cueFade, cueGroup, cueMemo, cueWait, cueStart, cueStop, cuePause, cueLoad, cueReset,
                   cueGoTo, cueTarget, cueArm, cueDisarm, cueDevamp, newList, newCart,
-        cueMic, cueLight, cueNetwork, cueMidi, cueTimecode, cueScript, cueCamera, cueMidiFile, cueShowScene,
+        cueMic, cueLight, cueNetwork, cueMidi, cueTimecode, cueScript, cueCamera, cueMidiFile, cueShowScene, cueShowMute,
                   playGo, playPanic, playStopAll, playPauseAll, playResumeAll, playStartSelected, playStopSelected, playAudition,
                   playLoadToTime, playheadUp, playheadDown, playPauseSelected,
                   viewSettings, viewStatus, viewOutputs, viewShowMode, viewFollowPlayhead,
@@ -601,6 +601,7 @@ void MainComponent::getCommandInfo (juce::CommandID id, juce::ApplicationCommand
         case cueMemo: set ("Memo-Cue", "Cue", edit); break;
         case cueWait: set ("Wait-Cue", "Cue", edit); break;
         case cueShowScene: set ("Pult-Szene (Avantis)", "Cue", edit); break;
+        case cueShowMute: set ("Pult-Mute (Avantis)", "Cue", edit); break;
         case cueStart: set ("Start-Cue", "Cue", edit); break;
         case cueStop: set ("Stop-Cue", "Cue", edit); break;
         case cuePause: set ("Pause-Cue", "Cue", edit); break;
@@ -793,6 +794,7 @@ bool MainComponent::perform (const InvocationInfo& info)
             newCue (typeFor (info.commandID));
             break;
         case cueShowScene: newShowScene(); break;
+        case cueShowMute: newShowScene (true); break;
         case newList:
         case newCart:
         {
@@ -1117,7 +1119,7 @@ juce::PopupMenu MainComponent::getMenuForIndex (int index, const juce::String&)
             m.addSeparator(); add (cueStart); add (cueStop); add (cuePause); add (cueLoad); add (cueReset); add (cueGoTo); add (cueTarget);
             add (cueArm); add (cueDisarm); add (cueDevamp); m.addSeparator();
             add (cueCamera); add (cueMic); add (cueLight); add (cueNetwork); add (cueMidi); add (cueMidiFile); add (cueTimecode); add (cueScript);
-            m.addSeparator(); add (cueShowScene);
+            m.addSeparator(); add (cueShowScene); add (cueShowMute);
             m.addSeparator(); add (qToggleLoop);
             m.addSeparator(); add (newList); add (newCart);
             break;
@@ -1147,7 +1149,7 @@ void MainComponent::showContextMenu (const CueId& clicked, juce::Point<int>)
         selection.setSingle (clicked);
     juce::PopupMenu m, newMenu;
     for (auto id : { cueAudio, cueVideo, cueText, cueFade, cueGroup, cueMemo, cueWait, cueStart, cueStop, cuePause, cueLoad, cueReset, cueGoTo, cueTarget, cueArm, cueDisarm, cueDevamp,
-                     cueCamera, cueMic, cueLight, cueNetwork, cueMidi, cueMidiFile, cueTimecode, cueScript, cueShowScene })
+                     cueCamera, cueMic, cueLight, cueNetwork, cueMidi, cueMidiFile, cueTimecode, cueScript, cueShowScene, cueShowMute })
         newMenu.addCommandItem (&commands, id);
     m.addSubMenu (tr ("Neuer Cue"), newMenu, ! controller.showMode);
     m.addSeparator();
@@ -1377,11 +1379,11 @@ void MainComponent::groupSelected ()
 }
 
 // Netzwerk-Cue, der eine Szene an der Avantis abruft; legt das Netzwerk-Ziel beim ersten Mal an
-void MainComponent::newShowScene ()
+void MainComponent::newShowScene (bool mute)
 {
     const CueId listId = selection.list, after = selection.primary();
     CueId created;
-    controller.edit (tr ("Neue Pult-Szene"), [&] (Workspace& w)
+    controller.edit (mute ? tr ("Neuer Pult-Mute") : tr ("Neue Pult-Szene"), [&] (Workspace& w)
     {
         std::string desk;
         for (auto& p : w.settings.networkPatches)
@@ -1410,10 +1412,10 @@ void MainComponent::newShowScene ()
         }
 
         auto c = makeCue (CueType::Network);
-        c->name = "Pult-Szene";
+        c->name = mute ? "Mute Eingang 1" : "Pult-Szene";
         c->number = w.nextNumber (index > 0 ? parent->children[(size_t) index - 1].get() : nullptr);
         c->network.patch = desk;
-        c->network.message = "/scene 1";
+        c->network.message = mute ? "/mute eingang 1 an" : "/scene 1";
         created = parent->addChild (std::move (c), index)->id;
     });
     controller.applyPatchesAndStages();

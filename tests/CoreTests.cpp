@@ -2256,3 +2256,37 @@ TEST_CASE ("Beschädigte Eingaben lösen keine Ausnahme aus")
     (void) parseLightCommand ("99999999999999999999 @ 50\n1 @ 1e999", fixtures);
     (void) parseLightCommand ("1-2000000000 @ 10", fixtures);
 }
+
+TEST_CASE ("Avantis: Kanal stumm und frei (Mute)")
+{
+    using Bytes = std::vector<std::uint8_t>;
+    // Basiskanal 12 → MIDI-Kanal 12 = 0x0B; Eingang 5 = Note 04
+    CHECK (avantisBytes ("/mute Eingang 5 an", 12) == Bytes { 0x9B, 0x04, 0x7F, 0x9B, 0x04, 0x00 });
+    CHECK (avantisBytes ("/mute eingang 5 aus", 12) == Bytes { 0x9B, 0x04, 0x3F, 0x9B, 0x04, 0x00 });
+    CHECK (avantisBytes ("/mute 96 an", 12) == Bytes { 0x9B, 0x5F, 0x7F, 0x9B, 0x5F, 0x00 });
+    // Kanalart bestimmt MIDI-Kanal (N+x) und Notenbereich
+    CHECK (avantisBytes ("/mute aux 3 an", 1) == Bytes { 0x92, 0x02, 0x7F, 0x92, 0x02, 0x00 });
+    CHECK (avantisBytes ("/mute staux 1 aus", 1) == Bytes { 0x92, 0x40, 0x3F, 0x92, 0x40, 0x00 });
+    CHECK (avantisBytes ("/mute dca 1 an", 1) == Bytes { 0x94, 0x36, 0x7F, 0x94, 0x36, 0x00 });
+    CHECK (avantisBytes ("/mute mutegruppe 8 an", 1) == Bytes { 0x94, 0x4D, 0x7F, 0x94, 0x4D, 0x00 });
+    CHECK (avantisBytes ("/mute fxreturn 12 an", 1) == Bytes { 0x94, 0x2B, 0x7F, 0x94, 0x2B, 0x00 });
+    // Szenen funktionieren weiter
+    CHECK (avantisBytes ("/scene 1", 12) == avantisSceneBytes (1, 12));
+    // Ungültiges
+    for (auto* bad : { "/mute", "/mute 5", "/mute Eingang 0 an", "/mute Eingang 97 an", "/mute dca 17 an", "/mute main 4 an",
+                       "/mute Eingang 5 vielleicht", "/mute foo 5 an", "/mute 5 an extra", "/mute 99999999999 an" })
+    {
+        CHECK_FALSE (parseAvantisMute (bad).has_value());
+        CHECK (avantisBytes (bad, 12).empty());
+        CHECK_FALSE (avantisMessageError (bad).empty());
+    }
+    CHECK (avantisMessageError ("/mute Eingang 5 an").empty());
+    CHECK (avantisMessageError ("/scene 7").empty());
+    // Rundlauf Text → Struktur → Text
+    const auto m = parseAvantisMute ("/mute Stereo-Gruppe 2 an");
+    CHECK_FALSE (m.has_value()); // Beschriftung ist kein Schlüsselwort; Schlüssel: stgruppe
+    const auto m2 = parseAvantisMute ("/mute stgruppe 2 an");
+    REQUIRE (m2.has_value());
+    CHECK (avantisMuteText (*m2) == "/mute stgruppe 2 an");
+    CHECK (avantisBytes ("/mute Eingang 5 an", 13).empty());
+}

@@ -46,7 +46,7 @@ void NetworkSender::send (const std::string& patchId, const std::string& text)
 std::vector<std::uint8_t> NetworkSender::packetFor (const NetworkPatch& p, const std::string& text)
 {
     if (p.avantis)
-        return avantisSceneBytes (parseAvantisScene (text), p.midiChannel);
+        return avantisBytes (text, p.midiChannel);
     if (! p.osc)
         return { text.begin(), text.end() };
     OscMessage m;

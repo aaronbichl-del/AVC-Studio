@@ -375,3 +375,8 @@ Ziel: absolut zuverlässiger Betrieb in einer echten Show. Vorgehen: erst messen
 - [x] Werkzeuge → „Fernbedienung …“: Schalter ein/aus, Adresse, QR-Code (Nayuki qrcodegen, MIT), „Adresse kopieren“, Kennwortfeld, Hinweis zur Windows-Firewall
 - Prüfung: Server startet beim Einschalten (HTTP 200, /api/state), QR-Code per OpenCV ausgelesen = Adresse
 - Offen: Firewall-Abfrage von Windows und echtes Tablet nur am Show-Rechner prüfbar
+
+## Pult-Mute für die Avantis (14.12.2026)
+- [x] Cue „Pult-Mute (Avantis)“: Kanalart, Nummer, Mute an/aus; Protokoll nach A&H „Avantis MIDI TCP/IP Protocol“ (Note On 7F/3F + Note Off, MIDI-Kanal = Basiskanal + Versatz je Kanalart)
+- [x] Kerntest (Bytes für Eingang, Aux, DCA, Mute-Gruppe, FX-Return, Fehlerfälle); Ende-zu-Ende gegen TCP-Testserver: `/mute dca 2 an` → `9f 37 7f 9f 37 00`
+- [ ] Praxistest an der echten Avantis (Firmware V2.0 oder neuer, Utility → Control → MIDI: TCP aktiv, Basiskanal prüfen)

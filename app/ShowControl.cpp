@@ -437,7 +437,7 @@ std::string ShowControl::brokenReason (const Cue& c) const
             for (auto& n : networkPatches) if (n.id == c.network.patch) p = &n;
             if (p == nullptr) return "Kein Netzwerk-Patch gewählt";
             if (p->avantis)
-                return parseAvantisScene (c.network.message) > 0 ? std::string() : "Avantis: Szene 1 bis 500 angeben (/scene 5)";
+                return avantisMessageError (c.network.message);
             if (p->osc)
             {
                 OscMessage m;

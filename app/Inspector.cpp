@@ -854,6 +854,49 @@ void Inspector::buildNetwork (PropPage& p)
             write (tr ("Nachricht ändern"), [text] (Cue& c) { c.network.message = text; }, nullptr);
             return true;
         }));
+    // Kurzeingabe für Kanal-Mute an der Avantis: Kanalart, Nummer und Aktion getrennt wählen
+    {
+        auto currentMute = [this]
+        {
+            const auto m = read<juce::String> ([] (const Cue& c) { return juce::String::fromUTF8 (c.network.message.c_str()); });
+            return parseAvantisMute (m.toStdString());
+        };
+        auto writeMute = [this] (const AvantisMute& m)
+        {
+            const auto text = avantisMuteText (m);
+            write (tr ("Nachricht ändern"), [text] (Cue& c) { c.network.message = text; }, nullptr);
+        };
+        juce::StringArray kinds;
+        for (auto& k : avantisKinds()) kinds.add (juce::String::fromUTF8 (k.label));
+        p.add (std::make_unique<ChoiceProp> (tr ("Pult-Mute: Kanalart"), kinds,
+            [currentMute] { const auto m = currentMute(); return m ? (int) m->kind : -1; },
+            [currentMute, writeMute] (int idx)
+            {
+                auto m = currentMute().value_or (AvantisMute {});
+                m.kind = avantisKinds()[(size_t) idx].kind;
+                m.number = std::min (m.number, avantisKindInfo (m.kind).count);
+                writeMute (m);
+            }));
+        p.add (std::make_unique<TextProp> (tr ("Pult-Mute: Kanalnummer"),
+            [currentMute] { const auto m = currentMute(); return m ? juce::String (m->number) : juce::String(); },
+            [currentMute, writeMute] (const juce::String& t)
+            {
+                auto m = currentMute().value_or (AvantisMute {});
+                const int n = t.trim().getIntValue();
+                if (! t.trim().containsOnly ("0123456789") || n < 1 || n > avantisKindInfo (m.kind).count) return false;
+                m.number = n;
+                writeMute (m);
+                return true;
+            }));
+        p.add (std::make_unique<ChoiceProp> (tr ("Pult-Mute: Aktion"), juce::StringArray { tr ("Stumm schalten (Mute an)"), tr ("Freigeben (Mute aus)") },
+            [currentMute] { const auto m = currentMute(); return m ? (m->on ? 0 : 1) : -1; },
+            [currentMute, writeMute] (int idx)
+            {
+                auto m = currentMute().value_or (AvantisMute {});
+                m.on = idx == 0;
+                writeMute (m);
+            }));
+    }
     p.add (std::make_unique<TextProp> (tr ("Nachricht"),
         [this] { return read<juce::String> ([] (const Cue& c) { return juce::String::fromUTF8 (c.network.message.c_str()); }); },
         [this] (const juce::String& t) { const auto m = t.trim().toStdString(); write (tr ("Nachricht ändern"), [m] (Cue& c) { c.network.message = m; }, nullptr); return true; }));
