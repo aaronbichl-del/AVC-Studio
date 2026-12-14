@@ -581,16 +581,21 @@ void Inspector::buildTriggers (PropPage& p)
         [this] { write (tr ("Timecode-Auslöser entfernen"), [] (Cue& c) { c.timecodeTrigger = -1.0; }, nullptr, false); },
         tr ("Kein Timecode – klicken zum Auswählen"),
         tr ("Startet den Cue, wenn eingehender MTC/LTC diese Zeit erreicht")));
-    p.add (std::make_unique<PickerProp> (tr ("Uhrzeit-Auslöser"),
-        [this] { return clockText (read<double> ([] (const Cue& c) { return c.wallClockTrigger; })); },
-        [this]
+    p.add (std::make_unique<TextProp> (tr ("Uhrzeit-Auslöser"),
+        [this] { return clockInputText (read<double> ([] (const Cue& c) { return c.wallClockTrigger; })); },
+        [this] (const juce::String& t)
         {
-            return makeClockPicker (read<double> ([] (const Cue& c) { return c.wallClockTrigger; }),
-                [this] (double v) { write (tr ("Uhrzeit-Auslöser ändern"), [v] (Cue& c) { c.wallClockTrigger = v; }, nullptr, false); });
-        },
-        [this] { write (tr ("Uhrzeit-Auslöser entfernen"), [] (Cue& c) { c.wallClockTrigger = -1.0; }, nullptr, false); },
-        tr ("Keine Uhrzeit – klicken zum Auswählen"),
-        tr ("Startet den Cue zu dieser Uhrzeit an den gewählten Wochentagen")));
+            if (t.trim().isEmpty()) // leer = Auslöser entfernen
+            {
+                write (tr ("Uhrzeit-Auslöser entfernen"), [] (Cue& c) { c.wallClockTrigger = -1.0; }, nullptr, false);
+                return true;
+            }
+            const auto sec = parseClockInput (t);
+            if (! sec) return false;
+            const double v = *sec;
+            write (tr ("Uhrzeit-Auslöser ändern"), [v] (Cue& c) { c.wallClockTrigger = v; }, nullptr, false);
+            return true;
+        }));
     std::function<void()> reloadDays;
     auto days = makeWeekdayRow ([this] { return read<int> ([] (const Cue& c) { return c.wallClockDays; }); },
                                 [this] (int mask) { write (tr ("Wochentage ändern"), [mask] (Cue& c) { c.wallClockDays = mask; }, nullptr, false); },

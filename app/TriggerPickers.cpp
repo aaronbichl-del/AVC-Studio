@@ -2,6 +2,9 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 #include "TriggerPickers.h"
 
+#include <cmath>
+#include <optional>
+
 #include "ShowControl.h"
 
 namespace avc::ui
@@ -686,5 +689,52 @@ juce::String clockText (double seconds)
     if (seconds < 0.0) return {};
     const int s = (int) seconds;
     return two (s / 3600) + ":" + two ((s / 60) % 60) + ":" + two (s % 60) + tr (" Uhr");
+}
+
+juce::String clockInputText (double seconds)
+{
+    if (seconds < 0.0) return {};
+    const int total = (int) std::lround (seconds) % 86400;
+    auto two = [] (int v) { return juce::String (v).paddedLeft ('0', 2); };
+    auto t = two (total / 3600) + ":" + two (total / 60 % 60);
+    if (total % 60 != 0) t << ":" << two (total % 60);
+    return t;
+}
+
+std::optional<double> parseClockInput (juce::String text)
+{
+    text = text.trim().replace ("Uhr", "").replace ("h", ":").replace (".", ":").replace (",", ":").replace (" ", "");
+    if (text.endsWithChar (':')) text = text.dropLastCharacters (1);
+    if (text.isEmpty()) return std::nullopt;
+    int parts[3] = { 0, 0, 0 };
+    int n = 0;
+    if (text.containsChar (':'))
+    {
+        const auto tokens = juce::StringArray::fromTokens (text, ":", "");
+        if (tokens.size() < 1 || tokens.size() > 3) return std::nullopt;
+        for (auto& tk : tokens)
+        {
+            if (tk.isEmpty() || tk.length() > 2 || ! tk.containsOnly ("0123456789")) return std::nullopt;
+            parts[n++] = tk.getIntValue();
+        }
+    }
+    else
+    {
+        if (! text.containsOnly ("0123456789") || text.length() > 6) return std::nullopt;
+        if (text.length() <= 2) parts[0] = text.getIntValue();
+        else if (text.length() <= 4)
+        {
+            parts[0] = text.dropLastCharacters (2).getIntValue();
+            parts[1] = text.getLastCharacters (2).getIntValue();
+        }
+        else
+        {
+            parts[0] = text.substring (0, text.length() - 4).getIntValue();
+            parts[1] = text.substring (text.length() - 4, text.length() - 2).getIntValue();
+            parts[2] = text.getLastCharacters (2).getIntValue();
+        }
+    }
+    if (parts[0] > 23 || parts[1] > 59 || parts[2] > 59) return std::nullopt;
+    return parts[0] * 3600.0 + parts[1] * 60.0 + parts[2];
 }
 } // namespace avc::ui

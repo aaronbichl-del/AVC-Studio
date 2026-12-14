@@ -62,4 +62,8 @@ std::unique_ptr<juce::Component> makeWeekdayRow (std::function<int()> get, std::
 juce::String hotkeyText (const std::string& description);
 juce::String midiTriggerText (const std::string& trigger);
 juce::String clockText (double seconds);
+/** Uhrzeit fürs Eingabefeld („19:30“, mit Sekunden nur wenn nötig); negativ = leer. */
+juce::String clockInputText (double seconds);
+/** Tastatureingabe: „19:30“, „19.30“, „1930“, „19“, „19:30:15“ …; ungültig = nullopt. */
+std::optional<double> parseClockInput (juce::String text);
 } // namespace avc::ui
