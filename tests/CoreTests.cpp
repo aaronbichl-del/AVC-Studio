@@ -2536,3 +2536,14 @@ TEST_CASE ("OSC-Auslöser je Cue wird gespeichert")
     REQUIRE (ws2->fromJson (ws->toJson (false), err));
     CHECK (ws2->lists.front()->children.front()->oscTrigger == "/licht/an");
 }
+
+TEST_CASE ("Timecode-Nachlauf: Fenster")
+{
+    using namespace avc;
+    CHECK (timecodeChaseDue (10.0, 10.0));
+    CHECK (timecodeChaseDue (10.0, 40.0));
+    CHECK_FALSE (timecodeChaseDue (10.0, 9.9));
+    CHECK_FALSE (timecodeChaseDue (-1.0, 50.0));
+    CHECK_FALSE (timecodeChaseDue (10.0, 700.0));
+    CHECK (timecodeChaseDue (10.0, 700.0, 1000.0));
+}

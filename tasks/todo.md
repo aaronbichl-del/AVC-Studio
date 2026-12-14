@@ -412,7 +412,8 @@ Ziel: absolut zuverlässiger Betrieb in einer echten Show. Vorgehen: erst messen
 Erledigt in Runde 1:
 - [x] OSC-Auslöser je Cue (Inspector „OSC-Auslöser“, Adresse wie `/licht/an`), OSC `/undo`, `/redo`, `/save`, `/cue/<n>/reset` (behebt den Fehler der Vorlage „Cue zurücksetzen“)
 Offen, in dieser Reihenfolge:
-- [ ] Timecode: Nachlaufen (Chase), Freewheel, Verhalten bei Timecode-Verlust
+- [x] Timecode: Nachlaufen (Audio und Video, 10 Minuten zurück) und Freewheel, beides als Schalter unter Einstellungen → Show Control; nicht mit echtem MTC/LTC geprüft (kein Gerät im Testsystem)
+- [ ] Timecode: Verhalten bei Verlust einstellbar (Cues stoppen), Nachlauf für weitere Cue-Typen
 - [ ] Mehrere Kennwörter und Rollen (Ansehen, Steuern, Bearbeiten) für Fernbedienung und OSC
 - [ ] Vorhören (Audition) für Video und Licht, Licht-Dashboard mit Vorschau
 - [ ] Mehrere Video-Effekte je Cue (Weichzeichner, Chroma-Key …), weitere Mischmodi

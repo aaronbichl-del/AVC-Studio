@@ -949,7 +949,7 @@ std::string Workspace::toJson (bool pretty) const
                                      { "groups", lgroups }, { "definitions", ldefs } } },
                         { "control", { { "osc", ctl.oscEnabled }, { "oscPort", ctl.oscPort }, { "midiInput", ctl.midiInput },
                                        { "midiOutput", ctl.midiOutput }, { "mscReceive", ctl.mscReceive }, { "mscDevice", ctl.mscDeviceId },
-                                       { "timecode", ctl.timecodeEnabled }, { "ltcInput", ctl.ltcInput },
+                                       { "timecode", ctl.timecodeEnabled }, { "timecodeChase", ctl.timecodeChase }, { "timecodeFreewheel", ctl.timecodeFreewheel }, { "ltcInput", ctl.ltcInput },
                                        { "ltcFormat", enumName (ctl.ltcFormat) }, { "mscBroadcast", ctl.mscBroadcast },
                                        { "mscBroadcastDevice", ctl.mscBroadcastDevice }, { "mscBroadcastFormat", ctl.mscBroadcastFormat },
                                        { "remote", ctl.remoteEnabled }, { "remotePort", ctl.remotePort }, { "remotePin", ctl.remotePin },
@@ -1253,6 +1253,8 @@ bool Workspace::fromJsonImpl (const std::string& text, std::string& error)
         s.control.mscReceive = get (cj, "mscReceive", true);
         s.control.mscDeviceId = std::clamp (get (cj, "mscDevice", 0), 0, 127);
         s.control.timecodeEnabled = get (cj, "timecode", false);
+        s.control.timecodeChase = get (cj, "timecodeChase", false);
+        s.control.timecodeFreewheel = get (cj, "timecodeFreewheel", false);
         s.control.ltcInput = std::clamp (get (cj, "ltcInput", -1), -1, 255);
         s.control.ltcFormat = getEnum (cj, "ltcFormat", TimecodeFormat::Fps25);
     }

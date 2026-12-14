@@ -34,6 +34,9 @@ int adjustLevels (const std::vector<Cue*>& cues, double db, bool relative);
 // Aktueller (eigener) Wert eines Parameters – Grundlage für „Fade-Aktion zurücknehmen“ und „vom Ziel übernehmen“
 double cueParamValue (const Cue& c, const ParamId& p);
 
+// Timecode-Nachlauf: Ein Cue mit Auslöser `trigger` läuft bei der Zeit `now` mit, wenn sein Auslöser höchstens `window` Sekunden zurückliegt
+inline bool timecodeChaseDue (double trigger, double now, double window = 600.0) { return trigger >= 0.0 && trigger <= now && now - trigger <= window; }
+
 // Fade-Ziele aus den Werten des Ziel-Cues (Pegel bzw. Geometrie)
 std::vector<FadeTarget> fadeTargetsFromCue (const Cue& target, bool levels, bool geometry, int cueOutputs);
 

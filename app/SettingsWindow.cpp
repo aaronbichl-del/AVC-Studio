@@ -858,6 +858,10 @@ namespace
                 }));
             props.add (std::make_unique<BoolProp> (tr ("Timecode"), tr ("MTC/LTC empfangen und Timecode-Auslöser auswerten"),
                 [get] { return get().timecodeEnabled; }, [change] (bool b) { change ("Timecode", [b] (ControlSettings& s) { s.timecodeEnabled = b; }); }));
+            props.add (std::make_unique<BoolProp> (tr ("Timecode: Nachlaufen"), tr ("Nach einem Sprung oder beim Start laufen Audio und Video an der passenden Stelle mit"),
+                [get] { return get().timecodeChase; }, [change] (bool b) { change ("Timecode-Nachlauf", [b] (ControlSettings& s) { s.timecodeChase = b; }); }));
+            props.add (std::make_unique<BoolProp> (tr ("Timecode: Freewheel"), tr ("Fällt der Timecode aus, läuft die Zeit mit der Uhr weiter und die Auslöser feuern weiter"),
+                [get] { return get().timecodeFreewheel; }, [change] (bool b) { change ("Timecode-Freewheel", [b] (ControlSettings& s) { s.timecodeFreewheel = b; }); }));
             props.add (std::make_unique<TextProp> (tr ("LTC-Eingang"),
                 [get] { return get().ltcInput < 0 ? tr ("aus") : juce::String (get().ltcInput + 1); },
                 [change] (const juce::String& t)

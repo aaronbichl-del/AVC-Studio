@@ -126,6 +126,8 @@ struct ControlSettings
     std::string midiOutput;     // Name des MIDI-Ausgangs
     bool mscReceive = true;
     int mscDeviceId = 0;
+    bool timecodeChase = false;    // bei Sprung oder Start laufen Audio- und Video-Cues an der passenden Stelle mit
+    bool timecodeFreewheel = false; // bleibt der Timecode aus, läuft die Zeit mit der Uhr weiter
     bool timecodeEnabled = false; // Timecode empfangen (MTC und LTC) und Auslöser auswerten
     int ltcInput = -1;            // Geräte-Eingang für LTC (0-basiert, -1 = aus)
     TimecodeFormat ltcFormat = TimecodeFormat::Fps25;

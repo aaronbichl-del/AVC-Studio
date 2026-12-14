@@ -7,6 +7,8 @@
 #include "NetworkSender.h"
 
 #include <avc/Avantis.h>
+#include <avc/CueTools.h>
+#include <set>
 #include <avc/MidiFilePlayback.h>
 #include <avc/Osc.h>
 
@@ -271,6 +273,7 @@ private:
 
 ShowControl::ShowControl (ShowController& c, const media::EngineClock& clk) : controller (c), clock (clk)
 {
+    startTimerHz (30);
     oscServer = std::make_unique<OscServer> (controller);
     oscServer->isSuspended = [this] (bool local) { return local ? overrides.networkLocal.load() : overrides.networkExternal.load(); };
     oscServer->onIncoming = [this] (const juce::String& t) { noteIncoming (t); };
@@ -285,6 +288,7 @@ ShowControl::ShowControl (ShowController& c, const media::EngineClock& clk) : co
 
 ShowControl::~ShowControl()
 {
+    stopTimer();
     tcThread.reset();
     net.reset();
     backupNet.reset();
@@ -897,24 +901,87 @@ void ShowControl::handleTimecode (double seconds)
     ShowController::SourceScope src ("Timecode");
     if (overrides.timecode.load()) return;
     double prev;
+    bool chase;
     {
         std::lock_guard<std::mutex> g (lock);
         lastTimecodeMs = juce::Time::getMillisecondCounter();
+        freewheeling = false; // der Eingang ist wieder da
         if (! settings.timecodeEnabled) { lastTimecode = seconds; return; }
+        chase = settings.timecodeChase;
         prev = lastTimecode;
         lastTimecode = seconds;
     }
     if (prev < 0.0 || seconds < prev || seconds - prev > 2.0)
-        return; // Sprung oder Start: nur Zeit merken
+    {
+        // Sprung oder Start: ohne Nachlauf nur die Zeit merken, mit Nachlauf die passenden Cues mitlaufen lassen
+        if (chase) chaseTimecode (seconds, prev >= 0.0);
+        return;
+    }
+    fireTimecodeRange (prev, seconds);
+}
+
+void ShowControl::fireTimecodeRange (double prev, double now)
+{
     std::vector<CueId> hits;
     {
         ShowController::Guard g (controller.modelLock());
         controller.workspace().forEach ([&] (Cue& c)
         {
-            if (c.timecodeTrigger >= 0.0 && c.timecodeTrigger > prev && c.timecodeTrigger <= seconds) hits.push_back (c.id);
+            if (c.timecodeTrigger >= 0.0 && c.timecodeTrigger > prev && c.timecodeTrigger <= now) hits.push_back (c.id);
         });
     }
     for (auto& id : hits) controller.startCue (id);
+}
+
+// Nachlauf: Audio und Video mit Timecode-Auslöser laufen an der Stelle mit, die zur Timecode-Zeit gehört;
+// nach einem Rücksprung werden Cues gestoppt, deren Auslöser noch nicht erreicht ist
+void ShowControl::chaseTimecode (double now, bool stopRunning)
+{
+    struct Item { CueId id; double offset; };
+    std::vector<Item> start;
+    std::vector<CueId> stop;
+    {
+        ShowController::Guard g (controller.modelLock());
+        std::set<CueId> running;
+        for (auto& ri : controller.engine().running (controller.now())) running.insert (ri.cue);
+        controller.workspace().forEach ([&] (Cue& c)
+        {
+            if (c.timecodeTrigger < 0.0 || (c.type != CueType::Audio && c.type != CueType::Video)) return;
+            const bool due = timecodeChaseDue (c.timecodeTrigger, now);
+            if (due && running.count (c.id) == 0 && c.armed) start.push_back ({ c.id, now - c.timecodeTrigger });
+            else if (! due && stopRunning && running.count (c.id) != 0) stop.push_back (c.id);
+        });
+    }
+    for (auto& id : stop) controller.stopCue (id);
+    for (auto& it : start)
+    {
+        controller.loadCue (it.id, it.offset);
+        controller.startCue (it.id);
+    }
+}
+
+// Freewheel: bleibt der Timecode aus, läuft die Zeit mit der Uhr weiter
+void ShowControl::timerCallback()
+{
+    if (overrides.timecode.load()) return;
+    double prev, t;
+    {
+        std::lock_guard<std::mutex> g (lock);
+        if (! settings.timecodeEnabled || ! settings.timecodeFreewheel || lastTimecode < 0.0 || lastTimecodeMs == 0) { freewheeling = false; return; }
+        const auto nowMs = juce::Time::getMillisecondCounter();
+        if (! freewheeling)
+        {
+            if (nowMs - lastTimecodeMs < 250) return; // Eingang läuft noch
+            freewheeling = true;
+            freewheelBase = lastTimecode;
+            freewheelStartMs = lastTimecodeMs;
+        }
+        t = freewheelBase + (nowMs - freewheelStartMs) / 1000.0;
+        prev = lastTimecode;
+        lastTimecode = t;
+    }
+    ShowController::SourceScope src ("Timecode (Freewheel)");
+    fireTimecodeRange (prev, t);
 }
 
 // ----------------------------------------------------------------- Script

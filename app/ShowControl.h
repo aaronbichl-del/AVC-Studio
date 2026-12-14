@@ -62,7 +62,7 @@ struct Overrides
     }
 };
 
-class ShowControl : private juce::MidiInputCallback
+class ShowControl : private juce::MidiInputCallback, private juce::Timer
 {
 public:
     ShowControl (ShowController& controller, const media::EngineClock& clock);
@@ -168,6 +168,12 @@ private:
     int mtcMask = 0;
     TimecodeFormat mtcFormat = TimecodeFormat::Fps25;
     double lastTimecode = -1.0;
+    bool freewheeling = false;       // Zeit läuft ohne Eingang weiter
+    double freewheelBase = 0.0;      // Timecode beim Ausfall
+    juce::uint32 freewheelStartMs = 0;
+    void timerCallback() override;
+    void fireTimecodeRange (double prev, double now);
+    void chaseTimecode (double now, bool stopRunning);
     // LTC-Empfang (Audio-Thread schreibt, Timecode-Thread liest)
     std::atomic<int> ltcChannel { -1 };
     std::atomic<int> ltcFormat { (int) TimecodeFormat::Fps25 };
