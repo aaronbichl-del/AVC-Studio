@@ -380,3 +380,4 @@ Ziel: absolut zuverlässiger Betrieb in einer echten Show. Vorgehen: erst messen
 - [x] Cue „Pult-Mute (Avantis)“: Kanalart, Nummer, Mute an/aus; Protokoll nach A&H „Avantis MIDI TCP/IP Protocol“ (Note On 7F/3F + Note Off, MIDI-Kanal = Basiskanal + Versatz je Kanalart)
 - [x] Kerntest (Bytes für Eingang, Aux, DCA, Mute-Gruppe, FX-Return, Fehlerfälle); Ende-zu-Ende gegen TCP-Testserver: `/mute dca 2 an` → `9f 37 7f 9f 37 00`
 - [ ] Praxistest an der echten Avantis (Firmware V2.0 oder neuer, Utility → Control → MIDI: TCP aktiv, Basiskanal prüfen)
+- [x] Pegel: `/fader <Art> <Nr> <dB>` per NRPN (Parameter 17); Fade über die Zeit mit dem vorhandenen Netzwerk-Fade (Ende-zu-Ende: −20 → 0 dB in 1 s ergibt 0x44 … 0x6B)

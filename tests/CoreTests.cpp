@@ -2290,3 +2290,26 @@ TEST_CASE ("Avantis: Kanal stumm und frei (Mute)")
     CHECK (avantisMuteText (*m2) == "/mute stgruppe 2 an");
     CHECK (avantisBytes ("/mute Eingang 5 an", 13).empty());
 }
+
+TEST_CASE ("Avantis: Pegel per NRPN")
+{
+    using Bytes = std::vector<std::uint8_t>;
+    // 0 dB = 0x6B, −10 dB = 0x57, +10 dB = 0x7F, −∞ = 0 (Beispielwerte aus dem A&H-Protokoll)
+    CHECK (avantisBytes ("/fader eingang 5 0", 12) == Bytes { 0xBB, 0x63, 0x04, 0xBB, 0x62, 0x17, 0xBB, 0x06, 0x6B });
+    CHECK (avantisBytes ("/fader dca 2 -10", 1) == Bytes { 0xB4, 0x63, 0x37, 0xB4, 0x62, 0x17, 0xB4, 0x06, 0x57 });
+    CHECK (avantisBytes ("/fader 1 10", 12).back() == 0x7F);
+    CHECK (avantisBytes ("/fader 1 -inf", 12).back() == 0x00);
+    CHECK (avantisBytes ("/fader aux 3 -5,5 dB", 1).empty()); // „dB“ als eigenes Wort ist ungültig
+    CHECK (avantisBytes ("/fader aux 3 -5,5db", 1).back() == (std::uint8_t) std::lround ((-5.5 + 54.0) / 64.0 * 127.0));
+    CHECK (avantisBytes ("/fader 2 -54", 12).back() == 0x00);
+    for (auto* bad : { "/fader", "/fader 1", "/fader 1 11", "/fader 1 -55", "/fader 97 0", "/fader dca 17 0", "/fader 1 abc", "/fader 1 nan", "/fader 1 1e999" })
+    {
+        CHECK_FALSE (parseAvantisFader (bad).has_value());
+        CHECK_FALSE (avantisMessageError (bad).empty());
+    }
+    const auto f = parseAvantisFader ("/fader stgruppe 2 -7.5");
+    REQUIRE (f.has_value());
+    CHECK (avantisFaderText (*f) == "/fader stgruppe 2 -7.5");
+    CHECK (avantisMessageError (withFadeValue ("/fader dca 2", -3.0)).empty()); // Fade hängt den Wert an
+    CHECK (avantisMessageError (withFadeValue ("/fader dca 2 #v", -3.0)).empty());
+}

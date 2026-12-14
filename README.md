@@ -44,7 +44,7 @@ und unterstützt ASIO-Audiogeräte.
 - OSC-Empfang auf Port 53000 mit QLab-kompatiblen Befehlen (`/go`, `/stop`, `/panic`, `/cue/5/start`, `/playhead/next` …);
   Pegel und Geometrie wie QLab: `/cue/5/sliderLevel/0 -6`, `/cue/5/translationX 100`, `/cue/5/scaleX`, `/cue/5/rotation`, `/cue/5/opacity`, relativ mit `/+` bzw. `/-` (z. B. `/cue/5/sliderLevel/0/- 1`)
 - Show-Verbindung: „Pult-Szene“ (Menü Cue) ruft mit GO eine Szene an der Allen & Heath Avantis ab (TCP 51325, Basis-MIDI-Kanal ab Werk 12).
-- „Pult-Mute“ (Menü Cue) schaltet mit GO einen Kanal der Avantis stumm oder gibt ihn frei: Eingang, Gruppe, Aux, Matrix, FX, Main, DCA oder Mute-Gruppe (Nachricht z. B. `/mute dca 2 an`).
+- „Pult-Mute“ (Menü Cue) schaltet mit GO einen Kanal der Avantis stumm oder gibt ihn frei: Eingang, Gruppe, Aux, Matrix, FX, Main, DCA oder Mute-Gruppe (Nachricht z. B. `/mute dca 2 an`). Dieselbe Cue-Art setzt auch Pegel (`/fader dca 2 -10`, −54 bis +10 dB oder `-inf`); mit „Wert über die Zeit senden“ (Reiter Netzwerk) fährt der Cue den Fader als Fade.
   IP-Adresse unter Einstellungen → Netzwerk eintragen.
 - Netzwerk-Cues (OSC oder UDP an beliebige Ziele), MIDI-Cues (Noten, CC, Programmwechsel, SysEx, MIDI Show Control)
 - MIDI-Auslöser je Cue, MSC-Empfang (GO, STOP, RESUME, RESET)

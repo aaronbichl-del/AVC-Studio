@@ -437,7 +437,7 @@ std::string ShowControl::brokenReason (const Cue& c) const
             for (auto& n : networkPatches) if (n.id == c.network.patch) p = &n;
             if (p == nullptr) return "Kein Netzwerk-Patch gewählt";
             if (p->avantis)
-                return avantisMessageError (c.network.message);
+                return avantisMessageError (c.network.fade.enabled ? withFadeValue (c.network.message, c.network.fade.from) : c.network.message);
             if (p->osc)
             {
                 OscMessage m;

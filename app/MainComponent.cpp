@@ -601,7 +601,7 @@ void MainComponent::getCommandInfo (juce::CommandID id, juce::ApplicationCommand
         case cueMemo: set ("Memo-Cue", "Cue", edit); break;
         case cueWait: set ("Wait-Cue", "Cue", edit); break;
         case cueShowScene: set ("Pult-Szene (Avantis)", "Cue", edit); break;
-        case cueShowMute: set ("Pult-Mute (Avantis)", "Cue", edit); break;
+        case cueShowMute: set ("Pult-Kanal: Mute / Pegel (Avantis)", "Cue", edit); break;
         case cueStart: set ("Start-Cue", "Cue", edit); break;
         case cueStop: set ("Stop-Cue", "Cue", edit); break;
         case cuePause: set ("Pause-Cue", "Cue", edit); break;
@@ -1383,7 +1383,7 @@ void MainComponent::newShowScene (bool mute)
 {
     const CueId listId = selection.list, after = selection.primary();
     CueId created;
-    controller.edit (mute ? tr ("Neuer Pult-Mute") : tr ("Neue Pult-Szene"), [&] (Workspace& w)
+    controller.edit (mute ? tr ("Neuer Pult-Kanal") : tr ("Neue Pult-Szene"), [&] (Workspace& w)
     {
         std::string desk;
         for (auto& p : w.settings.networkPatches)
@@ -1412,7 +1412,7 @@ void MainComponent::newShowScene (bool mute)
         }
 
         auto c = makeCue (CueType::Network);
-        c->name = mute ? "Mute Eingang 1" : "Pult-Szene";
+        c->name = mute ? "Pult-Kanal Eingang 1" : "Pult-Szene";
         c->number = w.nextNumber (index > 0 ? parent->children[(size_t) index - 1].get() : nullptr);
         c->network.patch = desk;
         c->network.message = mute ? "/mute eingang 1 an" : "/scene 1";
