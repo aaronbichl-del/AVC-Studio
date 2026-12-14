@@ -74,6 +74,11 @@ public:
 
     void initialise (const juce::String& commandLine) override
     {
+        {   // gespeicherte Darstellung (dunkel, hell oder wie Windows) vor dem Aufbau der Fenster setzen
+            const auto mode = loadThemeMode();
+            applyTheme (mode == ThemeMode::System ? juce::Desktop::getInstance().isDarkModeActive() : mode == ThemeMode::Dark);
+            lookAndFeel.refreshColours();
+        }
         juce::LookAndFeel::setDefaultLookAndFeel (&lookAndFeel);
         // Absturzschutz: Bericht bei Absturz; Zustand der letzten Sitzung lesen, bevor die neue den Marker überschreibt
         app::crash::install();

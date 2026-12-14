@@ -1121,6 +1121,16 @@ juce::PopupMenu MainComponent::getMenuForIndex (int index, const juce::String&)
                     pendingSettingsTab = i;
                     commands.invokeDirectly (cmd::viewSettings, true);
                 });
+            // Darstellung: dunkel, hell oder wie Windows (wirkt sofort, wird gemerkt)
+            m.addSeparator();
+            {
+                juce::PopupMenu look;
+                const auto saved = loadThemeMode();
+                look.addItem (tr ("Dunkel"), true, saved == ThemeMode::Dark, [] { switchTheme (ThemeMode::Dark); });
+                look.addItem (tr ("Hell"), true, saved == ThemeMode::Light, [] { switchTheme (ThemeMode::Light); });
+                look.addItem (tr ("Wie Windows"), true, saved == ThemeMode::System, [] { switchTheme (ThemeMode::System); });
+                m.addSubMenu (tr ("Darstellung"), look);
+            }
             break;
         }
         case 2:

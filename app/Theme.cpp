@@ -65,9 +65,11 @@ void drawCaption (juce::Graphics& g, const juce::String& text, juce::Rectangle<i
 
 // ===================================================================== Look-and-Feel
 
-LookAndFeel::LookAndFeel()
+LookAndFeel::LookAndFeel() { refreshColours(); }
+
+void LookAndFeel::refreshColours()
 {
-    auto scheme = juce::LookAndFeel_V4::getDarkColourScheme();
+    auto scheme = themeIsDark() ? juce::LookAndFeel_V4::getDarkColourScheme() : juce::LookAndFeel_V4::getLightColourScheme();
     scheme.setUIColour (ColourScheme::windowBackground, colours::background);
     scheme.setUIColour (ColourScheme::widgetBackground, colours::panelLight);
     scheme.setUIColour (ColourScheme::menuBackground, colours::panel);
@@ -333,3 +335,103 @@ void LookAndFeel::drawTooltip (juce::Graphics& g, const juce::String& text, int 
     tl.draw (g, juce::Rectangle<float> (kTipPadX, kTipPadY, (float) w - 2.0f * kTipPadX, (float) h - 2.0f * kTipPadY));
 }
 } // namespace avc::ui
+
+// ===================================================================== Dunkel / Hell
+namespace avc::ui
+{
+namespace
+{
+bool darkNow = true;
+
+struct Palette { juce::Colour v[22]; };
+Palette snapshot()
+{
+    using namespace colours;
+    return { { background, panel, panelLight, panelHover, field, outline, outlineLight, text, textDim, textFaint, accent, go, goDark,
+               panic, running, preWait, paused, broken, loaded, playhead, standbyRow, juce::Colour() } };
+}
+void assign (const Palette& p)
+{
+    using namespace colours;
+    background = p.v[0]; panel = p.v[1]; panelLight = p.v[2]; panelHover = p.v[3]; field = p.v[4]; outline = p.v[5]; outlineLight = p.v[6];
+    text = p.v[7]; textDim = p.v[8]; textFaint = p.v[9]; accent = p.v[10]; go = p.v[11]; goDark = p.v[12]; panic = p.v[13]; running = p.v[14];
+    preWait = p.v[15]; paused = p.v[16]; broken = p.v[17]; loaded = p.v[18]; playhead = p.v[19]; standbyRow = p.v[20];
+}
+Palette darkPalette()
+{
+    return { { juce::Colour (0xff121212), juce::Colour (0xff1b1b1c), juce::Colour (0xff242426), juce::Colour (0xff2e2e31), juce::Colour (0xff141415),
+               juce::Colour (0xff2f2f32), juce::Colour (0xff404044), juce::Colour (0xffececec), juce::Colour (0xff9c9c9f), juce::Colour (0xff67676b),
+               juce::Colour (0xffff8a1f), juce::Colour (0xffff8a1f), juce::Colour (0xffd9620b), juce::Colour (0xffef4444), juce::Colour (0xffffb35c),
+               juce::Colour (0xfffacc15), juce::Colour (0xff60a5fa), juce::Colour (0xffef4444), juce::Colour (0xffa78bfa), juce::Colour (0xffffffff),
+               juce::Colour (0xff2a2118), juce::Colour() } };
+}
+Palette lightPalette()
+{
+    return { { juce::Colour (0xfff2f2f4), juce::Colour (0xffffffff), juce::Colour (0xffe9e9ed), juce::Colour (0xffdcdce1), juce::Colour (0xffffffff),
+               juce::Colour (0xffd2d2d8), juce::Colour (0xffb9b9c1), juce::Colour (0xff1c1c1e), juce::Colour (0xff5f5f66), juce::Colour (0xff8e8e96),
+               juce::Colour (0xffe86f00), juce::Colour (0xfff07800), juce::Colour (0xffc25500), juce::Colour (0xffdc2626), juce::Colour (0xffd9780f),
+               juce::Colour (0xffb88a00), juce::Colour (0xff2563eb), juce::Colour (0xffdc2626), juce::Colour (0xff7c3aed), juce::Colour (0xff1c1c1e),
+               juce::Colour (0xfffdebd6), juce::Colour() } };
+}
+
+juce::File modeFile()
+{
+    return juce::File::getSpecialLocation (juce::File::userApplicationDataDirectory).getChildFile ("AVC Studio").getChildFile ("darstellung.txt");
+}
+
+// Farben, die Fenster beim Aufbau selbst gesetzt haben (z. B. Beschriftungen), auf die neue Palette umstellen
+void remap (juce::Component& c, const Palette& from, const Palette& to)
+{
+    static const int ids[] = {
+        juce::Label::textColourId, juce::Label::backgroundColourId, juce::ListBox::backgroundColourId, juce::ListBox::outlineColourId,
+        juce::TextEditor::backgroundColourId, juce::TextEditor::textColourId, juce::TextEditor::outlineColourId,
+        juce::TextButton::buttonColourId, juce::TextButton::buttonOnColourId, juce::TextButton::textColourOffId, juce::TextButton::textColourOnId,
+        juce::ToggleButton::textColourId, juce::ToggleButton::tickColourId, juce::ComboBox::backgroundColourId, juce::ComboBox::textColourId,
+        juce::Slider::thumbColourId, juce::Slider::trackColourId, juce::Slider::backgroundColourId, juce::Slider::textBoxOutlineColourId,
+        juce::ResizableWindow::backgroundColourId, juce::TabbedComponent::backgroundColourId, juce::ScrollBar::thumbColourId };
+    for (int id : ids)
+    {
+        if (! c.isColourSpecified (id)) continue;
+        const auto cur = c.findColour (id);
+        for (int i = 0; i < 21; ++i)
+            if (cur == from.v[i]) { c.setColour (id, to.v[i]); break; }
+    }
+    for (auto* ch : c.getChildren()) remap (*ch, from, to);
+}
+}
+
+bool themeIsDark() { return darkNow; }
+
+void applyTheme (bool dark)
+{
+    darkNow = dark;
+    assign (dark ? darkPalette() : lightPalette());
+}
+
+ThemeMode loadThemeMode()
+{
+    const auto t = modeFile().loadFileAsString().trim();
+    return t == "hell" ? ThemeMode::Light : t == "system" ? ThemeMode::System : ThemeMode::Dark;
+}
+
+void switchTheme (ThemeMode mode)
+{
+    const auto f = modeFile();
+    f.getParentDirectory().createDirectory();
+    f.replaceWithText (mode == ThemeMode::Light ? "hell" : mode == ThemeMode::System ? "system" : "dunkel");
+    const bool dark = mode == ThemeMode::System ? juce::Desktop::getInstance().isDarkModeActive() : mode == ThemeMode::Dark;
+    if (dark == darkNow) return;
+    const auto from = snapshot();
+    applyTheme (dark);
+    const auto to = snapshot();
+    if (auto* laf = dynamic_cast<LookAndFeel*> (&juce::LookAndFeel::getDefaultLookAndFeel())) laf->refreshColours();
+    auto& d = juce::Desktop::getInstance();
+    for (int i = 0; i < d.getNumComponents(); ++i)
+        if (auto* top = d.getComponent (i))
+        {
+            remap (*top, from, to);
+            top->sendLookAndFeelChange();
+            top->repaint();
+        }
+}
+}

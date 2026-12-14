@@ -39,33 +39,41 @@ inline void returnFocusToMain (juce::Component& from)
 
 inline juce::String tr (const char* utf8) { return juce::String::fromUTF8 (utf8); }
 
+// Veränderbar: applyTheme (dunkel/hell) setzt alle Werte neu; gelesen wird beim Zeichnen
 namespace colours
 {
     // Flächen (von hinten nach vorne)
-    const juce::Colour background   { 0xff121212 }; // Fensterhintergrund
-    const juce::Colour panel        { 0xff1b1b1c }; // Karten
-    const juce::Colour panelLight   { 0xff242426 }; // erhobene Elemente, Knöpfe
-    const juce::Colour panelHover   { 0xff2e2e31 };
-    const juce::Colour field        { 0xff141415 }; // Eingabefelder
-    const juce::Colour outline      { 0xff2f2f32 };
-    const juce::Colour outlineLight { 0xff404044 };
+    inline juce::Colour background   { 0xff121212 }; // Fensterhintergrund
+    inline juce::Colour panel        { 0xff1b1b1c }; // Karten
+    inline juce::Colour panelLight   { 0xff242426 }; // erhobene Elemente, Knöpfe
+    inline juce::Colour panelHover   { 0xff2e2e31 };
+    inline juce::Colour field        { 0xff141415 }; // Eingabefelder
+    inline juce::Colour outline      { 0xff2f2f32 };
+    inline juce::Colour outlineLight { 0xff404044 };
     // Text
-    const juce::Colour text         { 0xffececec };
-    const juce::Colour textDim      { 0xff9c9c9f };
-    const juce::Colour textFaint    { 0xff67676b };
+    inline juce::Colour text         { 0xffececec };
+    inline juce::Colour textDim      { 0xff9c9c9f };
+    inline juce::Colour textFaint    { 0xff67676b };
     // Signalfarben
-    const juce::Colour accent       { 0xffff8a1f };
-    const juce::Colour go           { 0xffff8a1f };
-    const juce::Colour goDark       { 0xffd9620b };
-    const juce::Colour panic        { 0xffef4444 };
-    const juce::Colour running      { 0xffffb35c };
-    const juce::Colour preWait      { 0xfffacc15 };
-    const juce::Colour paused       { 0xff60a5fa };
-    const juce::Colour broken       { 0xffef4444 };
-    const juce::Colour loaded       { 0xffa78bfa };
-    const juce::Colour playhead     { 0xffffffff };
-    const juce::Colour standbyRow   { 0xff2a2118 };
+    inline juce::Colour accent       { 0xffff8a1f };
+    inline juce::Colour go           { 0xffff8a1f };
+    inline juce::Colour goDark       { 0xffd9620b };
+    inline juce::Colour panic        { 0xffef4444 };
+    inline juce::Colour running      { 0xffffb35c };
+    inline juce::Colour preWait      { 0xfffacc15 };
+    inline juce::Colour paused       { 0xff60a5fa };
+    inline juce::Colour broken       { 0xffef4444 };
+    inline juce::Colour loaded       { 0xffa78bfa };
+    inline juce::Colour playhead     { 0xffffffff };
+    inline juce::Colour standbyRow   { 0xff2a2118 };
 }
+
+// Dunkle oder helle Darstellung (Standard: dunkles Bühnen-Design). switchTheme wirkt sofort auf alle offenen Fenster.
+enum class ThemeMode { Dark, Light, System };
+bool themeIsDark();
+void applyTheme (bool dark);                  // nur die Farbwerte setzen (vor dem Aufbau der Fenster)
+void switchTheme (ThemeMode mode);            // umschalten, Look-and-Feel und offene Fenster aktualisieren, Wahl speichern
+ThemeMode loadThemeMode();                    // gespeicherte Wahl (Standard: dunkel)
 
 // Eingebettete Schriften: Fira Sans (Oberfläche) und JetBrains Mono (Zeiten)
 enum class Weight { Regular, Medium, Bold };
@@ -172,6 +180,7 @@ class LookAndFeel : public juce::LookAndFeel_V4
 {
 public:
     LookAndFeel();
+    void refreshColours();
 
     juce::Typeface::Ptr getTypefaceForFont (const juce::Font&) override;
 

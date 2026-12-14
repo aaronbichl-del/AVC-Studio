@@ -3,6 +3,7 @@
 #pragma once
 
 #include <avc/Types.h>
+#include "Theme.h"
 
 #include <juce_gui_basics/juce_gui_basics.h>
 
@@ -228,7 +229,7 @@ inline Icon iconFor (CueType t)
 }
 
 // Farbe je Cue-Typ (für Symbole und Akzente)
-inline juce::Colour colourFor (CueType t)
+inline juce::Colour colourForDark (CueType t)
 {
     switch (t)
     {
@@ -247,16 +248,23 @@ inline juce::Colour colourFor (CueType t)
     }
 }
 
+// Im hellen Design dunkler, damit die Symbole auf weißem Grund gut lesbar bleiben
+inline juce::Colour colourFor (CueType t)
+{
+    const auto c = colourForDark (t);
+    return themeIsDark() ? c : c.darker (0.45f);
+}
+
 // Knopf mit Symbol (optional mit Text)
 class IconButton : public juce::Button
 {
 public:
-    IconButton (const juce::String& name, Icon i, juce::Colour c = juce::Colour (0xffececec)) : juce::Button (name), icon (i), colour (c) {}
+    IconButton (const juce::String& name, Icon i, juce::Colour c = juce::Colour()) : juce::Button (name), icon (i), colour (c) {}
     void setIcon (Icon i) { icon = i; repaint(); }
     void setIconColour (juce::Colour c) { colour = c; repaint(); }
     juce::String label;
     bool showBackground = true;
-    juce::Colour background { 0xff242426 }; // Grundfarbe der Fläche
+    juce::Colour background; // Grundfarbe der Fläche (leer = Farbe des aktuellen Designs)
     float labelSize = 14.0f;
     // Erklärtext beim Verweilen mit der Maus, jedes Mal neu erzeugt (z. B. mit dem aktuellen Tastenkürzel)
     std::function<juce::String()> tooltipText;
@@ -267,14 +275,15 @@ public:
         auto r = getLocalBounds().toFloat().reduced (0.5f);
         if (showBackground || over || getToggleState())
         {
-            juce::Colour base = getToggleState() ? juce::Colour (0xff4a2f14) : background;
+            juce::Colour base = getToggleState() ? (themeIsDark() ? juce::Colour (0xff4a2f14) : juce::Colour (0xfffbd9b5)) : (background.isTransparent() ? colours::panelLight : background);
             if (down) base = base.brighter (0.15f); else if (over) base = base.brighter (0.07f);
             g.setGradientFill (juce::ColourGradient (base.brighter (0.05f), 0.0f, r.getY(), base.darker (0.08f), 0.0f, r.getBottom(), false));
             g.fillRoundedRectangle (r, 6.0f);
-            g.setColour (getToggleState() ? juce::Colour (0xffff8a1f) : juce::Colour (0xff404044).withAlpha (over ? 1.0f : 0.7f));
+            g.setColour (getToggleState() ? colours::accent : colours::outlineLight.withAlpha (over ? 1.0f : 0.7f));
             g.drawRoundedRectangle (r, 6.0f, 1.0f);
         }
-        const auto c = isEnabled() ? colour : colour.withAlpha (0.35f);
+        const auto themed = colour.isTransparent() ? colours::text : colour;
+        const auto c = isEnabled() ? themed : themed.withAlpha (0.35f);
         if (label.isEmpty())
         {
             draw (g, icon, r.reduced (r.getHeight() * 0.24f), c);
@@ -282,7 +291,7 @@ public:
         }
         auto ir = r.reduced (10.0f, std::max (r.getHeight() * 0.26f, (r.getHeight() - 22.0f) * 0.5f));
         draw (g, icon, ir.removeFromLeft (ir.getHeight()), c);
-        g.setColour (isEnabled() ? juce::Colour (0xffececec) : juce::Colour (0xff67676b));
+        g.setColour (isEnabled() ? colours::text : colours::textFaint);
         g.setFont (juce::FontOptions ("AVC Sans", "Medium", labelSize));
         g.drawText (label, r.withTrimmedLeft (ir.getHeight() + 14.0f).withTrimmedRight (6.0f), juce::Justification::centredLeft, true);
     }
