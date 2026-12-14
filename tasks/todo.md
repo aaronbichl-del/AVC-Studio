@@ -390,3 +390,8 @@ Ziel: absolut zuverlässiger Betrieb in einer echten Show. Vorgehen: erst messen
 ## Pulte dLive (S3000/S7000) und SQ
 - [x] Kanaltabellen und Bytes nach Allen-&-Heath-Protokollen (dLive V1.9, SQ Issue 5), Kerntests (78 Fälle)
 - [ ] Am echten dLive/SQ prüfen: Basis-MIDI-Kanal und TCP/IP am Pult freigeben, Mute/Pegel/Szene testen (Hardware-Test); SQ: Fader-Law „Linear Taper“
+
+## Pulte: Sends, Panorama, Softkeys (14.12.2026)
+- [x] `/send` (Avantis, dLive: SysEx; SQ: NRPN, Tabellen an den Beispielen des Protokolls geprüft), `/pan` und `/softkey` (nur SQ), Kerntests (79 Fälle), Ende-zu-Ende gegen Testserver (SQ-Bytes wie im Dokument)
+- [ ] Am echten Pult prüfen: Avantis/dLive-Send (Ziel-Kanalangabe SndN/SndCH), SQ-Send an Aux und FX, SQ-Panorama, SQ-Softkey (bei manchen Programmen Oktave C2/C4 – am Pult als „Softkey“ belegt lassen)
+- [ ] Noch offen: Rückmeldung vom Pult und Zustandsvergleich vor der Show; Panorama/Zuweisungen/Vorverstärker für Avantis/dLive (Protokoll-Dokument liefert sie nicht)

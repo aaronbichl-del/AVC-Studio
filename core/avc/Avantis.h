@@ -1,4 +1,4 @@
-// AVC Studio – Szenenabruf, Mute und Pegel an Allen & Heath Avantis, dLive (S3000, S7000 …) und SQ (MIDI über TCP, Port 51325)
+// AVC Studio – Szenenabruf, Mute, Pegel, Sends, Panorama und Softkeys an Allen & Heath Avantis, dLive (S3000, S7000 …) und SQ (MIDI über TCP, Port 51325)
 // SPDX-License-Identifier: AGPL-3.0-or-later
 #pragma once
 
@@ -245,11 +245,156 @@ inline std::vector<std::uint8_t> avantisFaderBytes (const AvantisFader& f, int b
     return { b, 0x63, (std::uint8_t) (info.firstNote + f.number - 1), b, 0x62, 0x17, b, 0x06, (std::uint8_t) lv };
 }
 
+
+// ------------------------------------------------------------------ Sends, Panorama und Softkeys
+// Send-Pegel (alle Pulte): „/send eingang 5 aux 2 -10“ = Eingang 5 an Aux 2 mit −10 dB. Quelle ist immer ein Eingang.
+//  Avantis/dLive: SysEx F0 00 00 1A 50 10 01 00, 0N 0D CH SndN SndCH LV F7 (Quelle: Avantis-/dLive-MIDI-Protokoll; SndN/SndCH = MIDI-Kanal und
+//  Notennummer des Ziel-Mixes). SQ: NRPN-Pegel; die Parameternummer des Ziels ergibt sich aus den Tabellen des SQ-Protokolls
+//  (Eingang → Aux ab 0x44 je 12 Ziele, Eingang → FX-Send ab 4C 14 je 4 Ziele; geprüft an den Beispielen des Dokuments).
+struct AvantisSend { int input = 1; AvantisKind dest = AvantisKind::Aux; int destNumber = 1; double db = 0.0; bool off = false; };
+
+inline bool avantisSendDestOk (AvantisKind k)
+{
+    return k == AvantisKind::Aux || k == AvantisKind::StereoAux || k == AvantisKind::FxSend || k == AvantisKind::StereoFxSend;
+}
+inline std::vector<AvantisKindInfo> avantisSendDests (AvantisConsole console)
+{
+    std::vector<AvantisKindInfo> r;
+    for (auto& k : avantisKinds (console)) if (avantisSendDestOk (k.kind)) r.push_back (k);
+    return r;
+}
+
+// Dezibel-Wort („-10“, „-10db“, „-inf“) lesen; −∞ setzt off
+inline bool parseAvantisDb (std::string v, AvantisConsole console, double& db, bool& off)
+{
+    off = false;
+    if (v == "-inf" || v == "aus" || v == "inf") { off = true; db = 0.0; return true; }
+    if (v.size() > 3 && v.compare (v.size() - 2, 2, "db") == 0) v.resize (v.size() - 2);
+    std::replace (v.begin(), v.end(), ',', '.');
+    if (v.empty() || v.size() > 8) return false;
+    size_t used = 0;
+    double d = 0.0;
+    try { d = std::stod (v, &used); } catch (...) { return false; }
+    if (used != v.size() || ! std::isfinite (d) || d < avantisFaderMin (console) || d > kAvantisFaderMax) return false;
+    db = d;
+    return true;
+}
+
+inline std::optional<AvantisSend> parseAvantisSend (const std::string& text, AvantisConsole console = AvantisConsole::Avantis)
+{
+    const auto w = avantisWords (text);
+    if (w.size() < 5 || w.size() > 6 || w[0] != "/send") return std::nullopt;
+    AvantisSend s;
+    size_t i = 1;
+    AvantisKind srcKind = AvantisKind::Input;
+    if (! parseAvantisChannel (w, i, srcKind, s.input, console) || srcKind != AvantisKind::Input) return std::nullopt;
+    if (i + 3 != w.size() || w[i].empty() || (w[i][0] >= '0' && w[i][0] <= '9')) return std::nullopt; // Ziel braucht eine Art
+    if (! parseAvantisChannel (w, i, s.dest, s.destNumber, console) || ! avantisSendDestOk (s.dest) || i + 1 != w.size()) return std::nullopt;
+    if (! parseAvantisDb (w[i], console, s.db, s.off)) return std::nullopt;
+    return s;
+}
+
+inline std::string avantisSendText (const AvantisSend& s, AvantisConsole console = AvantisConsole::Avantis)
+{
+    char buf[16];
+    std::snprintf (buf, sizeof buf, "%.1f", s.db);
+    return "/send eingang " + std::to_string (s.input) + " " + avantisKindInfo (s.dest, console).key + " " + std::to_string (s.destNumber) + " " + (s.off ? "-inf" : buf);
+}
+
+// Wert der SQ (Linear Taper) aus Dezibel
+inline int avantisSqLevelValue (double db, bool off)
+{
+    return off ? 0 : std::clamp ((int) std::lround ((db + 128.0) * 16383.0 / 138.0), 0, 16383);
+}
+
+inline std::vector<std::uint8_t> avantisSendBytes (const AvantisSend& s, int baseChannel, AvantisConsole console = AvantisConsole::Avantis)
+{
+    if (! avantisSendDestOk (s.dest) || ! avantisHasKind (s.dest, console) || baseChannel < 1 || baseChannel > avantisMaxBaseChannel (console)) return {};
+    const auto& src = avantisKindInfo (AvantisKind::Input, console);
+    const auto& dst = avantisKindInfo (s.dest, console);
+    if (s.input < 1 || s.input > src.count || s.destNumber < 1 || s.destNumber > dst.count) return {};
+    if (console == AvantisConsole::SQ)
+    {
+        int n = 0;
+        if (s.dest == AvantisKind::Aux) n = 0x44 + 12 * (s.input - 1) + (s.destNumber - 1);          // ab MB 40: Eingang 1–48, Gruppen, FX-Returns zum LR (68 Werte), dann Aux
+        else if (s.dest == AvantisKind::FxSend) n = (0x4C - 0x40) * 128 + 0x14 + 4 * (s.input - 1) + (s.destNumber - 1);
+        else return {};
+        const int v = avantisSqLevelValue (s.db, s.off);
+        const auto b = (std::uint8_t) (0xB0 | (baseChannel - 1));
+        return { b, 0x63, (std::uint8_t) (0x40 + n / 128), b, 0x62, (std::uint8_t) (n % 128), b, 0x06, (std::uint8_t) (v >> 7), b, 0x26, (std::uint8_t) (v & 0x7F) };
+    }
+    const int lv = s.off ? 0 : std::clamp ((int) std::lround ((s.db - kAvantisFaderMin) / 64.0 * 127.0), 0, 127);
+    return { 0xF0, 0x00, 0x00, 0x1A, 0x50, 0x10, 0x01, 0x00,
+             (std::uint8_t) (baseChannel - 1 + src.offset), 0x0D, (std::uint8_t) (src.firstNote + s.input - 1),
+             (std::uint8_t) (baseChannel - 1 + dst.offset), (std::uint8_t) (dst.firstNote + s.destNumber - 1), (std::uint8_t) lv, 0xF7 };
+}
+
+// Panorama zum LR (nur SQ): „/pan eingang 5 -30“ (−100 = links … 0 = Mitte … +100 = rechts); gilt für Eingang, Gruppe und FX-Return
+struct AvantisPan { AvantisKind kind = AvantisKind::Input; int number = 1; int percent = 0; };
+
+inline std::optional<AvantisPan> parseAvantisPan (const std::string& text, AvantisConsole console = AvantisConsole::SQ)
+{
+    if (console != AvantisConsole::SQ) return std::nullopt;
+    const auto w = avantisWords (text);
+    if (w.size() < 3 || w.size() > 4 || w[0] != "/pan") return std::nullopt;
+    AvantisPan p;
+    size_t i = 1;
+    if (! parseAvantisChannel (w, i, p.kind, p.number, console) || i + 1 != w.size()) return std::nullopt;
+    if (p.kind != AvantisKind::Input && p.kind != AvantisKind::Group && p.kind != AvantisKind::FxReturn) return std::nullopt;
+    auto v = w[i];
+    if (v == "mitte" || v == "center" || v == "ctr") { p.percent = 0; return p; }
+    if (v.size() > 1 && v.back() == '%') v.pop_back();
+    if (v.empty() || v.size() > 4) return std::nullopt;
+    size_t k = (v[0] == '-' || v[0] == '+') ? 1 : 0;
+    if (k >= v.size() || ! std::all_of (v.begin() + (long) k, v.end(), [] (char c) { return c >= '0' && c <= '9'; })) return std::nullopt;
+    const int n = std::stoi (v);
+    if (n < -100 || n > 100) return std::nullopt;
+    p.percent = n;
+    return p;
+}
+
+inline std::string avantisPanText (const AvantisPan& p, AvantisConsole console = AvantisConsole::SQ)
+{
+    return std::string ("/pan ") + avantisKindInfo (p.kind, console).key + " " + std::to_string (p.number) + " " + std::to_string (p.percent);
+}
+
+inline std::vector<std::uint8_t> avantisPanBytes (const AvantisPan& p, int baseChannel, AvantisConsole console = AvantisConsole::SQ)
+{
+    if (console != AvantisConsole::SQ || ! avantisHasKind (p.kind, console) || baseChannel < 1 || baseChannel > avantisMaxBaseChannel (console)) return {};
+    const auto& info = avantisKindInfo (p.kind, console);
+    if (p.number < 1 || p.number > info.count || p.percent < -100 || p.percent > 100) return {};
+    if (p.kind != AvantisKind::Input && p.kind != AvantisKind::Group && p.kind != AvantisKind::FxReturn) return {};
+    const int v = (p.percent + 100) * 16383 / 200; // −100 % = 00 00, Mitte = 3F 7F, +100 % = 7F 7F
+    const auto b = (std::uint8_t) (0xB0 | (baseChannel - 1));
+    return { b, 0x63, 0x50, b, 0x62, (std::uint8_t) (info.levelLsb + p.number - 1), b, 0x06, (std::uint8_t) (v >> 7), b, 0x26, (std::uint8_t) (v & 0x7F) };
+}
+
+// Softkey drücken (nur SQ): „/softkey 3“; Note On 9N SK 7F, danach Note Off; Softkey 1 = Note 30 (hex), SQ-5 hat 8, SQ-6/-7 haben 16
+constexpr int kSqSoftkeys = 16;
+inline int parseAvantisSoftkey (const std::string& text, AvantisConsole console = AvantisConsole::SQ)
+{
+    if (console != AvantisConsole::SQ) return 0;
+    const auto w = avantisWords (text);
+    if (w.size() != 2 || w[0] != "/softkey" || w[1].empty() || w[1].size() > 2) return 0;
+    if (! std::all_of (w[1].begin(), w[1].end(), [] (char c) { return c >= '0' && c <= '9'; })) return 0;
+    const int n = std::stoi (w[1]);
+    return n >= 1 && n <= kSqSoftkeys ? n : 0;
+}
+inline std::vector<std::uint8_t> avantisSoftkeyBytes (int key, int baseChannel, AvantisConsole console = AvantisConsole::SQ)
+{
+    if (console != AvantisConsole::SQ || key < 1 || key > kSqSoftkeys || baseChannel < 1 || baseChannel > avantisMaxBaseChannel (console)) return {};
+    const auto n = (std::uint8_t) (baseChannel - 1);
+    const auto note = (std::uint8_t) (0x30 + key - 1);
+    return { (std::uint8_t) (0x90 | n), note, 0x7F, (std::uint8_t) (0x80 | n), note, 0x00 };
+}
+
 // Prüft eine Nachricht an die Avantis (Szene, Mute oder Pegel); leer = in Ordnung
 inline std::string avantisMessageError (const std::string& text, AvantisConsole console = AvantisConsole::Avantis)
 {
-    if (parseAvantisScene (text, console) > 0 || parseAvantisMute (text, console) || parseAvantisFader (text, console)) return {};
-    return std::string (avantisConsoleName (console)) + ": Szene (/scene 5), Mute (/mute eingang 5 an) oder Pegel (/fader dca 2 -10) angeben – Kanalart und Nummer müssen es an diesem Pult geben";
+    if (parseAvantisScene (text, console) > 0 || parseAvantisMute (text, console) || parseAvantisFader (text, console) || parseAvantisSend (text, console)
+        || parseAvantisPan (text, console) || parseAvantisSoftkey (text, console) > 0) return {};
+    return std::string (avantisConsoleName (console)) + ": Szene (/scene 5), Mute (/mute eingang 5 an), Pegel (/fader dca 2 -10), Send (/send eingang 5 aux 2 -10)"
+           + (console == AvantisConsole::SQ ? ", Panorama (/pan eingang 5 -30) oder Softkey (/softkey 3)" : "") + " angeben – Kanalart und Nummer müssen es an diesem Pult geben";
 }
 
 // Fertige Bytes für eine Nachricht (Szene, Mute oder Pegel)
@@ -257,6 +402,9 @@ inline std::vector<std::uint8_t> avantisBytes (const std::string& text, int base
 {
     if (const auto m = parseAvantisMute (text, console)) return avantisMuteBytes (*m, baseChannel, console);
     if (const auto f = parseAvantisFader (text, console)) return avantisFaderBytes (*f, baseChannel, console);
+    if (const auto sd = parseAvantisSend (text, console)) return avantisSendBytes (*sd, baseChannel, console);
+    if (const auto pn = parseAvantisPan (text, console)) return avantisPanBytes (*pn, baseChannel, console);
+    if (const int sk = parseAvantisSoftkey (text, console)) return avantisSoftkeyBytes (sk, baseChannel, console);
     return avantisSceneBytes (parseAvantisScene (text, console), baseChannel, console);
 }
 } // namespace avc

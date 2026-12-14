@@ -2369,3 +2369,77 @@ TEST_CASE ("Pulte: dLive (S3000/S7000) und SQ")
     REQUIRE (f);
     CHECK (avantisFaderText (*f, sq) == "/fader aux 3 -12.5");
 }
+
+TEST_CASE ("Pulte: Sends, Panorama und Softkeys")
+{
+    using Bytes = std::vector<std::uint8_t>;
+    const auto av = AvantisConsole::Avantis, dl = AvantisConsole::DLive, sq = AvantisConsole::SQ;
+
+    // SQ: Beispiele aus dem SQ-MIDI-Protokoll
+    CHECK (avantisBytes ("/send eingang 40 aux 5 -20", 1, sq).size() == 12);
+    {
+        const auto b = avantisBytes ("/send eingang 40 aux 5 -20", 1, sq); // Ip40 → Aux5: MB 44, LB 1C
+        CHECK (b[2] == 0x44);
+        CHECK (b[5] == 0x1C);
+    }
+    {
+        const auto b = avantisBytes ("/send eingang 36 fxsend 3 -12", 14, sq); // Ip36 → FX3 auf Kanal 14: BD 63 4D BD 62 22
+        CHECK (Bytes (b.begin(), b.begin() + 6) == Bytes { 0xBD, 0x63, 0x4D, 0xBD, 0x62, 0x22 });
+    }
+    {
+        const auto b = avantisBytes ("/send eingang 1 fxsend 1 0", 1, sq); // Ip1 → FX1: 4C 14
+        CHECK (b[2] == 0x4C);
+        CHECK (b[5] == 0x14);
+    }
+    CHECK (avantisBytes ("/pan eingang 1 mitte", 1, sq) == Bytes { 0xB0, 0x63, 0x50, 0xB0, 0x62, 0x00, 0xB0, 0x06, 0x3F, 0xB0, 0x26, 0x7F });
+    CHECK (avantisBytes ("/pan eingang 1 -100", 1, sq) == Bytes { 0xB0, 0x63, 0x50, 0xB0, 0x62, 0x00, 0xB0, 0x06, 0x00, 0xB0, 0x26, 0x00 });
+    CHECK (avantisBytes ("/pan eingang 1 100", 1, sq)[8] == 0x7F);
+    CHECK (avantisBytes ("/pan gruppe 1 0", 1, sq)[5] == 0x30);   // Grp1 → LR: 50 30
+    CHECK (avantisBytes ("/pan fxreturn 1 0", 1, sq)[5] == 0x3C); // FX1Rtn → LR: 50 3C
+    CHECK (avantisBytes ("/softkey 1", 1, sq) == Bytes { 0x90, 0x30, 0x7F, 0x80, 0x30, 0x00 });
+    CHECK (avantisBytes ("/softkey 7", 5, sq) == Bytes { 0x94, 0x36, 0x7F, 0x84, 0x36, 0x00 }); // Softkey 7 auf Kanal 5
+    CHECK (avantisBytes ("/softkey 16", 1, sq)[1] == 0x3F);
+
+    // Avantis/dLive: Send per SysEx (Eingang 5 an Aux 2 mit 0 dB)
+    for (auto c : { av, dl })
+    {
+        const auto b = avantisBytes ("/send eingang 5 aux 2 0", 12, c);
+        REQUIRE (b.size() == 15);
+        CHECK (Bytes (b.begin(), b.begin() + 8) == Bytes { 0xF0, 0x00, 0x00, 0x1A, 0x50, 0x10, 0x01, 0x00 });
+        CHECK (b[8] == 11);          // Quellkanal N
+        CHECK (b[9] == 0x0D);
+        CHECK (b[10] == 4);          // Eingang 5
+        CHECK (b[11] == 11 + 2);     // Ziel: Aux liegt auf N+2
+        CHECK (b[12] == 1);          // Aux 2
+        CHECK (b[13] == 0x6B);       // 0 dB: (0+54)/64*127 = 107,2 → 107
+        CHECK (b[14] == 0xF7);
+    }
+    CHECK (avantisBytes ("/send eingang 5 aux 2 -inf", 12, av)[13] == 0);
+    CHECK (avantisBytes ("/send eingang 128 stfxsend 16 10", 1, dl).size() == 15);
+    CHECK (avantisBytes ("/send eingang 128 aux 1 0", 1, av).empty());   // Avantis hat nur 96 Eingänge
+
+    // Gültigkeit je Pult
+    CHECK (avantisMessageError ("/send eingang 5 aux 2 -10", av).empty());
+    CHECK (avantisMessageError ("/send 5 fxsend 1 -10", dl).empty());
+    CHECK_FALSE (avantisMessageError ("/send eingang 5 matrix 1 -10", dl).empty()); // Matrix-Sends sind nicht freigegeben
+    CHECK_FALSE (avantisMessageError ("/send dca 1 aux 1 -10", av).empty());        // Quelle nur Eingang
+    CHECK_FALSE (avantisMessageError ("/send eingang 5 aux 13 -10", sq).empty());   // SQ hat 12 Aux
+    CHECK_FALSE (avantisMessageError ("/send eingang 5 staux 1 -10", sq).empty());  // SQ hat keine Stereo-Aux
+    CHECK_FALSE (avantisMessageError ("/send eingang 5 matrix 1 -10", sq).empty());
+    CHECK (avantisMessageError ("/pan eingang 5 -30", sq).empty());
+    CHECK_FALSE (avantisMessageError ("/pan eingang 5 -30", av).empty());           // Panorama nur SQ (nicht dokumentiert für Avantis/dLive)
+    CHECK_FALSE (avantisMessageError ("/pan eingang 5 101", sq).empty());
+    CHECK_FALSE (avantisMessageError ("/pan aux 1 0", sq).empty());
+    CHECK_FALSE (avantisMessageError ("/softkey 1", dl).empty());                   // Softkeys nur SQ
+    CHECK_FALSE (avantisMessageError ("/softkey 17", sq).empty());
+    CHECK_FALSE (avantisMessageError ("/softkey 0", sq).empty());
+
+    // Text-Rundreise
+    const auto s = parseAvantisSend ("/send eingang 5 aux 2 -12,5", av);
+    REQUIRE (s);
+    CHECK (avantisSendText (*s, av) == "/send eingang 5 aux 2 -12.5");
+    const auto pn = parseAvantisPan ("/pan eingang 3 +25%", sq);
+    REQUIRE (pn);
+    CHECK (pn->percent == 25);
+    CHECK (avantisPanText (*pn, sq) == "/pan eingang 3 25");
+}

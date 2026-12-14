@@ -944,6 +944,38 @@ void Inspector::buildNetwork (PropPage& p)
                 return true;
             }));
     }
+    // Kurzeingaben für Send-Pegel, Panorama und Softkey: der Text hinter dem Befehlswort, z. B. „5 aux 2 -10“ für „/send eingang 5 aux 2 -10“
+    {
+        auto shortProp = [this, consoleOf, &p] (const char* caption, const char* command, const char* prefixInMessage, const char* insertPrefix)
+        {
+            const std::string cmd = command, readPrefix = prefixInMessage, insert = insertPrefix;
+            p.add (std::make_unique<TextProp> (tr (caption),
+                [this, readPrefix] 
+                {
+                    const auto m = read<juce::String> ([] (const Cue& c) { return juce::String::fromUTF8 (c.network.message.c_str()); });
+                    return m.startsWith (juce::String (readPrefix)) ? m.substring ((int) readPrefix.size()) : juce::String();
+                },
+                [this, consoleOf, cmd, insert] (const juce::String& t)
+                {
+                    const auto text = cmd + " " + insert + t.trim().toStdString();
+                    const auto console = consoleOf();
+                    const bool ok = cmd == "/send" ? parseAvantisSend (text, console).has_value()
+                                  : cmd == "/pan"  ? parseAvantisPan (text, console).has_value()
+                                                   : parseAvantisSoftkey (text, console) > 0;
+                    if (! ok) return false;
+                    write (tr ("Nachricht ändern"), [text] (Cue& c) { c.network.message = text; }, nullptr);
+                    return true;
+                }));
+        };
+        shortProp ("Pult-Send (Eingang an Aux/FX)", "/send", "/send eingang ", "eingang ");
+        shortProp ("Pult-Panorama (nur SQ)", "/pan", "/pan ", "");
+        shortProp ("Pult-Softkey (nur SQ)", "/softkey", "/softkey ", "");
+        auto hint = std::make_unique<juce::Label> (juce::String(),
+            tr ("Send: z. B.  5 aux 2 -10  (Eingang 5 an Aux 2 mit −10 dB; auch fxsend, staux, stfxsend).  Panorama: z. B.  eingang 5 -30  (−100 links … 0 Mitte … 100 rechts).  Softkey: 1 bis 16."));
+        hint->setColour (juce::Label::textColourId, colours::textDim);
+        hint->setMinimumHorizontalScale (1.0f);
+        p.add (std::make_unique<CustomProp> (juce::String(), std::move (hint), 56));
+    }
     p.add (std::make_unique<TextProp> (tr ("Nachricht"),
         [this] { return read<juce::String> ([] (const Cue& c) { return juce::String::fromUTF8 (c.network.message.c_str()); }); },
         [this] (const juce::String& t) { const auto m = t.trim().toStdString(); write (tr ("Nachricht ändern"), [m] (Cue& c) { c.network.message = m; }, nullptr); return true; }));

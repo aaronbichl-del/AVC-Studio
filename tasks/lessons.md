@@ -69,3 +69,7 @@
 - Regel: Jede Stelle, die Dateien, Netzwerk oder Zwischenablage einliest, hat ein `try/catch` und lässt den bisherigen Zustand unverändert; erst am Ende zuweisen.
 - Regel: Vor Auslieferung `tests/FuzzCore.cpp` laufen lassen (`/tmp/fuzzcore 100000 <Startwert> <Ordner mit .avcs>`).
 - Regel: Positionen aus einer umgewandelten Kopie (`toLowerCase`) nie im Original verwenden – bei UTF-8 ändert sich die Länge.
+
+## Protokolltabellen: Hexwerte nicht „umrechnen“ (14.12.2026)
+- Fehler beinahe: Softkey-Noten stehen im SQ-Protokoll schon in Hex („30“ = 0x30); eine Zwischenantwort rechnete sie fälschlich als Dezimal um (0x1E). Die Beispielzeile des Dokuments (`94 36 7F` = Softkey 7) deckte es auf.
+- Regel: Neue Pult-Befehle nur bauen, wenn das Protokolldokument sie zeigt; Tabellenformeln an mindestens einem Beispiel des Dokuments gegenprüfen und das im Test festhalten.
