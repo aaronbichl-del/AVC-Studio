@@ -71,12 +71,35 @@ public:
         if (! editor.hasKeyboardFocus (true))
             editor.setText (get(), false);
     }
-    void setEditable (bool e) override { editor.setReadOnly (! e); }
+    void setEditable (bool e) override { editor.setReadOnly (! e); if (resetButton) resetButton->setEnabled (e); }
     void flush () override { if (typed) commit(); }
+    // Knopf neben dem Feld, der den Wert mit einem Klick auf einen festen Text (z. B. „∞“) zurücksetzt
+    TextProp& withReset (const juce::String& caption, const juce::String& text, const juce::String& tip)
+    {
+        resetButton = std::make_unique<juce::TextButton> (caption);
+        resetButton->setTooltip (tip);
+        resetButton->onClick = [this, text]
+        {
+            typed = false;
+            editor.setText (text, false);
+            commit();
+        };
+        addAndMakeVisible (*resetButton);
+        resized();
+        return *this;
+    }
     juce::TextEditor editor;
 
 private:
-    void layoutEditor (juce::Rectangle<int> r) override { editor.setBounds (r.reduced (0, 2)); }
+    void layoutEditor (juce::Rectangle<int> r) override
+    {
+        if (resetButton != nullptr)
+        {
+            resetButton->setBounds (r.removeFromRight (56).reduced (0, 2));
+            r.removeFromRight (4);
+        }
+        editor.setBounds (r.reduced (0, 2));
+    }
     void commit ()
     {
         typed = false;
@@ -96,6 +119,7 @@ private:
     Getter get;
     Setter set;
     bool typed = false; // seit der letzten Übernahme getippt
+    std::unique_ptr<juce::TextButton> resetButton;
 };
 
 class ChoiceProp : public PropRow

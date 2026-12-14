@@ -385,3 +385,4 @@ Ziel: absolut zuverlässiger Betrieb in einer echten Show. Vorgehen: erst messen
 ## Hardware-Testassistent
 - [x] Fenster mit 13 Tests, Sicherheitsabfragen, Bericht (Datei, Zwischenablage); Avantis-Mute und Lichttest mit Auswahl; im Xvfb geprüft (Bericht, Mute-Bytes 9b 00 7f / 9b 00 3f)
 - [ ] Mit echter Hardware am Show-Rechner durchlaufen (Nutzer)
+- [x] Zurücksetzen-Knöpfe (∞ / Ende) neben Wiederholungen, MIDI-Durchläufe, Slice-Wiederh., Endzeit und endlosen Dauern (Standbild, Mikro, Timecode, Text)

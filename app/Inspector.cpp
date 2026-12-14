@@ -666,7 +666,7 @@ void Inspector::buildMic (PropPage& p)
         [this] (const juce::String& t) { double v; if (! parseDb (t, v)) return false; write (tr ("Pegel ändern"), [v] (Cue& c) { c.mic.mainDb = v; }, this); return true; }));
     p.add (std::make_unique<TextProp> (tr ("Dauer"),
         [this] { return formatTime (read<double> ([] (const Cue& c) { return c.mic.duration; })); },
-        [this] (const juce::String& t) { double v; if (! parseTime (t, v) || v <= 0) return false; write (tr ("Dauer ändern"), [v] (Cue& c) { c.mic.duration = v; }, nullptr); return true; }));
+        [this] (const juce::String& t) { double v; if (! parseTime (t, v) || v <= 0) return false; write (tr ("Dauer ändern"), [v] (Cue& c) { c.mic.duration = v; }, nullptr); return true; }))->withReset (tr ("∞"), juce::String::fromUTF8 ("∞"), tr ("Zurück auf endlos (∞)"));
 }
 
 void Inspector::buildLight (PropPage& p)
@@ -1004,7 +1004,7 @@ void Inspector::buildTimecode (PropPage& p)
         }));
     p.add (std::make_unique<TextProp> (tr ("Dauer"),
         [this] { return formatTime (read<double> ([] (const Cue& c) { return c.timecode.duration; })); },
-        [this] (const juce::String& t) { double v; if (! parseTime (t, v) || v <= 0) return false; write (tr ("Dauer ändern"), [v] (Cue& c) { c.timecode.duration = v; }, nullptr); return true; }));
+        [this] (const juce::String& t) { double v; if (! parseTime (t, v) || v <= 0) return false; write (tr ("Dauer ändern"), [v] (Cue& c) { c.timecode.duration = v; }, nullptr); return true; }))->withReset (tr ("∞"), juce::String::fromUTF8 ("∞"), tr ("Zurück auf endlos (∞)"));
     p.add (std::make_unique<ChoiceProp> (tr ("Ausgabe"), items ({ "MIDI Time Code (MTC)", "Linear Timecode (LTC, Audio)" }),
         [this] { return (int) read<TimecodeOutput> ([] (const Cue& c) { return c.timecode.output; }); },
         [this] (int i) { write (tr ("Ausgabe ändern"), [i] (Cue& c) { c.timecode.output = (TimecodeOutput) i; }, nullptr); }));
@@ -1312,7 +1312,7 @@ void Inspector::buildMidiFile (PropPage& p)
             else return false;
             write (tr ("Durchläufe ändern"), [n] (Cue& c) { c.midiFile.playCount = n; }, nullptr);
             return true;
-        }));
+        }))->withReset (tr ("∞"), juce::String::fromUTF8 ("∞"), tr ("Zurück auf endlos (∞)"));
     auto hint = std::make_unique<juce::Label> (juce::String(), tr ("Spielt eine Standard-MIDI-Datei über den MIDI-Ausgang aus den Einstellungen. Beim Stoppen gehen alle Noten aus."));
     hint->setColour (juce::Label::textColourId, colours::textDim);
     hint->setMinimumHorizontalScale (1.0f);
@@ -1401,7 +1401,7 @@ void Inspector::buildTiming (PropPage& p, bool video)
             else if (! parseTime (t, v) || ! std::isfinite (v)) return false;
             write (tr ("Endzeit ändern"), [timingOf, v] (Cue& c) { timingOf (c).endTime = v; }, nullptr);
             return true;
-        }));
+        }))->withReset (tr ("Ende"), "", tr ("Zurück auf das Dateiende (Endzeit leeren)"));
     p.add (std::make_unique<TextProp> (tr ("Wiederholungen"),
         [this, ctimingOf] { return countText (read<int> ([ctimingOf] (const Cue& c) { return ctimingOf (c).playCount; })); },
         [this, timingOf] (const juce::String& t)
@@ -1410,7 +1410,7 @@ void Inspector::buildTiming (PropPage& p, bool video)
             if (! parseCount (t, v) || v == 0) return false;
             write (tr ("Wiederholungen ändern"), [timingOf, v] (Cue& c) { timingOf (c).playCount = v; }, nullptr);
             return true;
-        }));
+        }))->withReset (tr ("∞"), juce::String::fromUTF8 ("∞"), tr ("Zurück auf endlos (∞)"));
     if (! video)
         p.add (std::make_unique<TextProp> (tr ("Loop-Überblendung"),
             [this, ctimingOf] { return formatTime (read<double> ([ctimingOf] (const Cue& c) { return ctimingOf (c).loopCrossfade; })); },
@@ -1521,10 +1521,11 @@ void Inspector::buildTiming (PropPage& p, bool video)
             {
                 auto& t = timingOf (c);
                 t.sliceCounts = counts;
+                if (counts.size() == 1) t.sliceCounts.assign (t.sliceMarkers.size() + 1, counts.front()); // ein Wert gilt für alle Slices
                 t.sliceCounts.resize (t.sliceMarkers.size() + 1, 1);
             }, nullptr);
             return true;
-        }));
+        }))->withReset (tr ("∞"), juce::String::fromUTF8 ("∞"), tr ("Alle Slices auf endlos (∞) setzen"));
     p.add (std::make_unique<TextProp> (tr ("Slice-Marker"),
         [this, ctimingOf]
         {
@@ -1567,7 +1568,7 @@ void Inspector::buildTiming (PropPage& p, bool video)
                 if (! parseTime (t, v) || v <= 0) return false;
                 write (tr ("Standbild-Dauer ändern"), [v] (Cue& c) { c.video.imageDuration = v; }, nullptr);
                 return true;
-            }));
+            }))->withReset (tr ("∞"), juce::String::fromUTF8 ("∞"), tr ("Zurück auf endlos (∞)"));
     }
     buildFadeInOut (p);
     auto validation = std::make_unique<juce::Label>();
@@ -1702,7 +1703,7 @@ void Inspector::buildText (PropPage& p)
         }));
     p.add (std::make_unique<TextProp> (tr ("Dauer"),
         [this] { return formatTime (read<double> ([] (const Cue& c) { return c.text.duration; })); },
-        [this] (const juce::String& t) { double v; if (! parseTime (t, v) || v <= 0) return false; write (tr ("Dauer ändern"), [v] (Cue& c) { c.text.duration = v; }, nullptr); return true; }));
+        [this] (const juce::String& t) { double v; if (! parseTime (t, v) || v <= 0) return false; write (tr ("Dauer ändern"), [v] (Cue& c) { c.text.duration = v; }, nullptr); return true; }))->withReset (tr ("∞"), juce::String::fromUTF8 ("∞"), tr ("Zurück auf endlos (∞)"));
 }
 
 void Inspector::buildFade (PropPage& p)
