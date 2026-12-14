@@ -1,6 +1,9 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 #include "ScheduleWindow.h"
 
+#include <cmath>
+#include <optional>
+
 #include "Props.h"
 #include "ShowController.h"
 #include "Theme.h"
@@ -10,6 +13,57 @@
 
 namespace avc::ui
 {
+namespace
+{
+    // Uhrzeit für das Eingabefeld: „19:30“, mit Sekunden nur wenn nötig („19:30:15“)
+    juce::String clockInputText (double seconds)
+    {
+        const int total = (int) std::lround (seconds) % 86400;
+        auto two = [] (int v) { return juce::String (v).paddedLeft ('0', 2); };
+        auto t = two (total / 3600) + ":" + two (total / 60 % 60);
+        if (total % 60 != 0) t << ":" << two (total % 60);
+        return t;
+    }
+
+    // Tastatureingabe: „19:30“, „19.30“, „1930“, „19“, „19:30:15“, „7:05“; Leerzeichen und „Uhr“ werden ignoriert
+    std::optional<double> parseClockInput (juce::String text)
+    {
+        text = text.trim().replace ("Uhr", "").replace ("h", ":").replace (".", ":").replace (",", ":").replace (" ", "");
+        if (text.endsWithChar (':')) text = text.dropLastCharacters (1);
+        if (text.isEmpty()) return std::nullopt;
+        int parts[3] = { 0, 0, 0 };
+        int n = 0;
+        if (text.containsChar (':'))
+        {
+            const auto tokens = juce::StringArray::fromTokens (text, ":", "");
+            if (tokens.size() < 1 || tokens.size() > 3) return std::nullopt;
+            for (auto& tk : tokens)
+            {
+                if (tk.isEmpty() || tk.length() > 2 || ! tk.containsOnly ("0123456789")) return std::nullopt;
+                parts[n++] = tk.getIntValue();
+            }
+        }
+        else
+        {
+            if (! text.containsOnly ("0123456789") || text.length() > 6) return std::nullopt;
+            if (text.length() <= 2) parts[0] = text.getIntValue();                       // „19“
+            else if (text.length() <= 4)                                                 // „930“, „1930“
+            {
+                parts[0] = text.dropLastCharacters (2).getIntValue();
+                parts[1] = text.getLastCharacters (2).getIntValue();
+            }
+            else                                                                         // „193015“
+            {
+                parts[0] = text.substring (0, text.length() - 4).getIntValue();
+                parts[1] = text.substring (text.length() - 4, text.length() - 2).getIntValue();
+                parts[2] = text.getLastCharacters (2).getIntValue();
+            }
+        }
+        if (parts[0] > 23 || parts[1] > 59 || parts[2] > 59) return std::nullopt;
+        return parts[0] * 3600.0 + parts[1] * 60.0 + parts[2];
+    }
+}
+
 namespace
 {
 const char* kMonths[] = { "Januar", "Februar", "März", "April", "Mai", "Juni", "Juli", "August", "September", "Oktober", "November", "Dezember" };
@@ -266,17 +320,16 @@ public:
         page.add (std::make_unique<BoolProp> (tr ("Aktiv"), tr ("Startet automatisch"),
             [this] { auto* e = current(); return e != nullptr && e->enabled; },
             [this] (bool on) { change (on ? tr ("Spielplan ein") : tr ("Spielplan aus"), [on] (ScheduleEntry& e) { e.enabled = on; }); }));
-        page.add (std::make_unique<PickerProp> (tr ("Uhrzeit"),
-            [this] { auto* e = current(); return e ? clockText (e->time) : juce::String(); },
-            [this]
+        page.add (std::make_unique<TextProp> (tr ("Uhrzeit"),
+            [this] { auto* e = current(); return e ? clockInputText (e->time) : juce::String(); },
+            [this] (const juce::String& t)
             {
-                auto* e = current();
-                return makeClockPicker (e ? e->time : 19.5 * 3600.0, [this] (double s)
-                {
-                    change (tr ("Uhrzeit ändern"), [s] (ScheduleEntry& e) { e.time = s; });
-                });
-            },
-            nullptr, tr ("Uhrzeit wählen"), tr ("Uhrzeit des Showstarts (Ortszeit dieses Rechners)")));
+                const auto sec = parseClockInput (t);
+                if (! sec) return false; // ungültig: Eingabe wird nicht übernommen
+                const double s = *sec;
+                change (tr ("Uhrzeit ändern"), [s] (ScheduleEntry& e) { e.time = s; });
+                return true;
+            }));
         cueChoice = page.add (std::make_unique<ChoiceProp> (tr ("Aktion"), juce::StringArray(),
             [this]
             {
