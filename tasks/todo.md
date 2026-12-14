@@ -386,3 +386,7 @@ Ziel: absolut zuverlässiger Betrieb in einer echten Show. Vorgehen: erst messen
 - [x] Fenster mit 13 Tests, Sicherheitsabfragen, Bericht (Datei, Zwischenablage); Avantis-Mute und Lichttest mit Auswahl; im Xvfb geprüft (Bericht, Mute-Bytes 9b 00 7f / 9b 00 3f)
 - [ ] Mit echter Hardware am Show-Rechner durchlaufen (Nutzer)
 - [x] Zurücksetzen-Knöpfe (∞ / Ende) neben Wiederholungen, MIDI-Durchläufe, Slice-Wiederh., Endzeit und endlosen Dauern (Standbild, Mikro, Timecode, Text)
+
+## Pulte dLive (S3000/S7000) und SQ
+- [x] Kanaltabellen und Bytes nach Allen-&-Heath-Protokollen (dLive V1.9, SQ Issue 5), Kerntests (78 Fälle)
+- [ ] Am echten dLive/SQ prüfen: Basis-MIDI-Kanal und TCP/IP am Pult freigeben, Mute/Pegel/Szene testen (Hardware-Test); SQ: Fader-Law „Linear Taper“

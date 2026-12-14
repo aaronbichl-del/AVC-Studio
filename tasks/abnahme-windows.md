@@ -28,3 +28,4 @@ Was hier unter Linux nicht geprüft werden kann. Vor jeder Show einmal durchgehe
 - [ ] Backup-Rechner: Umschalten bei Ausfall
 - [ ] Fernbedienung: Werkzeuge → Fernbedienung einschalten, Windows-Firewall „Zugriff zulassen“, QR-Code mit Tablet scannen, GO per Browser
 - [ ] Hardware-Test mit echten Geräten durchlaufen (Werkzeuge → Hardware-Test …): alle Tests, Testton, Avantis-Mute (unkritischer Kanal), Scheinwerfer an, Bericht speichern und prüfen
+- [ ] dLive (S3000/S7000) bzw. SQ-5+: Ziel „Name; IP; 51325; dlive|sq; Kanal“ anlegen, Hardware-Test → Kanal stumm, Pegel und Szene prüfen

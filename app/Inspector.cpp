@@ -838,17 +838,26 @@ void Inspector::buildNetwork (PropPage& p)
             { app::ShowController::Guard g (controller.modelLock()); id = controller.workspace().settings.networkPatches[(size_t) i].id; }
             write (tr ("Ziel ändern"), [id] (Cue& c) { c.network.patch = id; }, nullptr);
         }));
+    // Pult-Familie des gewählten Ziels (Avantis, dLive oder SQ): bestimmt Kanalarten, Kanalzahlen und Wertebereiche
+    auto consoleOf = [this]
+    {
+        const auto id = read<juce::String> ([] (const Cue& c) { return juce::String::fromUTF8 (c.network.patch.c_str()); }).toStdString();
+        app::ShowController::Guard g (controller.modelLock());
+        for (auto& n : controller.workspace().settings.networkPatches)
+            if (n.id == id) return avantisConsoleFromInt (n.console);
+        return AvantisConsole::Avantis;
+    };
     // Kurzeingabe für die Show-Verbindung: nur die Szenennummer
-    p.add (std::make_unique<TextProp> (tr ("Avantis-Szene"),
-        [this]
+    p.add (std::make_unique<TextProp> (tr ("Pult-Szene"),
+        [this, consoleOf]
         {
             const auto m = read<juce::String> ([] (const Cue& c) { return juce::String::fromUTF8 (c.network.message.c_str()); });
-            const int scene = m.startsWith ("/scene ") ? parseAvantisScene (m.toStdString()) : 0;
+            const int scene = m.startsWith ("/scene ") ? parseAvantisScene (m.toStdString(), consoleOf()) : 0;
             return scene > 0 ? juce::String (scene) : juce::String();
         },
-        [this] (const juce::String& t)
+        [this, consoleOf] (const juce::String& t)
         {
-            const int scene = parseAvantisScene (t.trim().toStdString());
+            const int scene = parseAvantisScene (t.trim().toStdString(), consoleOf());
             if (scene == 0) return false;
             const auto text = "/scene " + std::to_string (scene);
             write (tr ("Nachricht ändern"), [text] (Cue& c) { c.network.message = text; }, nullptr);
@@ -857,39 +866,52 @@ void Inspector::buildNetwork (PropPage& p)
     // Kurzeingabe für einen Avantis-Kanal: Kanalart, Nummer und Aktion (Mute an/aus oder Pegel) getrennt wählen
     {
         struct State { AvantisKind kind = AvantisKind::Input; int number = 1; int action = 0; double db = 0.0; bool off = false; }; // action: 0 stumm, 1 frei, 2 Pegel
-        auto current = [this]
+        auto current = [this, consoleOf]
         {
             const auto text = read<juce::String> ([] (const Cue& c) { return juce::String::fromUTF8 (c.network.message.c_str()); }).toStdString();
+            const auto console = consoleOf();
             State s;
-            if (const auto m = parseAvantisMute (text)) { s.kind = m->kind; s.number = m->number; s.action = m->on ? 0 : 1; }
-            else if (const auto f = parseAvantisFader (text)) { s.kind = f->kind; s.number = f->number; s.action = 2; s.db = f->db; s.off = f->off; }
+            s.kind = avantisKinds (console).front().kind;
+            if (const auto m = parseAvantisMute (text, console)) { s.kind = m->kind; s.number = m->number; s.action = m->on ? 0 : 1; }
+            else if (const auto f = parseAvantisFader (text, console)) { s.kind = f->kind; s.number = f->number; s.action = 2; s.db = f->db; s.off = f->off; }
             else return std::pair<State, bool> { s, false };
             return std::pair<State, bool> { s, true };
         };
-        auto store = [this] (const State& s)
+        auto store = [this, consoleOf] (const State& s)
         {
-            const auto text = s.action == 2 ? avantisFaderText ({ s.kind, s.number, s.db, s.off })
-                                            : avantisMuteText ({ s.kind, s.number, s.action == 0 });
+            const auto console = consoleOf();
+            const auto text = s.action == 2 ? avantisFaderText ({ s.kind, s.number, s.db, s.off }, console)
+                                            : avantisMuteText ({ s.kind, s.number, s.action == 0 }, console);
             write (tr ("Nachricht ändern"), [text] (Cue& c) { c.network.message = text; }, nullptr);
         };
         juce::StringArray kinds;
-        for (auto& k : avantisKinds()) kinds.add (juce::String::fromUTF8 (k.label));
+        for (auto& k : avantisKinds (consoleOf())) kinds.add (juce::String::fromUTF8 (k.label));
         p.add (std::make_unique<ChoiceProp> (tr ("Pult-Kanal: Art"), kinds,
-            [current] { const auto c = current(); return c.second ? (int) c.first.kind : -1; },
-            [current, store] (int idx)
+            [current, consoleOf]
+            {
+                const auto c = current();
+                if (! c.second) return -1;
+                const auto& tab = avantisKinds (consoleOf());
+                for (size_t i = 0; i < tab.size(); ++i) if (tab[i].kind == c.first.kind) return (int) i;
+                return -1;
+            },
+            [current, store, consoleOf] (int idx)
             {
                 auto s = current().first;
-                s.kind = avantisKinds()[(size_t) idx].kind;
-                s.number = std::min (s.number, avantisKindInfo (s.kind).count);
+                const auto console = consoleOf();
+                const auto& tab = avantisKinds (console);
+                if (idx < 0 || idx >= (int) tab.size()) return;
+                s.kind = tab[(size_t) idx].kind;
+                s.number = std::min (s.number, avantisKindInfo (s.kind, console).count);
                 store (s);
             }));
         p.add (std::make_unique<TextProp> (tr ("Pult-Kanal: Nummer"),
             [current] { const auto c = current(); return c.second ? juce::String (c.first.number) : juce::String(); },
-            [current, store] (const juce::String& t)
+            [current, store, consoleOf] (const juce::String& t)
             {
                 auto s = current().first;
                 const int n = t.trim().getIntValue();
-                if (! t.trim().containsOnly ("0123456789") || n < 1 || n > avantisKindInfo (s.kind).count) return false;
+                if (! t.trim().containsOnly ("0123456789") || n < 1 || n > avantisKindInfo (s.kind, consoleOf()).count) return false;
                 s.number = n;
                 store (s);
                 return true;
@@ -910,11 +932,11 @@ void Inspector::buildNetwork (PropPage& p)
                 if (! c.second || c.first.action != 2) return juce::String();
                 return c.first.off ? juce::String ("-inf") : juce::String (c.first.db, 1);
             },
-            [current, store] (const juce::String& t)
+            [current, store, consoleOf] (const juce::String& t)
             {
                 auto s = current().first;
-                const auto f = parseAvantisFader ("/fader 1 " + t.trim().toStdString());
-                if (! f) return false; // gültig: -54 bis 10, oder -inf
+                const auto f = parseAvantisFader ("/fader 1 " + t.trim().toStdString(), consoleOf());
+                if (! f) return false; // gültig: Avantis/dLive −54 bis 10, SQ −60 bis 10, oder -inf
                 s.action = 2;
                 s.db = f->db;
                 s.off = f->off;

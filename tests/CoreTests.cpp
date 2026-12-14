@@ -2313,3 +2313,59 @@ TEST_CASE ("Avantis: Pegel per NRPN")
     CHECK (avantisMessageError (withFadeValue ("/fader dca 2", -3.0)).empty()); // Fade hängt den Wert an
     CHECK (avantisMessageError (withFadeValue ("/fader dca 2 #v", -3.0)).empty());
 }
+
+TEST_CASE ("Pulte: dLive (S3000/S7000) und SQ")
+{
+    using Bytes = std::vector<std::uint8_t>;
+    const auto dl = AvantisConsole::DLive, sq = AvantisConsole::SQ;
+    // dLive: größere Kanalzahlen, gleiche Nachrichtenform (Werte aus dem dLive-MIDI-Protokoll V1.9)
+    CHECK (avantisBytes ("/mute eingang 128 an", 1, dl) == Bytes { 0x90, 0x7F, 0x7F, 0x90, 0x7F, 0x00 });
+    CHECK (avantisBytes ("/mute eingang 97 an", 1, AvantisConsole::Avantis).empty());
+    CHECK (avantisBytes ("/mute main 6 an", 1, dl) == Bytes { 0x94, 0x35, 0x7F, 0x94, 0x35, 0x00 });
+    CHECK (avantisBytes ("/mute dca 24 aus", 1, dl) == Bytes { 0x94, 0x4D, 0x3F, 0x94, 0x4D, 0x00 });
+    CHECK (avantisBytes ("/mute mutegruppe 8 an", 1, dl) == Bytes { 0x94, 0x55, 0x7F, 0x94, 0x55, 0x00 });
+    CHECK (avantisBytes ("/mute stgruppe 31 an", 1, dl) == Bytes { 0x91, 0x5E, 0x7F, 0x91, 0x5E, 0x00 });
+    CHECK (avantisBytes ("/mute stfxsend 16 an", 1, dl) == Bytes { 0x94, 0x1F, 0x7F, 0x94, 0x1F, 0x00 });
+    CHECK (avantisBytes ("/mute fxreturn 16 an", 1, dl) == Bytes { 0x94, 0x2F, 0x7F, 0x94, 0x2F, 0x00 });
+    CHECK (avantisBytes ("/fader eingang 1 0", 1, dl) == Bytes { 0xB0, 0x63, 0x00, 0xB0, 0x62, 0x17, 0xB0, 0x06, 0x6B });
+    CHECK (avantisBytes ("/scene 500", 1, dl) == Bytes { 0xB0, 0, 3, 0xC0, 115 });
+
+    // SQ: Mute und Pegel über NRPN-Parameter (Beispiele aus dem SQ-MIDI-Protokoll)
+    CHECK (avantisBytes ("/mute eingang 1 an", 1, sq) == Bytes { 0xB0, 0x63, 0x00, 0xB0, 0x62, 0x00, 0xB0, 0x06, 0x00, 0xB0, 0x26, 0x01 });
+    CHECK (avantisBytes ("/mute eingang 1 aus", 1, sq) == Bytes { 0xB0, 0x63, 0x00, 0xB0, 0x62, 0x00, 0xB0, 0x06, 0x00, 0xB0, 0x26, 0x00 });
+    CHECK (avantisBytes ("/mute mutegruppe 4 an", 7, sq) == Bytes { 0xB6, 0x63, 0x04, 0xB6, 0x62, 0x03, 0xB6, 0x06, 0x00, 0xB6, 0x26, 0x01 });
+    CHECK (avantisBytes ("/mute dca 8 an", 1, sq) == Bytes { 0xB0, 0x63, 0x02, 0xB0, 0x62, 0x07, 0xB0, 0x06, 0x00, 0xB0, 0x26, 0x01 });
+    CHECK (avantisBytes ("/mute main 1 an", 1, sq) == Bytes { 0xB0, 0x63, 0x00, 0xB0, 0x62, 0x44, 0xB0, 0x06, 0x00, 0xB0, 0x26, 0x01 });
+    CHECK (avantisBytes ("/mute eingang 49 an", 1, sq).empty());
+    CHECK (avantisBytes ("/mute stgruppe 1 an", 1, sq).empty()); // gibt es an der SQ nicht
+    CHECK (avantisBytes ("/mute eingang 1 an", 16, sq).size() == 12);
+    CHECK (avantisBytes ("/mute eingang 1 an", 13, AvantisConsole::Avantis).empty());
+    // Pegel (Linear Taper): 0 dB = 76 5C, +10 dB = 7F 7F, −inf = 00 00 (Tabelle des SQ-Protokolls)
+    CHECK (avantisBytes ("/fader eingang 1 0", 1, sq) == Bytes { 0xB0, 0x63, 0x40, 0xB0, 0x62, 0x00, 0xB0, 0x06, 0x76, 0xB0, 0x26, 0x5C });
+    CHECK (avantisBytes ("/fader eingang 1 10", 1, sq) == Bytes { 0xB0, 0x63, 0x40, 0xB0, 0x62, 0x00, 0xB0, 0x06, 0x7F, 0xB0, 0x26, 0x7F });
+    CHECK (avantisBytes ("/fader eingang 1 -inf", 1, sq) == Bytes { 0xB0, 0x63, 0x40, 0xB0, 0x62, 0x00, 0xB0, 0x06, 0x00, 0xB0, 0x26, 0x00 });
+    CHECK (avantisBytes ("/fader eingang 1 -10", 1, sq)[8] == 0x6D);
+    CHECK (avantisBytes ("/fader eingang 1 -10", 1, sq)[11] == 0x39);
+    CHECK (avantisBytes ("/fader eingang 1 -30", 1, sq)[8] == 0x5A);
+    CHECK (avantisBytes ("/fader eingang 1 -30", 1, sq)[11] == 0x72);
+    CHECK (avantisBytes ("/fader eingang 1 5", 1, sq)[8] == 0x7B);
+    CHECK (std::abs ((int) avantisBytes ("/fader eingang 1 5", 1, sq)[11] - 0x2E) <= 1); // Tabelle: 7B 2E (Formel weicht um höchstens einen Schritt ab)
+    CHECK (avantisBytes ("/fader dca 1 0", 1, sq)[2] == 0x4F);
+    CHECK (avantisBytes ("/fader dca 1 0", 1, sq)[5] == 0x20);
+    CHECK (avantisBytes ("/fader main 1 0", 1, sq)[5] == 0x00);
+    CHECK (avantisBytes ("/fader eingang 1 -61", 1, sq).empty()); // unterhalb der Tabelle
+    CHECK (avantisBytes ("/fader mutegruppe 1 0", 1, sq).empty());
+    // Szenen: SQ bis 300
+    CHECK (avantisBytes ("/scene 7", 1, sq) == Bytes { 0xB0, 0x00, 0x00, 0xC0, 0x06 });
+    CHECK (avantisBytes ("/scene 156", 1, sq) == Bytes { 0xB0, 0x00, 0x01, 0xC0, 0x1B });
+    CHECK (avantisBytes ("/scene 300", 1, sq) == Bytes { 0xB0, 0x00, 0x02, 0xC0, 0x2B });
+    CHECK (avantisBytes ("/scene 301", 1, sq).empty());
+    CHECK (avantisMessageError ("/mute eingang 48 an", sq).empty());
+    CHECK_FALSE (avantisMessageError ("/mute eingang 49 an", sq).empty());
+    CHECK (avantisBytes ("/fader eingang 1 -40", 1, sq)[8] == 0x51);
+    CHECK (avantisBytes ("/fader eingang 1 -40", 1, sq)[11] == 0x4F);
+    // Rundreise des Textes
+    const auto f = parseAvantisFader ("/fader aux 3 -12,5", sq);
+    REQUIRE (f);
+    CHECK (avantisFaderText (*f, sq) == "/fader aux 3 -12.5");
+}

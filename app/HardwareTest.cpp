@@ -259,7 +259,7 @@ private:
         add (tr ("MIDI-Eingang …"), tr ("Wartet 8 Sekunden: drücke jetzt eine Taste am MIDI-Gerät."), true, [this] (Row& r) { testMidiInput (r); });
         add (tr ("Netzwerk-Ziele"), tr ("Verbindet sich mit jedem TCP-Ziel (z. B. Avantis, Port 51325); UDP-Ziele lassen sich nur auf Namen und Adresse prüfen."), false,
              [this] (Row& r) { testNetwork (r); });
-        add (tr ("Avantis: Kanal stumm …"), tr ("Schaltet einen von dir gewählten Kanal 1,5 Sekunden stumm und wieder frei – du bestätigst am Pult."), true,
+        add (tr ("Pult: Kanal stumm …"), tr ("Schaltet einen von dir gewählten Kanal 1,5 Sekunden stumm und wieder frei – du bestätigst am Pult."), true,
              [this] (Row& r) { testAvantis (r); });
         add (tr ("Kameras"), tr ("Öffnet jede Kamera und wartet auf Bilder."), false, [this] (Row& r) { testCameras (r); });
         add (tr ("Bildschirme"), tr ("Listet angeschlossene Bildschirme mit Auflösung."), false, [this] (Row& r) { testDisplays (r); });
@@ -401,39 +401,43 @@ private:
         const auto& patches = controller.workspace().settings.networkPatches;
         juce::StringArray names;
         std::vector<std::string> ids;
+        std::vector<AvantisConsole> consoles;
         for (auto& p : patches)
-            if (p.avantis && p.enabled) { names.add (u8 (p.name) + " (" + u8 (p.host) + ")"); ids.push_back (p.id); }
-        if (ids.empty()) { r.set (Status::Info, tr ("Kein Avantis-Ziel eingerichtet (Einstellungen → Netzwerk).")); return; }
-        auto* w = new juce::AlertWindow (tr ("Avantis: Kanal stumm"), tr ("ACHTUNG: Der Kanal wird 1,5 Sekunden stumm geschaltet und danach FREIGEGEBEN. War er vorher schon stumm, ist er danach frei. Wähle einen unkritischen Kanal, bei dem gerade nichts läuft."), juce::MessageBoxIconType::WarningIcon);
+            if (p.avantis && p.enabled) { names.add (u8 (p.name) + " (" + u8 (avantisConsoleName (avantisConsoleFromInt (p.console))) + ", " + u8 (p.host) + ")"); ids.push_back (p.id); consoles.push_back (avantisConsoleFromInt (p.console)); }
+        if (ids.empty()) { r.set (Status::Info, tr ("Kein Pult-Ziel (Avantis, dLive, SQ) eingerichtet (Einstellungen → Netzwerk).")); return; }
+        auto* w = new juce::AlertWindow (tr ("Pult: Kanal stumm"), tr ("ACHTUNG: Der Kanal wird 1,5 Sekunden stumm geschaltet und danach FREIGEGEBEN. War er vorher schon stumm, ist er danach frei. Wähle einen unkritischen Kanal, bei dem gerade nichts läuft."), juce::MessageBoxIconType::WarningIcon);
         w->addComboBox ("ziel", names, tr ("Pult"));
         juce::StringArray kinds;
-        for (auto& k : avantisKinds()) kinds.add (u8 (k.label));
+        for (auto& k : avantisKinds (AvantisConsole::DLive)) kinds.add (u8 (k.label)); // Arten des größten Pults; passt die Auswahl nicht zum Ziel, meldet der Test das
         w->addComboBox ("art", kinds, tr ("Kanalart"));
         w->addTextEditor ("nr", "1", tr ("Kanalnummer"));
         w->addButton (tr ("Mute testen"), 1);
         w->addButton (tr ("Abbrechen"), 0);
-        w->enterModalState (true, juce::ModalCallbackFunction::create ([this, w, &r, ids] (int res)
+        w->enterModalState (true, juce::ModalCallbackFunction::create ([this, w, &r, ids, consoles] (int res)
         {
             if (res != 1) { r.set (Status::Open, {}); return; }
             AvantisMute m;
-            m.kind = avantisKinds()[(size_t) w->getComboBoxComponent ("art")->getSelectedItemIndex()].kind;
+            m.kind = avantisKinds (AvantisConsole::DLive)[(size_t) w->getComboBoxComponent ("art")->getSelectedItemIndex()].kind;
             m.number = w->getTextEditorContents ("nr").getIntValue();
-            const auto patch = ids[(size_t) std::max (0, w->getComboBoxComponent ("ziel")->getSelectedItemIndex())];
-            if (m.number < 1 || m.number > avantisKindInfo (m.kind).count) { r.set (Status::Failed, tr ("Ungültige Kanalnummer für diese Kanalart")); return; }
-            const auto name = u8 (avantisKindInfo (m.kind).label) + " " + juce::String (m.number);
+            const auto which = (size_t) std::max (0, w->getComboBoxComponent ("ziel")->getSelectedItemIndex());
+            const auto patch = ids[which];
+            const auto console = consoles[which];
+            if (! avantisHasKind (m.kind, console)) { r.set (Status::Failed, tr ("Diese Kanalart gibt es an diesem Pult nicht")); return; }
+            if (m.number < 1 || m.number > avantisKindInfo (m.kind, console).count) { r.set (Status::Failed, tr ("Ungültige Kanalnummer für diese Kanalart")); return; }
+            const auto name = u8 (avantisKindInfo (m.kind, console).label) + " " + juce::String (m.number);
             m.on = true;
-            controller.control().testSend (patch, avantisMuteText (m));
+            controller.control().testSend (patch, avantisMuteText (m, console));
             r.set (Status::Running, name + tr (" ist jetzt stumm (1,5 s) …"));
-            later (1500, [this, &r, patch, m, name]
+            later (1500, [this, &r, patch, m, name, console]
             {
                 auto off = m;
                 off.on = false;
-                controller.control().testSend (patch, avantisMuteText (off));
+                controller.control().testSend (patch, avantisMuteText (off, console));
                 later (500, [this, &r, name]
                 {
                     ask (tr ("Avantis"), tr ("Hat das Pult ") + name + tr (" kurz stumm geschaltet und wieder freigegeben?"), r,
                          tr ("Mute an/aus am Pult bestätigt: ") + name,
-                         tr ("Mute am Pult NICHT bestätigt (") + name + tr (") – Basis-MIDI-Kanal, TCP/IP-Freigabe (Utility → Control → MIDI) und Firmware ab V2.0 prüfen"));
+                         tr ("Mute am Pult NICHT bestätigt (") + name + tr (") – Basis-MIDI-Kanal und TCP/IP-Freigabe am Pult (Avantis/dLive: Utility → Control → MIDI; SQ: Setup → Control → MIDI) prüfen"));
                 });
             });
         }), true);

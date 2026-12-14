@@ -600,8 +600,8 @@ void MainComponent::getCommandInfo (juce::CommandID id, juce::ApplicationCommand
         case cueGroup: set ("Gruppen-Cue", "Cue", edit); info.addDefaultKeypress ('0', ctrl); break;
         case cueMemo: set ("Memo-Cue", "Cue", edit); break;
         case cueWait: set ("Wait-Cue", "Cue", edit); break;
-        case cueShowScene: set ("Pult-Szene (Avantis)", "Cue", edit); break;
-        case cueShowMute: set ("Pult-Kanal: Mute / Pegel (Avantis)", "Cue", edit); break;
+        case cueShowScene: set ("Pult-Szene (Avantis, dLive, SQ)", "Cue", edit); break;
+        case cueShowMute: set ("Pult-Kanal: Mute / Pegel (Avantis, dLive, SQ)", "Cue", edit); break;
         case cueStart: set ("Start-Cue", "Cue", edit); break;
         case cueStop: set ("Stop-Cue", "Cue", edit); break;
         case cuePause: set ("Pause-Cue", "Cue", edit); break;
@@ -1384,7 +1384,7 @@ void MainComponent::groupSelected ()
     if (! groupId.empty()) selection.setSingle (groupId);
 }
 
-// Netzwerk-Cue, der eine Szene an der Avantis abruft; legt das Netzwerk-Ziel beim ersten Mal an
+// Netzwerk-Cue, der eine Szene am Pult (Avantis, dLive, SQ) abruft; legt das Netzwerk-Ziel beim ersten Mal an
 void MainComponent::newShowScene (bool mute)
 {
     const CueId listId = selection.list, after = selection.primary();
