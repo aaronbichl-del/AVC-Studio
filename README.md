@@ -52,6 +52,7 @@ und unterstützt ASIO-Audiogeräte.
 - OSC-Antworten und Abfragen wie QLab (`/reply`, `/cueLists`, `/runningCues`, `/listen`-Updates), MSC-Broadcast
 - Übersteuerungen (MIDI, MSC, SysEx, Netzwerk, Timecode, Art-Net) und Timecode-Statusfenster
 - Fernbedienung im Browser (Tablet/Handy im selben Netz, optional mit Kennwort): GO, Stopp, Playhead und Cues bearbeiten (Name, Zeiten, Pegel, Geometrie …; im Show-Modus gesperrt)
+- Hardware-Test (Werkzeuge → Hardware-Test …): prüft Audio (mit Testton), MIDI, Netzwerk-Ziele, Avantis-Mute, Kameras, Bildschirme, Licht (Scheinwerfer an), Fernbedienung und Speicher; Bericht als Textdatei in Dokumente/AVC Studio/Testberichte mit Liste aller Fehler
 - Backup-Rechner: alle Bedienbefehle werden per OSC gespiegelt, jede Workspace-Änderung per TCP (OSC-Port + 1) übertragen;
   der Backup übernimmt sie ohne Unterbrechung und sichert sie in seine eigene Datei (Medien in gleicher Ordnerstruktur ablegen); fällt der Hauptrechner aus
   (keine Lebenszeichen mehr), schaltet der stumm mitlaufende Backup Ton und Licht automatisch frei

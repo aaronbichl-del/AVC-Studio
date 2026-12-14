@@ -115,6 +115,7 @@ public:
     // Anzeige
     int oscListeners () const;
     juce::StringArray remoteAddresses () const;
+    void testSend (const std::string& patchId, const std::string& text) { sendNetwork (patchId, text); } // Hardware-Test
     juce::String remoteAddress () const;   // leer = Fernbedienung aus
     struct TimecodeStatus
     {

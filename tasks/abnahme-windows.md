@@ -27,3 +27,4 @@ Was hier unter Linux nicht geprüft werden kann. Vor jeder Show einmal durchgehe
 - [ ] Workspace auf USB-Stick/Netzlaufwerk: Stick im Betrieb ziehen – Warnung, kein Absturz
 - [ ] Backup-Rechner: Umschalten bei Ausfall
 - [ ] Fernbedienung: Werkzeuge → Fernbedienung einschalten, Windows-Firewall „Zugriff zulassen“, QR-Code mit Tablet scannen, GO per Browser
+- [ ] Hardware-Test mit echten Geräten durchlaufen (Werkzeuge → Hardware-Test …): alle Tests, Testton, Avantis-Mute (unkritischer Kanal), Scheinwerfer an, Bericht speichern und prüfen

@@ -9,6 +9,7 @@
 #include "SettingsWindow.h"
 #include "Preflight.h"
 #include "RehearsalNotes.h"
+#include "HardwareTest.h"
 #include "RemoteWindow.h"
 #include "ScheduleWindow.h"
 #include "MacroWindow.h"
@@ -139,6 +140,7 @@ private:
     std::unique_ptr<RehearsalNotesWindow> notesWindow;
     std::unique_ptr<ScheduleWindow> scheduleWindow;
     std::unique_ptr<RemoteWindow> remoteWindow;
+    std::unique_ptr<HardwareTestWindow> hardwareTestWindow;
     std::unique_ptr<MacroWindow> macroWindow;
     std::unique_ptr<juce::DocumentWindow> dashboardWindow;
     std::unique_ptr<FindWindow> findWindow;

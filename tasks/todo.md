@@ -381,3 +381,7 @@ Ziel: absolut zuverlässiger Betrieb in einer echten Show. Vorgehen: erst messen
 - [x] Kerntest (Bytes für Eingang, Aux, DCA, Mute-Gruppe, FX-Return, Fehlerfälle); Ende-zu-Ende gegen TCP-Testserver: `/mute dca 2 an` → `9f 37 7f 9f 37 00`
 - [ ] Praxistest an der echten Avantis (Firmware V2.0 oder neuer, Utility → Control → MIDI: TCP aktiv, Basiskanal prüfen)
 - [x] Pegel: `/fader <Art> <Nr> <dB>` per NRPN (Parameter 17); Fade über die Zeit mit dem vorhandenen Netzwerk-Fade (Ende-zu-Ende: −20 → 0 dB in 1 s ergibt 0x44 … 0x6B)
+
+## Hardware-Testassistent
+- [x] Fenster mit 13 Tests, Sicherheitsabfragen, Bericht (Datei, Zwischenablage); Avantis-Mute und Lichttest mit Auswahl; im Xvfb geprüft (Bericht, Mute-Bytes 9b 00 7f / 9b 00 3f)
+- [ ] Mit echter Hardware am Show-Rechner durchlaufen (Nutzer)
