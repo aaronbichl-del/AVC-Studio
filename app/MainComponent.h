@@ -133,6 +133,7 @@ private:
     juce::StretchableLayoutManager layout;
     std::unique_ptr<juce::StretchableLayoutResizerBar> resizer;
     std::unique_ptr<SettingsWindow> settingsWindow;
+    int pendingSettingsTab = -1; // Reiter, der beim nächsten Öffnen der Einstellungen gewählt wird (-1 = unverändert)
     std::unique_ptr<SimpleView> simpleView;   // einfache Bedienung (Play/Pause/Stop) über dem ganzen Fenster
     void setSimpleMode (bool on);
     std::unique_ptr<StatusWindow> statusWindow;

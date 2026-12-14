@@ -395,3 +395,6 @@ Ziel: absolut zuverlässiger Betrieb in einer echten Show. Vorgehen: erst messen
 - [x] `/send` (Avantis, dLive: SysEx; SQ: NRPN, Tabellen an den Beispielen des Protokolls geprüft), `/pan` und `/softkey` (nur SQ), Kerntests (79 Fälle), Ende-zu-Ende gegen Testserver (SQ-Bytes wie im Dokument)
 - [ ] Am echten Pult prüfen: Avantis/dLive-Send (Ziel-Kanalangabe SndN/SndCH), SQ-Send an Aux und FX, SQ-Panorama, SQ-Softkey (bei manchen Programmen Oktave C2/C4 – am Pult als „Softkey“ belegt lassen)
 - [ ] Noch offen: Rückmeldung vom Pult und Zustandsvergleich vor der Show; Panorama/Zuweisungen/Vorverstärker für Avantis/dLive (Protokoll-Dokument liefert sie nicht)
+
+## Menü „Einstellungen“ (14.12.2026)
+- [x] Eigenes Menü neben „Datei“ mit „Einstellungen …“ und einem Eintrag je Reiter (springt direkt hin)

@@ -1007,6 +1007,8 @@ bool MainComponent::perform (const InvocationInfo& info)
                 if (settingsWindow == nullptr) settingsWindow = std::make_unique<SettingsWindow> (controller, &commands);
                 settingsWindow->setVisible (true);
                 settingsWindow->toFront (true);
+                if (pendingSettingsTab >= 0) settingsWindow->content().showTab (pendingSettingsTab);
+                pendingSettingsTab = -1;
             };
             if (ask) askPasscode (controller, tr ("Die Einstellungen sind geschützt."), open);
             else open();
@@ -1086,7 +1088,7 @@ bool MainComponent::keyPressed (const juce::KeyPress& key)
 
 juce::StringArray MainComponent::getMenuBarNames ()
 {
-    return { tr ("Datei"), tr ("Bearbeiten"), tr ("Cue"), tr ("Wiedergabe"), tr ("Werkzeuge"), tr ("Fenster") };
+    return { tr ("Datei"), tr ("Einstellungen"), tr ("Bearbeiten"), tr ("Cue"), tr ("Wiedergabe"), tr ("Werkzeuge"), tr ("Fenster") };
 }
 
 juce::PopupMenu MainComponent::getMenuForIndex (int index, const juce::String&)
@@ -1108,6 +1110,20 @@ juce::PopupMenu MainComponent::getMenuForIndex (int index, const juce::String&)
             break;
         }
         case 1:
+        {
+            // Einstellungen direkt in der Menüleiste: „Einstellungen …“ öffnet das Fenster, die übrigen Einträge springen gleich zum Reiter
+            add (viewSettings);
+            m.addSeparator();
+            const char* tabs[] = { "Audiogerät", "Audio-Patches", "Video-Stages", "Show Control", "Netzwerk (Pulte, OSC)", "Licht", "Plugins", "Workspace", "Tastenbelegung" };
+            for (int i = 0; i < 9; ++i)
+                m.addItem (juce::String::fromUTF8 (tabs[i]), [this, i]
+                {
+                    pendingSettingsTab = i;
+                    commands.invokeDirectly (cmd::viewSettings, true);
+                });
+            break;
+        }
+        case 2:
             add (editUndo); add (editRedo); m.addSeparator(); add (editCut); add (editCopy); add (editPaste); add (editDuplicate);
             add (editDelete); add (editPasteProps); m.addSeparator(); add (editSelectAll); add (editRename); add (editRenumber); add (editGroup);
             m.addSeparator(); add (editFind);
@@ -1120,7 +1136,7 @@ juce::PopupMenu MainComponent::getMenuForIndex (int index, const juce::String&)
                 m.addSubMenu (tr ("Cue bearbeiten"), cell);
             }
             break;
-        case 2:
+        case 3:
             add (cueAudio); add (cueVideo); add (cueText); m.addSeparator(); add (cueFade); add (cueGroup); add (cueMemo); add (cueWait);
             m.addSeparator(); add (cueStart); add (cueStop); add (cuePause); add (cueLoad); add (cueReset); add (cueGoTo); add (cueTarget);
             add (cueArm); add (cueDisarm); add (cueDevamp); m.addSeparator();
@@ -1129,16 +1145,16 @@ juce::PopupMenu MainComponent::getMenuForIndex (int index, const juce::String&)
             m.addSeparator(); add (qToggleLoop);
             m.addSeparator(); add (newList); add (newCart);
             break;
-        case 3:
+        case 4:
             add (playGo); add (playPanic); add (playStopAll); m.addSeparator(); add (playPauseAll); add (playResumeAll);
             m.addSeparator(); add (playStartSelected); add (qPanicSelected); add (playStopSelected); add (playPauseSelected); add (qLoadSelected); add (qRehearseFrom);
             add (playAudition); add (playLoadToTime); m.addSeparator(); add (qSliceNext); add (qSlicePrev);
             m.addSeparator(); add (playheadUp); add (playheadDown); add (qPlayheadNextSeq); add (qPlayheadPrevSeq); add (qPlayheadToCue);
             break;
-        case 4:
+        case 5:
             add (qPreflight); add (qRehearsalNote); add (qAdjustLevels); add (qLoudness); add (toolsLauncher); m.addSeparator(); add (qSchedule); add (qMacros); m.addSeparator(); add (toolsRecord); add (toolsRevertFade); m.addSeparator(); add (toolsJumpToTarget); add (toolsHighlightRelated); add (qLevelsFromTarget); add (qGeometryFromTarget); m.addSeparator(); add (toolsMakeTemplate); add (toolsClearTemplate); m.addSeparator(); add (toolsStreamDeck); add (qRemote); add (qHardwareTest); add (qCrashReports);
             break;
-        case 5:
+        case 6:
             add (viewSettings); add (viewStatus); add (viewDashboard); add (viewOverrides); add (viewTimecode); m.addSeparator();
             add (qSimpleMode); add (qRehearsalNotes); add (qColumns); add (qToggleInspector); add (qToggleSidebar); add (qVideoPreview); add (qSelectCue); add (qExpandAll); add (qCollapseAll); m.addSeparator();
             add (viewOutputs); add (qEditMode); add (qShowModeOn); add (viewShowMode); add (viewFollowPlayhead);
