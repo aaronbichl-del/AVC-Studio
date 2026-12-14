@@ -34,6 +34,7 @@ bool pasteCueProperties (const Cue& src, Cue& d, unsigned g)
     {
         set (d.hotkey, src.hotkey);
         set (d.midiTrigger, src.midiTrigger);
+        set (d.oscTrigger, src.oscTrigger);
         set (d.timecodeTrigger, src.timecodeTrigger);
         set (d.wallClockTrigger, src.wallClockTrigger);
         set (d.wallClockDays, src.wallClockDays);

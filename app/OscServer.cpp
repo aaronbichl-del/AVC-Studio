@@ -200,7 +200,20 @@ void OscServer::handle (const OscMessage& m, const juce::String& ip, int port)
     }
     else if (cmd == "select" && parts.size() >= 2) isQuery = false; // Auswahl ist Sache der Oberfläche
     else if ((cmd == "cue" || cmd == "cue_id") && parts.size() >= 2) isQuery = handleCue (parts, m, data, status);
-    else known = false;
+    else if (cmd == "undo") { if (! controller.undo()) status = "error"; }
+    else if (cmd == "redo") { if (! controller.redo()) status = "error"; }
+    else if (cmd == "save") { juce::String err; if (! controller.save (err)) status = "error"; }
+    else
+    {
+        // OSC-Auslöser je Cue: stimmt die Adresse mit dem Auslöser eines Cues überein, startet er
+        std::vector<CueId> hits;
+        {
+            ShowController::Guard g (controller.modelLock());
+            controller.workspace().forEach ([&] (Cue& c) { if (! c.oscTrigger.empty() && c.armed && c.oscTrigger == m.address) hits.push_back (c.id); });
+        }
+        for (auto& id : hits) controller.startCue (id);
+        known = ! hits.empty();
+    }
 
     if (! known)
     {
@@ -232,6 +245,7 @@ bool OscServer::handleCue (const std::vector<juce::String>& parts, const OscMess
     if (action == "previousSlice") { controller.jumpToSlice (id, -1, true); return false; }
     if (action == "sliceJump" && ! m.args.empty()) { controller.jumpToSlice (id, (int) m.args[0].asNumber() - 1, false); return false; }
     if (action == "panic") { controller.panicCue (id); return false; }
+    if (action == "reset") { controller.stopCue (id); return false; }
     if (action == "load" || action == "loadAt")
     {
         controller.loadCue (id, m.args.empty() ? 0.0 : m.args[0].asNumber());

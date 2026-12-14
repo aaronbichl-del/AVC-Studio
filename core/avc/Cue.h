@@ -297,6 +297,7 @@ struct Cue
     ContinueMode continueMode = ContinueMode::None;
     SecondTrigger secondTrigger = SecondTrigger::DoNothing;
     std::string hotkey;       // z. B. "F5" oder "Ctrl+1"
+    std::string oscTrigger;   // OSC-Adresse, die diesen Cue startet, z. B. "/licht/an" (leer = keiner)
     std::string midiTrigger;  // z. B. "note 1 60", "cc 1 20 127", "pc 1 5" (leer = keiner)
     double timecodeTrigger = -1.0; // Sekunden; < 0 = kein Auslöser
     double wallClockTrigger = -1.0; // Uhrzeit in Sekunden seit Mitternacht; < 0 = kein Auslöser

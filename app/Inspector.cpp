@@ -566,6 +566,15 @@ void Inspector::buildTriggers (PropPage& p)
         [this] { write (tr ("MIDI-Auslöser entfernen"), [] (Cue& c) { c.midiTrigger.clear(); }, nullptr, false); },
         tr ("Kein MIDI-Auslöser – klicken zum Auswählen oder Lernen"),
         tr ("Note, Controller oder Programmwechsel am MIDI-Eingang startet diesen Cue")));
+    p.add (std::make_unique<TextProp> (tr ("OSC-Auslöser"),
+        [this] { return juce::String::fromUTF8 (read<std::string> ([] (const Cue& c) { return c.oscTrigger; }).c_str()); },
+        [this] (const juce::String& t)
+        {
+            auto s = t.trim().toStdString();
+            if (! s.empty() && s[0] != '/') return false; // OSC-Adressen beginnen mit „/“
+            write (tr ("OSC-Auslöser ändern"), [s] (Cue& c) { c.oscTrigger = s; }, nullptr, false);
+            return true;
+        }));
     p.add (std::make_unique<PickerProp> (tr ("Timecode-Auslöser"),
         [this]
         {

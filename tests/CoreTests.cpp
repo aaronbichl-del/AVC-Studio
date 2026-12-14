@@ -2522,3 +2522,17 @@ TEST_CASE ("Pulte: Midas M32 und Yamaha CL, TF, DM7")
     CHECK (avantisBytes ("/scene 3", 1, AvantisConsole::M32).empty());
     CHECK (avantisBytes ("/mute eingang 33 an", 1, AvantisConsole::M32).empty());
 }
+
+TEST_CASE ("OSC-Auslöser je Cue wird gespeichert")
+{
+    using namespace avc;
+    auto ws = std::make_unique<Workspace>();
+    auto c = std::make_unique<Cue>();
+    c->type = CueType::Memo;
+    c->oscTrigger = "/licht/an";
+    ws->lists.front()->addChild (std::move (c));
+    auto ws2 = std::make_unique<Workspace>();
+    std::string err;
+    REQUIRE (ws2->fromJson (ws->toJson (false), err));
+    CHECK (ws2->lists.front()->children.front()->oscTrigger == "/licht/an");
+}

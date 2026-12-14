@@ -212,6 +212,7 @@ namespace
             j["memos"] = c.memos;
         if (c.color.isSet()) j["color"] = colorToJson (c.color);
         if (! c.hotkey.empty()) j["hotkey"] = c.hotkey;
+        if (! c.oscTrigger.empty()) j["oscTrigger"] = c.oscTrigger;
         if (! c.midiTrigger.empty()) j["midiTrigger"] = c.midiTrigger;
         if (c.timecodeTrigger >= 0.0) j["timecodeTrigger"] = c.timecodeTrigger;
         if (c.wallClockTrigger >= 0.0) { j["wallClock"] = c.wallClockTrigger; j["wallClockDays"] = c.wallClockDays; }
@@ -403,6 +404,7 @@ namespace
             for (auto& m : *it)
                 if (m.is_array() && m.size() == 2 && m[0].is_number() && m[1].is_string())
                     c->markers.push_back ({ m[0].get<double>(), m[1].get<std::string>() });
+        c->oscTrigger = get<std::string> (j, "oscTrigger", "");
         c->midiTrigger = get<std::string> (j, "midiTrigger", "");
         c->timecodeTrigger = getNum (j, "timecodeTrigger", -1.0);
         c->wallClockTrigger = std::min (getNum (j, "wallClock", -1.0), 86399.0);

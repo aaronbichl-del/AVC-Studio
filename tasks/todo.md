@@ -407,3 +407,18 @@ Ziel: absolut zuverlässiger Betrieb in einer echten Show. Vorgehen: erst messen
 ## Dunkel- und Hellmodus (14.12.2026)
 - [x] Farbwerte veränderbar (Theme.h/.cpp), helle Palette, Umschalten sofort ohne Neustart, Wahl in „darstellung.txt“ (Benutzerordner), Menü „Einstellungen → Darstellung“ (Dunkel, Hell, Wie Windows); im Xvfb in beiden Modi geprüft
 - [ ] Offen: Fenster einzeln im Hellmodus durchsehen (Stage-Ausgabe, Spielplan, Makros, Lichtfenster, Hardware-Test), feste Farbwerte in einzelnen Fenstern; „Wie Windows“ folgt dem Wechsel nur beim Start
+
+## Gleichwertig zu QLab 5 (14.12.2026) – geprüfte Lückenliste
+Erledigt in Runde 1:
+- [x] OSC-Auslöser je Cue (Inspector „OSC-Auslöser“, Adresse wie `/licht/an`), OSC `/undo`, `/redo`, `/save`, `/cue/<n>/reset` (behebt den Fehler der Vorlage „Cue zurücksetzen“)
+Offen, in dieser Reihenfolge:
+- [ ] Timecode: Nachlaufen (Chase), Freewheel, Verhalten bei Timecode-Verlust
+- [ ] Mehrere Kennwörter und Rollen (Ansehen, Steuern, Bearbeiten) für Fernbedienung und OSC
+- [ ] Vorhören (Audition) für Video und Licht, Licht-Dashboard mit Vorschau
+- [ ] Mehrere Video-Effekte je Cue (Weichzeichner, Chroma-Key …), weitere Mischmodi
+- [ ] Skripting erweitern (Cue-Eigenschaften lesen und setzen, Cues anlegen)
+- [ ] OSC-Wörterbuch vervollständigen (`/new`, `/delete_id`, `/move`, `/select`, `/cue/selected`, `/cue/active`, Farbe, Weiterlaufen, Ziel …)
+- [ ] Benannte Schnappschüsse (Versionen), Warnungen-Fenster mit Sprung zum Cue und Reparatur
+- [ ] NetzwerkCue-Vorlagen (ETC EOS, d&b, Meyer Galaxy …)
+- [ ] Gleichzeitiges Bearbeiten durch mehrere Rechner (groß)
+- [ ] Nicht machbar ohne Zusatz: Blackmagic-Ausgabe (SDK und Hardware nötig), Syphon (nur macOS)
