@@ -398,3 +398,8 @@ Ziel: absolut zuverlässiger Betrieb in einer echten Show. Vorgehen: erst messen
 
 ## Menü „Einstellungen“ (14.12.2026)
 - [x] Eigenes Menü neben „Datei“ mit „Einstellungen …“ und einem Eintrag je Reiter (springt direkt hin)
+
+## Pulte: Midas M32, Yamaha CL/QL, TF, DM7 (14.12.2026)
+- [x] Tabellen, Bytes (OSC/UDP für M32 und DM7, Textbefehle/TCP für CL und TF), Netzwerk-Zeilen, Hardware-Test ohne TCP-Verbindung für UDP-Ziele, Kerntests (80 Fälle), Ende-zu-Ende gegen Testserver
+- [ ] Am echten Pult prüfen: M32 (Fader-Kennlinie, Mute), CL/TF (Port 49280 ist nur aus anderen Yamaha-Unterlagen bekannt), DM7 (OSC am Pult freigeben)
+- [ ] Offen: M32-Szenenabruf (Befehl nicht belegt), CL/TF-Busse, DCA und Sends, Midas HD96 (kein Netzwerkprotokoll gefunden, nur MIDI-DIN)

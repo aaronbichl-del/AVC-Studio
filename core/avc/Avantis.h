@@ -10,6 +10,8 @@
 #include <string>
 #include <vector>
 
+#include "Osc.h"
+
 namespace avc
 {
 constexpr int kAvantisPort = 51325;
@@ -17,11 +19,68 @@ constexpr int kAvantisScenes = 500;
 
 // Pult-Familie. Avantis und dLive (Surfaces S3000/S5000/S7000, MixRack) teilen das Verfahren (Note On für Mute, NRPN 17 für Pegel),
 // unterscheiden sich in Kanalzahlen und -belegung; die SQ (SQ-5, SQ-5+ …) nutzt NRPN-Parameternummern mit Feinwert.
-enum class AvantisConsole { Avantis = 0, DLive = 1, SQ = 2 };
-inline AvantisConsole avantisConsoleFromInt (int v) { return v == 1 ? AvantisConsole::DLive : v == 2 ? AvantisConsole::SQ : AvantisConsole::Avantis; }
-inline int avantisMaxScene (AvantisConsole c) { return c == AvantisConsole::SQ ? 300 : kAvantisScenes; }
-inline int avantisMaxBaseChannel (AvantisConsole c) { return c == AvantisConsole::SQ ? 16 : 12; }
-inline const char* avantisConsoleName (AvantisConsole c) { return c == AvantisConsole::DLive ? "dLive" : c == AvantisConsole::SQ ? "SQ" : "Avantis"; }
+enum class AvantisConsole { Avantis = 0, DLive = 1, SQ = 2, M32 = 3, YamahaCL = 4, YamahaTF = 5, DM7 = 6 };
+inline AvantisConsole avantisConsoleFromInt (int v)
+{
+    return v >= 1 && v <= 6 ? (AvantisConsole) v : AvantisConsole::Avantis;
+}
+// Allen & Heath (MIDI über TCP) gegenüber Midas M32 (OSC über UDP) und Yamaha (CL/TF: Textbefehle über TCP, DM7: OSC über UDP)
+inline bool avantisIsAH (AvantisConsole c) { return c == AvantisConsole::Avantis || c == AvantisConsole::DLive || c == AvantisConsole::SQ; }
+inline bool avantisIsUdp (AvantisConsole c) { return c == AvantisConsole::M32 || c == AvantisConsole::DM7; }
+inline int avantisDefaultPort (AvantisConsole c)
+{
+    return c == AvantisConsole::M32 ? 10023 : c == AvantisConsole::DM7 ? 49900 : c == AvantisConsole::YamahaCL || c == AvantisConsole::YamahaTF ? 49280 : kAvantisPort;
+}
+// Szenennummern: A&H bis 500 (SQ 300); M32 ohne Szenenabruf (Befehl dort nicht in einem Dokument geprüft); Yamaha CL/QL bis 300, TF bis 99, DM7 bis 499
+inline int avantisMaxScene (AvantisConsole c)
+{
+    switch (c)
+    {
+        case AvantisConsole::SQ: return 300;
+        case AvantisConsole::M32: return 0;
+        case AvantisConsole::YamahaCL: return 300;
+        case AvantisConsole::YamahaTF: return 99;
+        case AvantisConsole::DM7: return 499;
+        default: return kAvantisScenes;
+    }
+}
+inline int avantisMaxBaseChannel (AvantisConsole c) { return c == AvantisConsole::SQ ? 16 : avantisIsAH (c) ? 12 : 1; }
+inline const char* avantisConsoleName (AvantisConsole c)
+{
+    switch (c)
+    {
+        case AvantisConsole::DLive: return "dLive";
+        case AvantisConsole::SQ: return "SQ";
+        case AvantisConsole::M32: return "Midas M32";
+        case AvantisConsole::YamahaCL: return "Yamaha CL/QL";
+        case AvantisConsole::YamahaTF: return "Yamaha TF";
+        case AvantisConsole::DM7: return "Yamaha DM7";
+        default: return "Avantis";
+    }
+}
+// Kennwort in den Netzwerk-Einstellungen („Name; IP; Port; <Kennwort>; …“)
+inline const char* avantisConsoleKey (AvantisConsole c)
+{
+    switch (c)
+    {
+        case AvantisConsole::DLive: return "dlive";
+        case AvantisConsole::SQ: return "sq";
+        case AvantisConsole::M32: return "m32";
+        case AvantisConsole::YamahaCL: return "yamaha-cl";
+        case AvantisConsole::YamahaTF: return "yamaha-tf";
+        case AvantisConsole::DM7: return "dm7";
+        default: return "avantis";
+    }
+}
+inline bool avantisConsoleFromKey (const std::string& k, AvantisConsole& out)
+{
+    for (int i = 0; i <= 6; ++i)
+        if (k == avantisConsoleKey ((AvantisConsole) i)) { out = (AvantisConsole) i; return true; }
+    if (k == "midas") { out = AvantisConsole::M32; return true; }
+    if (k == "cl" || k == "ql" || k == "yamaha-ql") { out = AvantisConsole::YamahaCL; return true; }
+    if (k == "tf") { out = AvantisConsole::YamahaTF; return true; }
+    return false;
+}
 
 // „/scene 5“, „Szene 5“ oder „5“ → 5; 0 bei allem anderen oder außerhalb 1…500
 inline int parseAvantisScene (const std::string& text, AvantisConsole console = AvantisConsole::Avantis)
@@ -43,6 +102,7 @@ inline int parseAvantisScene (const std::string& text, AvantisConsole console = 
 // Bankwahl + Programmwechsel auf dem Basiskanal der Konsole: Bn 00 Bank, Cn Programm
 inline std::vector<std::uint8_t> avantisSceneBytes (int scene, int baseChannel, AvantisConsole console = AvantisConsole::Avantis)
 {
+    if (! avantisIsAH (console)) return {}; // Midas/Yamaha: siehe deskSceneBytes
     if (scene < 1 || scene > avantisMaxScene (console) || baseChannel < 1 || baseChannel > avantisMaxBaseChannel (console)) return {};
     const auto n = (std::uint8_t) (baseChannel - 1);
     return { (std::uint8_t) (0xB0 | n), 0x00, (std::uint8_t) ((scene - 1) / 128),
@@ -103,10 +163,43 @@ inline const std::vector<AvantisKindInfo>& avantisKinds (AvantisConsole console 
         { AvantisKind::Dca,       "DCA",        "dca",       0, 0x00, 8,  0x02, 0x4F, 0x20 },
         { AvantisKind::MuteGroup, "Mute-Gruppe","mutegruppe",0, 0x00, 8,  0x04, 0x00, 0x00 }, // Mute-Gruppen haben keinen Pegel
     };
-    return console == AvantisConsole::DLive ? dlive : console == AvantisConsole::SQ ? sq : avantis;
+    // Midas M32 (OSC über UDP, Port 10023): Zähler nach der Beschreibung der X32/M32-Konsole (32 Kanäle, 8 Aux-Eingänge, 8 FX-Returns, 16 Mix-Busse, 6 Matrizen, 8 DCA)
+    static const std::vector<AvantisKindInfo> m32 {
+        { AvantisKind::Input,    "Eingang",      "eingang",    0, 0, 32 },
+        { AvantisKind::Group,    "Aux-Eingang",  "auxeingang", 0, 0, 8 },
+        { AvantisKind::FxReturn, "FX-Return",    "fxreturn",   0, 0, 8 },
+        { AvantisKind::Aux,      "Mix-Bus",      "bus",        0, 0, 16 },
+        { AvantisKind::Matrix,   "Matrix",       "matrix",     0, 0, 6 },
+        { AvantisKind::Main,     "Main (Stereo)","main",       0, 0, 1 },
+        { AvantisKind::Dca,      "DCA",          "dca",        0, 0, 8 },
+    };
+    // Yamaha CL/QL (CL3, QL5: 64 Eingänge) und TF (TF3/TF5: 40; TF1/TF-Rack haben nur 32): Textbefehle über TCP, Port 49280
+    static const std::vector<AvantisKindInfo> yamahaCl { { AvantisKind::Input, "Eingang", "eingang", 0, 0, 64 } };
+    static const std::vector<AvantisKindInfo> yamahaTf { { AvantisKind::Input, "Eingang", "eingang", 0, 0, 40 } };
+    // Yamaha DM7 (OSC über UDP, Port 49900): DM7 120 Eingänge (DM7 Compact 72), 48 Mixe, 12 Matrizen, 4 Stereo, 24 DCA, 12 Mute-Gruppen
+    static const std::vector<AvantisKindInfo> dm7 {
+        { AvantisKind::Input,     "Eingang",     "eingang",    0, 0, 120 },
+        { AvantisKind::Aux,       "Mix",         "mix",        0, 0, 48 },
+        { AvantisKind::Matrix,    "Matrix",      "matrix",     0, 0, 12 },
+        { AvantisKind::Main,      "Stereo",      "stereo",     0, 0, 4 },
+        { AvantisKind::Dca,       "DCA",         "dca",        0, 0, 24 },
+        { AvantisKind::MuteGroup, "Mute-Gruppe", "mutegruppe", 0, 0, 12 },
+    };
+    switch (console)
+    {
+        case AvantisConsole::DLive: return dlive;
+        case AvantisConsole::SQ: return sq;
+        case AvantisConsole::M32: return m32;
+        case AvantisConsole::YamahaCL: return yamahaCl;
+        case AvantisConsole::YamahaTF: return yamahaTf;
+        case AvantisConsole::DM7: return dm7;
+        default: return avantis;
+    }
 }
 
 struct AvantisMute { AvantisKind kind = AvantisKind::Input; int number = 1; bool on = true; };
+
+inline bool avantisHasKind (AvantisKind k, AvantisConsole console);
 
 inline const AvantisKindInfo& avantisKindInfo (AvantisKind k, AvantisConsole console = AvantisConsole::Avantis)
 {
@@ -117,6 +210,116 @@ inline bool avantisHasKind (AvantisKind k, AvantisConsole console)
 {
     for (auto& i : avantisKinds (console)) if (i.kind == k) return true;
     return false;
+}
+
+// ------------------------------------------------------------------ Midas M32 (OSC) und Yamaha CL/TF/DM7
+// M32: OSC über UDP (Port 10023); Mute = „…/mix/on“ (1 = Kanal offen), Fader als Float 0…1 mit der Kennlinie des X32/M32-OSC-Dokuments.
+// Yamaha CL/QL und TF: Textbefehle „set MIXER:Current/InCh/Fader/Level <Kanal-1> 0 <dB·100>“ über TCP (Port 49280), je Zeile ein Befehl.
+// Yamaha DM7: OSC über UDP (Port 49900), „/yosc:req/set/MIXER:Current/…“ (Kanal 1-basiert im Pfad), Werte als ganze Zahlen.
+inline std::vector<std::uint8_t> deskOsc (const std::string& address, std::vector<OscArg> args)
+{
+    OscMessage m;
+    m.address = address;
+    m.args = std::move (args);
+    return encodeOsc (m);
+}
+inline std::string deskNum (int n, int width = 0)
+{
+    char buf[16];
+    std::snprintf (buf, sizeof buf, "%0*d", width, n);
+    return buf;
+}
+inline std::vector<std::uint8_t> deskText (const std::string& line) { return std::vector<std::uint8_t> (line.begin(), line.end()); }
+
+// dB → Float 0…1 des X32/M32 (Umkehr der Kennlinie: f ≥ 0,5: dB = 40f−30; f ≥ 0,25: 80f−50; f ≥ 0,0625: 160f−70; sonst 480f−90)
+inline float deskM32FaderFloat (double db, bool off)
+{
+    if (off || db <= -90.0) return 0.0f;
+    double f = db >= -10.0 ? (db + 30.0) / 40.0 : db >= -30.0 ? (db + 50.0) / 80.0 : db >= -60.0 ? (db + 70.0) / 160.0 : (db + 90.0) / 480.0;
+    return (float) std::clamp (f, 0.0, 1.0);
+}
+// Yamaha: dB·100 als ganze Zahl; −∞ = −32768; kleinster Wert −99 dB
+inline int deskYamahaLevel (double db, bool off) { return off ? -32768 : std::clamp ((int) std::lround (db * 100.0), -9900, 1000); }
+
+inline std::string deskM32Path (AvantisKind k, int n)
+{
+    switch (k)
+    {
+        case AvantisKind::Input: return "/ch/" + deskNum (n, 2);
+        case AvantisKind::Group: return "/auxin/" + deskNum (n, 2);
+        case AvantisKind::FxReturn: return "/fxrtn/" + deskNum (n, 2);
+        case AvantisKind::Aux: return "/bus/" + deskNum (n, 2);
+        case AvantisKind::Matrix: return "/mtx/" + deskNum (n, 2);
+        case AvantisKind::Main: return "/main/st";
+        case AvantisKind::Dca: return "/dca/" + std::to_string (n);
+        default: return {};
+    }
+}
+inline const char* deskDm7Id (AvantisKind k)
+{
+    switch (k)
+    {
+        case AvantisKind::Input: return "InCh";
+        case AvantisKind::Aux: return "Mix";
+        case AvantisKind::Matrix: return "Mtrx";
+        case AvantisKind::Main: return "St";
+        case AvantisKind::Dca: return "DCA";
+        default: return nullptr;
+    }
+}
+inline bool deskValid (AvantisKind k, int n, AvantisConsole c)
+{
+    return avantisHasKind (k, c) && n >= 1 && n <= avantisKindInfo (k, c).count;
+}
+
+inline std::vector<std::uint8_t> deskMuteBytes (AvantisKind k, int n, bool mute, AvantisConsole c)
+{
+    if (! deskValid (k, n, c)) return {};
+    if (c == AvantisConsole::M32)
+        return deskOsc (deskM32Path (k, n) + (k == AvantisKind::Dca ? "/on" : "/mix/on"), { OscArg::integer (mute ? 0 : 1) });
+    if (c == AvantisConsole::DM7)
+    {
+        if (k == AvantisKind::MuteGroup) return deskOsc ("/yosc:req/set/MIXER:Current/MuteGrpCtrl/On/" + std::to_string (n), { OscArg::integer (mute ? 1 : 0) });
+        return deskOsc (std::string ("/yosc:req/set/MIXER:Current/") + deskDm7Id (k) + "/Fader/On/" + std::to_string (n), { OscArg::integer (mute ? 0 : 1) });
+    }
+    return deskText ("set MIXER:Current/InCh/Fader/On " + std::to_string (n - 1) + " 0 " + (mute ? "0" : "1") + "\n");
+}
+inline std::vector<std::uint8_t> deskFaderBytes (AvantisKind k, int n, double db, bool off, AvantisConsole c)
+{
+    if (! deskValid (k, n, c)) return {};
+    if (c == AvantisConsole::M32)
+        return deskOsc (deskM32Path (k, n) + (k == AvantisKind::Dca ? "/fader" : "/mix/fader"), { OscArg::number (deskM32FaderFloat (db, off)) });
+    if (k == AvantisKind::MuteGroup) return {};
+    if (c == AvantisConsole::DM7)
+        return deskOsc (std::string ("/yosc:req/set/MIXER:Current/") + deskDm7Id (k) + "/Fader/Level/" + std::to_string (n), { OscArg::integer (deskYamahaLevel (db, off)) });
+    return deskText ("set MIXER:Current/InCh/Fader/Level " + std::to_string (n - 1) + " 0 " + std::to_string (deskYamahaLevel (db, off)) + "\n");
+}
+// Send eines Eingangs an einen Mix-Bus (M32: …/mix/<Bus>/level; DM7: InCh/ToMix/Level; Yamaha CL/TF: nicht freigegeben)
+inline std::vector<std::uint8_t> deskSendBytes (int input, AvantisKind dest, int destNumber, double db, bool off, AvantisConsole c)
+{
+    if (dest != AvantisKind::Aux || ! deskValid (AvantisKind::Input, input, c) || ! deskValid (dest, destNumber, c)) return {};
+    if (c == AvantisConsole::M32)
+        return deskOsc ("/ch/" + deskNum (input, 2) + "/mix/" + deskNum (destNumber, 2) + "/level", { OscArg::number (deskM32FaderFloat (db, off)) });
+    if (c == AvantisConsole::DM7)
+        return deskOsc ("/yosc:req/set/MIXER:Current/InCh/ToMix/Level/" + std::to_string (input) + "/" + std::to_string (destNumber), { OscArg::integer (deskYamahaLevel (db, off)) });
+    return {};
+}
+// Panorama eines Eingangs (−100 … 100 %): M32 Float 0…1 (…/mix/pan); Yamaha −63 … 63 (InCh/ToSt/Pan)
+inline std::vector<std::uint8_t> deskPanBytes (int input, int percent, AvantisConsole c)
+{
+    if (! deskValid (AvantisKind::Input, input, c) || percent < -100 || percent > 100) return {};
+    const int yv = (int) std::lround (percent * 63.0 / 100.0);
+    if (c == AvantisConsole::M32) return deskOsc ("/ch/" + deskNum (input, 2) + "/mix/pan", { OscArg::number ((float) ((percent + 100) / 200.0)) });
+    if (c == AvantisConsole::DM7) return deskOsc ("/yosc:req/set/MIXER:Current/InCh/ToSt/Pan/" + std::to_string (input), { OscArg::integer (yv) });
+    return deskText ("set MIXER:Current/InCh/ToSt/Pan " + std::to_string (input - 1) + " 0 " + std::to_string (yv) + "\n");
+}
+inline std::vector<std::uint8_t> deskSceneBytes (int scene, AvantisConsole c)
+{
+    if (scene < 1 || scene > avantisMaxScene (c)) return {};
+    if (c == AvantisConsole::YamahaCL) return deskText ("ssrecall_ex MIXER:Lib/Scene " + std::to_string (scene) + "\n");
+    if (c == AvantisConsole::YamahaTF) return deskText ("ssrecall_ex scene_a " + std::to_string (scene) + "\n");
+    if (c == AvantisConsole::DM7) return deskOsc ("/yosc:req/ssrecallt_ex", { OscArg::text ("scene_a"), OscArg::text (std::to_string (scene) + ".00") });
+    return {};
 }
 
 // Zerlegt eine Nachricht in Kleinbuchstaben-Wörter
@@ -177,6 +380,7 @@ inline std::string avantisMuteText (const AvantisMute& m, AvantisConsole console
 // Note On (Velocity 7F = stumm, 3F = frei) und Note Off – gesendet als zwei MIDI-Nachrichten hintereinander
 inline std::vector<std::uint8_t> avantisMuteBytes (const AvantisMute& m, int baseChannel, AvantisConsole console = AvantisConsole::Avantis)
 {
+    if (! avantisIsAH (console)) return deskMuteBytes (m.kind, m.number, m.on, console);
     if (! avantisHasKind (m.kind, console)) return {};
     const auto& info = avantisKindInfo (m.kind, console);
     if (baseChannel < 1 || baseChannel > avantisMaxBaseChannel (console) || m.number < 1 || m.number > info.count) return {};
@@ -196,7 +400,10 @@ inline std::vector<std::uint8_t> avantisMuteBytes (const AvantisMute& m, int bas
 constexpr double kAvantisFaderMin = -54.0;
 constexpr double kSqFaderMin = -60.0; // Linear-Taper-Tabelle der SQ gilt von −60 dB bis +10 dB (darunter nur −∞)
 constexpr double kAvantisFaderMax = 10.0;
-inline double avantisFaderMin (AvantisConsole console) { return console == AvantisConsole::SQ ? kSqFaderMin : kAvantisFaderMin; }
+inline double avantisFaderMin (AvantisConsole console)
+{
+    return console == AvantisConsole::SQ ? kSqFaderMin : console == AvantisConsole::M32 ? -90.0 : console == AvantisConsole::YamahaCL || console == AvantisConsole::YamahaTF || console == AvantisConsole::DM7 ? -99.0 : kAvantisFaderMin;
+}
 struct AvantisFader { AvantisKind kind = AvantisKind::Input; int number = 1; double db = 0.0; bool off = false; };
 
 // „/fader dca 2 -10“, „/fader 5 0“, „/fader aux 1 -inf“ (−∞ auch „aus“); Wert −54 … +10 dB (Kommazahl mit Punkt oder Komma)
@@ -229,6 +436,7 @@ inline std::string avantisFaderText (const AvantisFader& f, AvantisConsole conso
 
 inline std::vector<std::uint8_t> avantisFaderBytes (const AvantisFader& f, int baseChannel, AvantisConsole console = AvantisConsole::Avantis)
 {
+    if (! avantisIsAH (console)) return deskFaderBytes (f.kind, f.number, f.db, f.off, console);
     if (! avantisHasKind (f.kind, console)) return {};
     const auto& info = avantisKindInfo (f.kind, console);
     if (baseChannel < 1 || baseChannel > avantisMaxBaseChannel (console) || f.number < 1 || f.number > info.count) return {};
@@ -309,6 +517,7 @@ inline int avantisSqLevelValue (double db, bool off)
 
 inline std::vector<std::uint8_t> avantisSendBytes (const AvantisSend& s, int baseChannel, AvantisConsole console = AvantisConsole::Avantis)
 {
+    if (! avantisIsAH (console)) return deskSendBytes (s.input, s.dest, s.destNumber, s.db, s.off, console);
     if (! avantisSendDestOk (s.dest) || ! avantisHasKind (s.dest, console) || baseChannel < 1 || baseChannel > avantisMaxBaseChannel (console)) return {};
     const auto& src = avantisKindInfo (AvantisKind::Input, console);
     const auto& dst = avantisKindInfo (s.dest, console);
@@ -334,13 +543,13 @@ struct AvantisPan { AvantisKind kind = AvantisKind::Input; int number = 1; int p
 
 inline std::optional<AvantisPan> parseAvantisPan (const std::string& text, AvantisConsole console = AvantisConsole::SQ)
 {
-    if (console != AvantisConsole::SQ) return std::nullopt;
+    if (console == AvantisConsole::Avantis || console == AvantisConsole::DLive) return std::nullopt; // dort nicht dokumentiert
     const auto w = avantisWords (text);
     if (w.size() < 3 || w.size() > 4 || w[0] != "/pan") return std::nullopt;
     AvantisPan p;
     size_t i = 1;
     if (! parseAvantisChannel (w, i, p.kind, p.number, console) || i + 1 != w.size()) return std::nullopt;
-    if (p.kind != AvantisKind::Input && p.kind != AvantisKind::Group && p.kind != AvantisKind::FxReturn) return std::nullopt;
+    if (p.kind != AvantisKind::Input && (console != AvantisConsole::SQ || (p.kind != AvantisKind::Group && p.kind != AvantisKind::FxReturn))) return std::nullopt;
     auto v = w[i];
     if (v == "mitte" || v == "center" || v == "ctr") { p.percent = 0; return p; }
     if (v.size() > 1 && v.back() == '%') v.pop_back();
@@ -360,6 +569,8 @@ inline std::string avantisPanText (const AvantisPan& p, AvantisConsole console =
 
 inline std::vector<std::uint8_t> avantisPanBytes (const AvantisPan& p, int baseChannel, AvantisConsole console = AvantisConsole::SQ)
 {
+    if (! avantisIsAH (console) && console != AvantisConsole::SQ)
+        return p.kind == AvantisKind::Input ? deskPanBytes (p.number, p.percent, console) : std::vector<std::uint8_t> {};
     if (console != AvantisConsole::SQ || ! avantisHasKind (p.kind, console) || baseChannel < 1 || baseChannel > avantisMaxBaseChannel (console)) return {};
     const auto& info = avantisKindInfo (p.kind, console);
     if (p.number < 1 || p.number > info.count || p.percent < -100 || p.percent > 100) return {};
@@ -405,6 +616,7 @@ inline std::vector<std::uint8_t> avantisBytes (const std::string& text, int base
     if (const auto sd = parseAvantisSend (text, console)) return avantisSendBytes (*sd, baseChannel, console);
     if (const auto pn = parseAvantisPan (text, console)) return avantisPanBytes (*pn, baseChannel, console);
     if (const int sk = parseAvantisSoftkey (text, console)) return avantisSoftkeyBytes (sk, baseChannel, console);
+    if (! avantisIsAH (console)) return deskSceneBytes (parseAvantisScene (text, console), console);
     return avantisSceneBytes (parseAvantisScene (text, console), baseChannel, console);
 }
 } // namespace avc

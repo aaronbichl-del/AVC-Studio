@@ -838,7 +838,7 @@ void Inspector::buildNetwork (PropPage& p)
             { app::ShowController::Guard g (controller.modelLock()); id = controller.workspace().settings.networkPatches[(size_t) i].id; }
             write (tr ("Ziel ändern"), [id] (Cue& c) { c.network.patch = id; }, nullptr);
         }));
-    // Pult-Familie des gewählten Ziels (Avantis, dLive oder SQ): bestimmt Kanalarten, Kanalzahlen und Wertebereiche
+    // Pult-Familie des gewählten Ziels (Avantis, dLive, SQ, M32, Yamaha): bestimmt Kanalarten, Kanalzahlen und Wertebereiche
     auto consoleOf = [this]
     {
         const auto id = read<juce::String> ([] (const Cue& c) { return juce::String::fromUTF8 (c.network.patch.c_str()); }).toStdString();
@@ -968,10 +968,10 @@ void Inspector::buildNetwork (PropPage& p)
                 }));
         };
         shortProp ("Pult-Send (Eingang an Aux/FX)", "/send", "/send eingang ", "eingang ");
-        shortProp ("Pult-Panorama (nur SQ)", "/pan", "/pan ", "");
+        shortProp ("Pult-Panorama (SQ, M32, Yamaha)", "/pan", "/pan ", "");
         shortProp ("Pult-Softkey (nur SQ)", "/softkey", "/softkey ", "");
         auto hint = std::make_unique<juce::Label> (juce::String(),
-            tr ("Send: z. B.  5 aux 2 -10  (Eingang 5 an Aux 2 mit −10 dB; auch fxsend, staux, stfxsend).  Panorama: z. B.  eingang 5 -30  (−100 links … 0 Mitte … 100 rechts).  Softkey: 1 bis 16."));
+            tr ("Send: z. B.  5 aux 2 -10  (Eingang 5 an Aux 2 mit −10 dB; auch fxsend, staux, stfxsend; M32: bus, DM7: mix).  Panorama: z. B.  eingang 5 -30  (−100 links … 0 Mitte … 100 rechts).  Softkey (nur SQ): 1 bis 16."));
         hint->setColour (juce::Label::textColourId, colours::textDim);
         hint->setMinimumHorizontalScale (1.0f);
         p.add (std::make_unique<CustomProp> (juce::String(), std::move (hint), 56));

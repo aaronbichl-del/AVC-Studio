@@ -30,3 +30,4 @@ Was hier unter Linux nicht geprüft werden kann. Vor jeder Show einmal durchgehe
 - [ ] Hardware-Test mit echten Geräten durchlaufen (Werkzeuge → Hardware-Test …): alle Tests, Testton, Avantis-Mute (unkritischer Kanal), Scheinwerfer an, Bericht speichern und prüfen
 - [ ] dLive (S3000/S7000) bzw. SQ-5+: Ziel „Name; IP; 51325; dlive|sq; Kanal“ anlegen, Hardware-Test → Kanal stumm, Pegel und Szene prüfen
 - [ ] Pult-Befehle am echten Pult: Send (Avantis/dLive/SQ), SQ-Panorama, SQ-Softkey (siehe README, „Weitere Pult-Befehle“)
+- [ ] M32, Yamaha CL/QL, TF, DM7: Ziel anlegen (m32|yamaha-cl|yamaha-tf|dm7), Hardware-Test, Mute und Pegel eines unkritischen Kanals prüfen; DM7: OSC am Pult freigeben

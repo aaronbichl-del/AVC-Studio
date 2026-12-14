@@ -908,7 +908,7 @@ namespace
             activeLabel.setColour (juce::Label::textColourId, colours::textDim);
             addAndMakeVisible (activeLabel);
             controller.addChangeListener (this);
-            help.setText (tr ("Je Zeile:  Name; Host; Port; osc|text; udp|tcp      Pult (A&H):  Name; IP; 51325; avantis|dlive|sq; MIDI-Kanal"),
+            help.setText (tr ("Je Zeile:  Name; Host; Port; osc|text; udp|tcp      Pult:  Name; IP; Port; avantis|dlive|sq|m32|yamaha-cl|yamaha-tf|dm7; MIDI-Kanal (nur A&H)"),
                           juce::dontSendNotification);
             help.setColour (juce::Label::textColourId, colours::textDim);
             editor.setMultiLine (true, false);
@@ -922,7 +922,7 @@ namespace
             juce::String t;
             for (auto& n : controller.workspace().settings.networkPatches)
                 t << juce::String::fromUTF8 (n.name.c_str()) << "; " << juce::String::fromUTF8 (n.host.c_str()) << "; " << n.port << "; "
-                  << (n.avantis ? juce::String (n.console == 1 ? "dlive" : n.console == 2 ? "sq" : "avantis") + "; " + juce::String (n.midiChannel)
+                  << (n.avantis ? juce::String (avantisConsoleKey (avantisConsoleFromInt (n.console))) + "; " + juce::String (n.midiChannel)
                                 : juce::String (n.osc ? "osc" : "text") + "; " + (n.tcp ? "tcp" : "udp")) << "\n";
             editor.setText (t, false);
             refreshToggles();
@@ -983,16 +983,17 @@ namespace
                 // 4. Feld: osc oder text („udp“ = Text, frühere Schreibweise); 5. Feld: udp oder tcp
                 np.osc = p.size() < 4 || p[3].trim().equalsIgnoreCase ("osc") || p[3].trim().isEmpty();
                 np.tcp = p.size() >= 5 && p[4].trim().equalsIgnoreCase ("tcp");
-                // Pult von Allen & Heath: „Name; IP; 51325; avantis|dlive|sq; Basis-MIDI-Kanal“ (S3000/S7000 sind dLive)
-                if (p.size() >= 4 && (p[3].trim().equalsIgnoreCase ("avantis") || p[3].trim().equalsIgnoreCase ("dlive") || p[3].trim().equalsIgnoreCase ("sq")))
+                // Pult: „Name; IP; Port; <Pultname>; Basis-MIDI-Kanal“ (A&H: avantis, dlive, sq; Midas: m32; Yamaha: yamaha-cl, yamaha-tf, dm7)
+                AvantisConsole deskType;
+                if (p.size() >= 4 && avantisConsoleFromKey (p[3].trim().toLowerCase().toStdString(), deskType))
                 {
                     np.avantis = true;
-                    np.console = p[3].trim().equalsIgnoreCase ("dlive") ? 1 : p[3].trim().equalsIgnoreCase ("sq") ? 2 : 0;
+                    np.console = (int) deskType;
                     np.osc = false;
-                    np.tcp = true;
-                    np.midiChannel = np.console == 0 ? 12 : 1;
-                    if (p.size() >= 5 && p[4].trim().isNotEmpty())
-                        np.midiChannel = juce::jlimit (1, avantisMaxBaseChannel (avantisConsoleFromInt (np.console)), p[4].trim().getIntValue());
+                    np.tcp = ! avantisIsUdp (deskType); // M32 und DM7 sprechen OSC über UDP, alle anderen TCP
+                    np.midiChannel = deskType == AvantisConsole::Avantis ? 12 : 1;
+                    if (avantisIsAH (deskType) && p.size() >= 5 && p[4].trim().isNotEmpty())
+                        np.midiChannel = juce::jlimit (1, avantisMaxBaseChannel (deskType), p[4].trim().getIntValue());
                 }
                 for (auto& o : old) if (o.name == np.name) np.enabled = o.enabled; // Ein/Aus bleibt erhalten
                 list.push_back (np);

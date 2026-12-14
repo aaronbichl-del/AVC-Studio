@@ -1125,7 +1125,7 @@ bool Workspace::fromJsonImpl (const std::string& text, std::string& error)
         n.tcp = get (nj, "tcp", false);
         n.enabled = get (nj, "enabled", true);
         n.avantis = get (nj, "avantis", false);
-        n.console = std::clamp (get (nj, "console", 0), 0, 2);
+        n.console = std::clamp (get (nj, "console", 0), 0, 6);
         n.midiChannel = std::clamp (get (nj, "midiChannel", 12), 1, 16);
         s.networkPatches.push_back (n);
     }

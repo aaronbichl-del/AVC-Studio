@@ -382,7 +382,7 @@ private:
             const auto label = u8 (p.name) + " (" + u8 (p.host) + ":" + juce::String (p.port) + ")";
             if (! p.enabled) { info.add (label + tr (" – abgeschaltet")); continue; }
             if (p.host.empty()) { bad.add (label + tr (" – keine Adresse")); continue; }
-            if (p.tcp || p.avantis)
+            if (p.tcp)
             {
                 juce::StreamingSocket s;
                 if (s.connect (u8 (p.host), p.port, 1500)) ok.add (label + tr (" verbunden"));

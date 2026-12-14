@@ -73,3 +73,7 @@
 ## Protokolltabellen: Hexwerte nicht „umrechnen“ (14.12.2026)
 - Fehler beinahe: Softkey-Noten stehen im SQ-Protokoll schon in Hex („30“ = 0x30); eine Zwischenantwort rechnete sie fälschlich als Dezimal um (0x1E). Die Beispielzeile des Dokuments (`94 36 7F` = Softkey 7) deckte es auf.
 - Regel: Neue Pult-Befehle nur bauen, wenn das Protokolldokument sie zeigt; Tabellenformeln an mindestens einem Beispiel des Dokuments gegenprüfen und das im Test festhalten.
+
+## Pulte mit anderen Übertragungsarten
+- Bevor ein Test „Verbindung“ meldet: UDP-Pulte (M32, DM7) dürfen nicht per TCP geprüft werden. Die Übertragungsart hängt am Pultstyp, nicht nur am Häkchen „Pult“.
+- Zahlen aus Protokoll-Dokumenten (Ports, Befehlspfade) nur als belegt einbauen, wenn eine Quelle sie nennt; sonst im Text als ungeprüft kennzeichnen.

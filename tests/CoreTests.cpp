@@ -2443,3 +2443,82 @@ TEST_CASE ("Pulte: Sends, Panorama und Softkeys")
     CHECK (pn->percent == 25);
     CHECK (avantisPanText (*pn, sq) == "/pan eingang 3 25");
 }
+
+TEST_CASE ("Pulte: Midas M32 und Yamaha CL, TF, DM7")
+{
+    using namespace avc;
+    auto str = [] (const std::vector<std::uint8_t>& b) { return std::string (b.begin(), b.end()); };
+    auto has = [] (const std::vector<std::uint8_t>& b, const std::string& s) { return std::string (b.begin(), b.end()).find (s) != std::string::npos; };
+
+    // Bezeichner, Ports, Übertragungsart
+    AvantisConsole c {};
+    CHECK (avantisConsoleFromKey ("dm7", c));
+    CHECK (c == AvantisConsole::DM7);
+    CHECK (avantisConsoleFromKey ("midas", c));
+    CHECK (c == AvantisConsole::M32);
+    CHECK (! avantisConsoleFromKey ("unbekannt", c));
+    CHECK (avantisDefaultPort (AvantisConsole::M32) == 10023);
+    CHECK (avantisDefaultPort (AvantisConsole::DM7) == 49900);
+    CHECK (avantisDefaultPort (AvantisConsole::YamahaCL) == 49280);
+    CHECK (avantisIsUdp (AvantisConsole::M32));
+    CHECK (! avantisIsUdp (AvantisConsole::YamahaTF));
+
+    // Yamaha CL/TF: Textbefehle, Zähler ab 0
+    auto m = avantisBytes ("/mute eingang 1 an", 1, AvantisConsole::YamahaCL);
+    CHECK (str (m) == "set MIXER:Current/InCh/Fader/On 0 0 0\n");
+    auto f = avantisBytes ("/fader eingang 5 -10", 1, AvantisConsole::YamahaTF);
+    CHECK (str (f) == "set MIXER:Current/InCh/Fader/Level 4 0 -1000\n");
+    auto fi = avantisBytes ("/fader eingang 5 -inf", 1, AvantisConsole::YamahaCL);
+    CHECK (str (fi) == "set MIXER:Current/InCh/Fader/Level 4 0 -32768\n");
+    CHECK (str (avantisBytes ("/scene 7", 1, AvantisConsole::YamahaCL)) == "ssrecall_ex MIXER:Lib/Scene 7\n");
+    CHECK (str (avantisBytes ("/scene 7", 1, AvantisConsole::YamahaTF)) == "ssrecall_ex scene_a 7\n");
+    CHECK (avantisBytes ("/scene 100", 1, AvantisConsole::YamahaTF).empty());
+    CHECK (avantisBytes ("/mute eingang 65", 1, AvantisConsole::YamahaCL).empty());
+    CHECK (avantisBytes ("/mute dca 1 an", 1, AvantisConsole::YamahaCL).empty());
+
+    // Yamaha DM7: OSC über UDP, Zähler ab 1 im Pfad
+    auto d1 = avantisBytes ("/fader eingang 61 -20", 1, AvantisConsole::DM7);
+    CHECK (has (d1, "/yosc:req/set/MIXER:Current/InCh/Fader/Level/61"));
+    OscMessage om;
+    auto dec = [&om] (const std::vector<std::uint8_t>& b) { std::vector<OscMessage> v; bool ok = decodeOsc (b.data(), b.size(), v) && v.size() == 1; if (ok) om = v[0]; return ok; };
+    CHECK (dec (d1));
+    CHECK (om.args.size() == 1);
+    CHECK (om.args[0].i == -2000);
+    auto d2 = avantisBytes ("/mute mix 3 an", 1, AvantisConsole::DM7);
+    CHECK (has (d2, "/yosc:req/set/MIXER:Current/Mix/Fader/On/3"));
+    auto d3 = avantisBytes ("/mute mutegruppe 2 an", 1, AvantisConsole::DM7);
+    CHECK (has (d3, "MuteGrpCtrl/On/2"));
+    auto d4 = avantisBytes ("/scene 12", 1, AvantisConsole::DM7);
+    CHECK (has (d4, "/yosc:req/ssrecallt_ex"));
+    CHECK (has (d4, "scene_a"));
+    CHECK (has (d4, "12.00"));
+    auto d5 = avantisBytes ("/send eingang 4 mix 2 -6", 1, AvantisConsole::DM7);
+    CHECK (has (d5, "/yosc:req/set/MIXER:Current/InCh/ToMix/Level/4/2"));
+    auto d6 = avantisBytes ("/pan eingang 3 100", 1, AvantisConsole::DM7);
+    CHECK (has (d6, "InCh/ToSt/Pan/3"));
+
+    // Midas M32: OSC über UDP, Zähler mit zwei Stellen, Mute „on“ = 0
+    auto x1 = avantisBytes ("/mute eingang 5 an", 1, AvantisConsole::M32);
+    CHECK (has (x1, "/ch/05/mix/on"));
+    CHECK (dec (x1));
+    CHECK (om.args[0].i == 0);
+    auto x2 = avantisBytes ("/fader eingang 1 0", 1, AvantisConsole::M32);
+    CHECK (dec (x2));
+    CHECK (om.args[0].f == doctest::Approx (0.75f));   // 0 dB = 0,75
+    auto x3 = avantisBytes ("/fader eingang 1 -10", 1, AvantisConsole::M32);
+    CHECK (dec (x3));
+    CHECK (om.args[0].f == doctest::Approx (0.5f));
+    auto x4 = avantisBytes ("/fader bus 3 -inf", 1, AvantisConsole::M32);
+    CHECK (has (x4, "/bus/03/mix/fader"));
+    CHECK (dec (x4));
+    CHECK (om.args[0].f == 0.0f);
+    auto x5 = avantisBytes ("/send eingang 2 bus 7 -10", 1, AvantisConsole::M32);
+    CHECK (has (x5, "/ch/02/mix/07/level"));
+    auto x6 = avantisBytes ("/pan eingang 2 mitte", 1, AvantisConsole::M32);
+    CHECK (has (x6, "/ch/02/mix/pan"));
+    CHECK (dec (x6));
+    CHECK (om.args[0].f == doctest::Approx (0.5f));
+    CHECK (has (avantisBytes ("/mute dca 3 an", 1, AvantisConsole::M32), "/dca/3/on"));
+    CHECK (avantisBytes ("/scene 3", 1, AvantisConsole::M32).empty());
+    CHECK (avantisBytes ("/mute eingang 33 an", 1, AvantisConsole::M32).empty());
+}
