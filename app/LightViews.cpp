@@ -108,9 +108,19 @@ void LightDashboard::rebuild ()
 void LightDashboard::timerCallback ()
 {
     pollCapture();
+    const bool previewing = controller.lightAuditionActive();
     for (auto& s : strips)
+    {
         if (! s.slider->isMouseButtonDown())
             s.slider->setValue (std::round (controller.dmx().levelOf (s.fixture, s.param)), juce::dontSendNotification);
+        // Licht-Vorhören: berechnete Werte des Cues unter dem Namen zeigen (es geht nichts ans Netzwerk)
+        const juce::String text = previewing ? s.label + "\n" + juce::String::fromUTF8 ("\xe2\x86\x92 ") + juce::String ((int) std::round (controller.previewDmx().levelOf (s.fixture, s.param))) + " %" : s.label;
+        if (s.name->getText() != text)
+        {
+            s.name->setText (text, juce::dontSendNotification);
+            s.name->setColour (juce::Label::textColourId, previewing ? colours::accent : colours::textDim);
+        }
+    }
 }
 
 void LightDashboard::storeAsCue ()
@@ -239,8 +249,8 @@ void LightDashboard::resized ()
     content.setSize (std::max (r.getWidth(), (int) strips.size() * w), r.getHeight() - 12);
     for (size_t i = 0; i < strips.size(); ++i)
     {
-        strips[i].name->setBounds ((int) i * w, 0, w, 32);
-        strips[i].slider->setBounds ((int) i * w + 6, 34, w - 12, content.getHeight() - 34);
+        strips[i].name->setBounds ((int) i * w, 0, w, 48);
+        strips[i].slider->setBounds ((int) i * w + 6, 50, w - 12, content.getHeight() - 50);
     }
 }
 

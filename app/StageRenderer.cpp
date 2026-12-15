@@ -882,7 +882,12 @@ bool StageManager::checkDisplays ()
 void StageManager::configure (const std::vector<avc::VideoStage>& s)
 {
     stages = s;
-    engine.setStages (s);
+    avc::VideoStage audition; // ohne Ausgänge: nur der Vorschau-Monitor kann sie zeigen
+    audition.id = avc::kAuditionStageId;
+    audition.name = "Vorhören";
+    audition.outputs.clear();
+    stages.push_back (audition);
+    engine.setStages (stages);
     displaySignature = displaySignatureNow();
     rebuild();
 }

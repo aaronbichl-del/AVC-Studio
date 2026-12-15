@@ -123,6 +123,7 @@ ShowController::ShowController()
     showControl = std::make_unique<ShowControl> (*this, engineClock);
     appHost->setShowControl (showControl.get());
     appHost->setDmx (&dmxEngine);
+    appHost->setPreviewDmx (&previewDmxEngine);
 
     audioEngine.prepare (48000.0, 4096);
     extraDevices = std::make_unique<ExtraAudioDevices> (audioEngine, [this] (const juce::String& t) { log (t); });
@@ -286,7 +287,7 @@ void ShowController::applyPatchesAndStages (bool onlyChanged)
             if (stageManager != nullptr)
                 stageManager->configure (ws.settings.stages);
         }
-        if (changed (2)) dmxEngine.configure (ws.settings.light);
+        if (changed (2)) { dmxEngine.configure (ws.settings.light); previewDmxEngine.configure (ws.settings.light); }
         if (showControl != nullptr && (changed (3) || changed (4)))
             showControl->configure (ws.settings, changed (4)); // nur Netzwerk-Ziele: MIDI bleibt offen
         appliedSettings = next;
@@ -1087,16 +1088,27 @@ void ShowController::audition (const CueId& id)
     Guard g (lock);
     stopAudition();
     Cue* c = ws.find (id);
-    if (c == nullptr || c->type != CueType::Audio) return;
+    if (c == nullptr) return;
+    const bool isVideo = c->type == CueType::Video || c->type == CueType::Text || c->type == CueType::Camera;
+    if (c->type != CueType::Audio && c->type != CueType::Light && ! isVideo) return;
     static InstanceId counter = 0;
     auditionId = (InstanceId) 1 << 62 | ++counter;
+    auditionKind = isVideo ? CueType::Video : c->type;
     appHost->audition (auditionId, *c, now());
 }
 
 void ShowController::stopAudition ()
 {
     if (auditionId != 0)
+    {
         audioEngine.stop (auditionId, now());
+        if (auditionKind == CueType::Video) videoEngine.stop (auditionId, now());
+        if (auditionKind == CueType::Light)
+        {
+            previewDmxEngine.stop (auditionId, now());
+            previewDmxEngine.blackout (now(), 0.0);
+        }
+    }
     auditionId = 0;
 }
 

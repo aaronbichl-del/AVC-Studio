@@ -56,6 +56,10 @@ public:
     media::VideoEngine& video () { return videoEngine; }
     media::StageManager& stages () { return *stageManager; }
     media::DmxEngine& dmx () { return dmxEngine; }
+    media::DmxEngine& previewDmx () { return previewDmxEngine; }
+    // Läuft gerade ein Vorhören von Video/Text/Kamera bzw. Licht? (für die Vorschau-Ansichten)
+    bool videoAuditionActive () const { return auditionId != 0 && auditionKind == CueType::Video; }
+    bool lightAuditionActive () const { return auditionId != 0 && auditionKind == CueType::Light; }
     ShowControl& control () { return *showControl; }
     PluginLibrary& plugins () { return *pluginLibrary; }
     // Effektketten (Cue-Effekte und Geräteausgänge) neu aufbauen – asynchron im Nachrichtenthread
@@ -208,6 +212,7 @@ private:
     media::AudioEngine audioEngine;
     media::VideoEngine videoEngine { &engineClock };
     media::DmxEngine dmxEngine { &engineClock };
+    media::DmxEngine previewDmxEngine { &engineClock, false }; // Licht-Vorhören: rechnet nur, sendet nichts
     std::unique_ptr<AppHost> appHost;
     std::unique_ptr<Engine> cueEngine;
     std::unique_ptr<media::StageManager> stageManager;
@@ -268,6 +273,7 @@ private:
     juce::uint32 lastEditTime = 0;
     juce::uint32 lastAutosave = 0;
     InstanceId auditionId = 0;
+    CueType auditionKind = CueType::Audio;
     bool recording = false;
     std::vector<RecordedStart> recorded;
     double lastWallClock = -1.0;

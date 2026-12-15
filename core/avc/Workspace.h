@@ -57,6 +57,9 @@ struct StageOutput
 };
 
 // Video-Stage: virtuelle Bühne mit fester Pixelgröße, ausgegeben auf Bildschirme
+// Unsichtbare Stage nur für das Vorhören (Vorschau in der Seitenleiste, nie auf einer Ausgabe)
+inline constexpr const char* kAuditionStageId = "__vorhoeren__";
+
 struct VideoStage
 {
     std::string id = makeId();

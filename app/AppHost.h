@@ -42,12 +42,13 @@ public:
 
     void setShowControl (ShowControl* sc) { control = sc; }
     void setDmx (media::DmxEngine* d) { dmx = d; }
+    void setPreviewDmx (media::DmxEngine* d) { previewDmx = d; }
 
     // Effektketten je Audio-Cue (frei = nur hier gehalten); unter modelLock vom Nachrichtenthread gesetzt
     std::map<CueId, std::vector<std::shared_ptr<PluginChain>>> effectPool;
     std::function<void (const juce::String&)> log;
 
-    // Vorhören eines Audio-Cues über den Vorhör-Patch (ohne Playhead/Engine)
+    // Vorhören/Vorschau ohne Playhead/Engine: Audio über den Vorhör-Patch, Video/Text/Kamera in der Vorschau-Stage, Licht in der Vorschau-Engine
     void audition (InstanceId id, const Cue& c, double atTime);
 
     // Mediendaten (Kopfdaten) holen; Ergebnis wird je Datei und Änderungszeit zwischengespeichert
@@ -69,6 +70,7 @@ private:
     media::VideoEngine& video;
     ShowControl* control = nullptr;
     media::DmxEngine* dmx = nullptr;
+    media::DmxEngine* previewDmx = nullptr; // Licht-Vorschau ohne Netzwerkausgabe
 
     struct ProbeEntry
     {

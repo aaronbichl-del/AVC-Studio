@@ -331,6 +331,28 @@ void AppHost::fire (const Cue& c, double atTime)
 
 void AppHost::audition (InstanceId id, const Cue& c, double atTime)
 {
+    if (c.type == CueType::Light)
+    {
+        if (previewDmx != nullptr) previewDmx->start (id, c, atTime);
+        return;
+    }
+    if (c.type == CueType::Video || c.type == CueType::Text || c.type == CueType::Camera)
+    {
+        auto copy = c.clone (false);
+        copy->video.stage = kAuditionStageId;
+        copy->text.stage = kAuditionStageId;
+        video.start (id, *copy, atTime, 0.0);
+        if (videoHasAudio (*copy))
+        {
+            auto s = audioSetup (*copy);
+            if (! ws.settings.auditionPatch.empty())
+                s.patch = ws.settings.auditionPatch;
+            s.data = files.get (copy->video.file);
+            if (s.data != nullptr)
+                audio.start (id, s, atTime, 0.0);
+        }
+        return;
+    }
     if (c.type != CueType::Audio) return;
     auto s = audioSetup (c);
     if (! ws.settings.auditionPatch.empty())

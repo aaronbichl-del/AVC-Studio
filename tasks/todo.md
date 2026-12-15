@@ -416,7 +416,7 @@ Offen, in dieser Reihenfolge:
 - [ ] Timecode: Verhalten bei Verlust einstellbar (Cues stoppen), Nachlauf für weitere Cue-Typen
 - [x] Mehrere Zugangscodes mit Rollen (ansehen, steuern, bearbeiten) für die Fernbedienung (Einstellungen → Show Control → „Weitere Zugangscodes“, z. B. `1111=ansehen, 2222=steuern`); per HTTP geprüft
 - [ ] Rollen/Kennwort für OSC (bleibt ohne Kennwort), HTTPS
-- [ ] Vorhören (Audition) für Video und Licht, Licht-Dashboard mit Vorschau
+- [x] Vorhören (Taste V) für Video, Text, Kamera und Licht: Bild in der Video-Vorschau (unsichtbare Vorhör-Stage, nie auf einer Ausgabe), Ton über den Vorhör-Patch, Licht in eigener Vorschau-Engine ohne Netzwerkausgabe (Werte im Licht-Dashboard); per Screenshot geprüft
 - [ ] Mehrere Video-Effekte je Cue (Weichzeichner, Chroma-Key …), weitere Mischmodi
 - [ ] Skripting erweitern (Cue-Eigenschaften lesen und setzen, Cues anlegen)
 - [ ] OSC-Wörterbuch vervollständigen (`/new`, `/delete_id`, `/move`, `/select`, `/cue/selected`, `/cue/active`, Farbe, Weiterlaufen, Ziel …)

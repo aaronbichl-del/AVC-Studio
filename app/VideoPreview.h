@@ -31,7 +31,7 @@ private:
     juce::ComboBox stagePick;
     std::unique_ptr<juce::Component> monitor;
     std::vector<std::string> stageIds;
-    std::string currentId, signature;
+    std::string currentId, signature, savedId; // savedId: Stage vor dem Vorhören
     int stageW = 16, stageH = 9;
     juce::Rectangle<int> imageArea;
 };

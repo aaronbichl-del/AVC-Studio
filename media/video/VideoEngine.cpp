@@ -143,7 +143,11 @@ void VideoEngine::setStages (const std::vector<avc::VideoStage>& s)
 std::string VideoEngine::resolveStage (const std::string& id) const
 {
     if (id.empty())
-        return stages.empty() ? std::string {} : stages.front().id;
+    {
+        for (auto& s : stages)
+            if (s.id != avc::kAuditionStageId) return s.id; // die Vorhör-Stage ist nie die Vorgabe
+        return {};
+    }
     for (auto& s : stages)
         if (s.id == id) return id;
     return {};

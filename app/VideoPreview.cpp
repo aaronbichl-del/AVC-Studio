@@ -47,6 +47,19 @@ int VideoPreviewPanel::preferredHeight (int width) const
 
 void VideoPreviewPanel::timerCallback ()
 {
+    // Vorhören: Vorschau zeigt die unsichtbare Vorhör-Stage, danach wieder die gewählte Stage
+    const bool auditioning = controller.videoAuditionActive();
+    if (auditioning && currentId != avc::kAuditionStageId)
+    {
+        savedId = currentId;
+        currentId = avc::kAuditionStageId;
+        rebuild();
+    }
+    else if (! auditioning && currentId == avc::kAuditionStageId)
+    {
+        currentId = savedId;
+        rebuild();
+    }
     const auto sig = stageSignature();
     if (sig != signature || (monitor == nullptr && ! currentId.empty() && isShowing()))
     {
@@ -61,7 +74,7 @@ void VideoPreviewPanel::timerCallback ()
                 stagePick.addItem (juce::String::fromUTF8 (st.name.c_str()), (int) stageIds.size());
             }
         }
-        if (std::find (stageIds.begin(), stageIds.end(), currentId) == stageIds.end())
+        if (currentId != avc::kAuditionStageId && std::find (stageIds.begin(), stageIds.end(), currentId) == stageIds.end())
             currentId = stageIds.empty() ? std::string() : stageIds.front();
         for (size_t i = 0; i < stageIds.size(); ++i)
             if (stageIds[i] == currentId) stagePick.setSelectedItemIndex ((int) i, juce::dontSendNotification);
