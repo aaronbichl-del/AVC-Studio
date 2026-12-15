@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 #pragma once
 
+#include <avc/Access.h>
 #include <avc/Osc.h>
 
 #include <juce_core/juce_core.h>
@@ -42,6 +43,8 @@ private:
     void run () override;
     void send (const juce::String& ip, int port, const OscMessage& m);
     void reply (const juce::String& ip, int port, const std::string& address, const std::string& status, const std::string& dataJson);
+    bool hasPasscode ();
+    AccessRole roleFor (const std::string& given);
     bool handleCue (const std::vector<juce::String>& parts, const OscMessage& m, std::string& data, std::string& status);
 
     struct Client
@@ -51,6 +54,7 @@ private:
         juce::uint32 lastSeen = 0;
         bool alwaysReply = false;
         bool listening = false;
+        int role = -2;             // AccessRole; -2 = noch nicht bestimmt (offene Show: bearbeiten, sonst nach /connect)
     };
     Client& client (const juce::String& ip, int port);
 

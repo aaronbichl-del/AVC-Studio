@@ -51,6 +51,7 @@ namespace
             { "type", enumName (cue.type) },
             { "notes", cue.notes },
             { "colorName", colorName (cue.color) },
+            { "continueMode", cue.continueMode == ContinueMode::None ? 0 : cue.continueMode == ContinueMode::AutoContinue ? 1 : 2 },
             { "flagged", cue.flagged },
             { "armed", cue.armed },
             { "status", statusName (st) },
@@ -83,6 +84,12 @@ CueId findCue (ShowController& c, const std::string& d)
     ShowController::Guard g (c.modelLock());
     auto& w = c.workspace();
     if (d == "playhead") return c.engine().playhead (c.mainListId());
+    if (d == "selected") return w.find (c.selectedCueId) != nullptr ? c.selectedCueId : CueId {};
+    if (d == "active")
+    {
+        const auto run = c.engine().running (c.now());
+        return run.empty() ? CueId {} : CueId (run.front().cue); // der am längsten laufende Cue
+    }
     if (const Cue* x = w.find (d)) return x->id;
     if (const Cue* x = w.findByNumber (d)) return x->id;
     return {};

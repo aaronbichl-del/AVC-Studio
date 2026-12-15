@@ -3,9 +3,13 @@
 #include "OscServer.h"
 
 #include "RemoteApi.h"
+#include <avc/CueEdit.h>
 #include <avc/CueProperties.h>
 #include "ShowController.h"
 
+#include <avc/Access.h>
+
+#include <algorithm>
 #include <cmath>
 
 namespace avc::app
@@ -137,6 +141,33 @@ void OscServer::handle (const OscMessage& m, const juce::String& ip, int port)
     std::string data, status = "ok";
     bool isQuery = false, known = true;
 
+    // Zugriffsrolle: ohne Kennwort darf jeder alles; sonst zählt die Rolle aus /connect
+    if (cl.role == -2) cl.role = hasPasscode() ? (int) AccessRole::None : (int) AccessRole::Edit;
+    {
+        static const std::set<std::string> open { "version", "workspaces", "thump", "connect", "disconnect", "alwaysReply", "listen", "ignore" };
+        static const std::set<std::string> controlCmds { "go", "stop", "hardStop", "hardstop", "panic", "panicInTime", "pause", "resume", "reset", "select", "select_id" };
+        static const std::set<std::string> controlActs { "start", "go", "stop", "hardStop", "hardstop", "pause", "resume", "togglePause", "nextSlice", "previousSlice", "sliceJump", "panic", "reset", "load", "loadAt", "preview", "audition" };
+        AccessRole need = AccessRole::View;
+        if (open.count (cmd.toStdString()) != 0 || (cmd == "avc" && parts.size() >= 2 && parts[1] == "heartbeat")) need = AccessRole::None;
+        else if (controlCmds.count (cmd.toStdString()) != 0) need = AccessRole::Control;
+        else if (cmd == "new" || cmd == "delete" || cmd == "delete_id" || cmd == "move" || cmd == "undo" || cmd == "redo" || cmd == "save" || cmd == "networkPatch"
+                 || (cmd == "showMode" && ! m.args.empty()))
+            need = AccessRole::Edit;
+        else if (cmd == "playhead" || cmd == "playbackPosition") need = (parts.size() >= 2 || ! m.args.empty()) ? AccessRole::Control : AccessRole::View;
+        else if (cmd == "cue" || cmd == "cue_id")
+        {
+            if (parts.size() >= 3 && controlActs.count (parts[2].toStdString()) != 0) need = AccessRole::Control;
+            else if (parts.size() >= 3 && (! m.args.empty() || parts[2] == "delete")) need = AccessRole::Edit;
+        }
+        else if (cmd != "cueLists" && cmd != "runningCues" && cmd != "runningOrPausedCues" && cmd != "showMode")
+            need = AccessRole::Control; // OSC-Auslöser je Cue
+        if (need != AccessRole::None && ! accessRoleAllows ((AccessRole) cl.role, need))
+        {
+            reply (ip, port, m.address, cl.role == (int) AccessRole::None ? "badpass" : "denied", {});
+            return;
+        }
+    }
+
     if (cmd == "go") controller.go (controller.mainListId());
     else if (cmd == "stop" || cmd == "hardStop" || cmd == "hardstop") controller.stopAll();
     else if (cmd == "panic" || cmd == "panicInTime") controller.panic();
@@ -149,9 +180,17 @@ void OscServer::handle (const OscMessage& m, const juce::String& ip, int port)
     else if (cmd == "workspaces")
     {
         isQuery = true;
-        data = nlohmann::json::array ({ { { "uniqueID", remote::workspaceId (controller) }, { "displayName", remote::workspaceId (controller) }, { "hasPasscode", false } } }).dump();
+        data = nlohmann::json::array ({ { { "uniqueID", remote::workspaceId (controller) }, { "displayName", remote::workspaceId (controller) }, { "hasPasscode", hasPasscode() } } }).dump();
     }
-    else if (cmd == "connect" || cmd == "disconnect") isQuery = true;
+    else if (cmd == "connect")
+    {
+        // QLab: /connect/<workspace> [Kennwort]; falsches Kennwort → Status „badpass“
+        isQuery = true;
+        const auto role = roleFor (m.args.empty() ? std::string() : m.args[0].asString());
+        if (role == AccessRole::None) status = "badpass";
+        else cl.role = (int) role;
+    }
+    else if (cmd == "disconnect") { isQuery = true; cl.role = hasPasscode() ? (int) AccessRole::None : (int) AccessRole::Edit; }
     else if (cmd == "alwaysReply") cl.alwaysReply = m.args.empty() || m.args[0].asNumber() != 0.0;
     else if (cmd == "listen") { cl.listening = true; isQuery = true; }
     else if (cmd == "ignore") { cl.listening = false; isQuery = true; }
@@ -198,7 +237,88 @@ void OscServer::handle (const OscMessage& m, const juce::String& ip, int port)
                 if (n.id == key || u8 (n.name).equalsIgnoreCase (parts[1])) { data = n.enabled ? "1" : "0"; status = "ok"; }
         }
     }
-    else if (cmd == "select" && parts.size() >= 2) isQuery = false; // Auswahl ist Sache der Oberfläche
+    else if ((cmd == "select" || cmd == "select_id") && parts.size() >= 2)
+    {
+        // Auswahl der Oberfläche setzen: /select/<Nr> | next | previous, /select_id/<Kennung>
+        CueId target;
+        {
+            ShowController::Guard g (controller.modelLock());
+            auto& w = controller.workspace();
+            const auto key = parts[1].toStdString();
+            if (cmd == "select_id") { if (w.find (key) != nullptr) target = key; }
+            else if (key == "next" || key == "previous")
+            {
+                const Cue* cur = w.find (controller.selectedCueId);
+                if (cur != nullptr && cur->parent != nullptr)
+                {
+                    const int i = cur->indexInParent() + (key == "next" ? 1 : -1);
+                    if (i >= 0 && i < (int) cur->parent->children.size()) target = cur->parent->children[(size_t) i]->id;
+                }
+                else if (! w.lists.empty() && ! w.lists.front()->children.empty())
+                    target = w.lists.front()->children.front()->id;
+            }
+            else if (const Cue* c = w.findByNumber (key)) target = c->id;
+        }
+        if (target.empty() || ! controller.onSelectRequest) status = "error";
+        else controller.onSelectRequest (target);
+    }
+    else if (cmd == "new")
+    {
+        // /new <Typ> (oder /new/<Typ>): Cue hinter der Auswahl anlegen; Antwort: Kennung des neuen Cues
+        const std::string typeName = ! m.args.empty() ? m.args[0].asString() : (parts.size() >= 2 ? parts[1].toStdString() : std::string());
+        CueType type;
+        isQuery = true;
+        if (controller.showMode) status = "denied";
+        else if (! parseEnum (typeName, type) || type == CueType::CueList || type == CueType::CueCart || ! controller.onNewCueRequest) status = "error";
+        else
+        {
+            std::set<CueId> before;
+            { ShowController::Guard g (controller.modelLock()); controller.workspace().forEach ([&] (Cue& c) { before.insert (c.id); }); }
+            controller.onNewCueRequest (type);
+            ShowController::Guard g (controller.modelLock());
+            controller.workspace().forEach ([&] (Cue& c) { if (before.count (c.id) == 0) data = nlohmann::json (c.id).dump(); });
+            if (data.empty()) status = "error";
+        }
+    }
+    else if (cmd == "delete" || cmd == "delete_id")
+    {
+        if (parts.size() < 2 || controller.showMode) status = controller.showMode ? "denied" : "error";
+        else
+        {
+            const CueId id = cmd == "delete_id" ? CueId (parts[1].toStdString()) : remote::findCue (controller, parts[1].toStdString());
+            bool ok = false;
+            controller.edit (u8 ("OSC: Cue löschen"), [&] (Workspace& w)
+            {
+                Cue* c = w.find (id);
+                if (c != nullptr && c->parent != nullptr) { c->parent->removeChild (c); ok = true; }
+            });
+            if (! ok) status = "error";
+        }
+    }
+    else if (cmd == "move" && parts.size() >= 2)
+    {
+        // /move/<Nr> <neuer Index ab 0> [<Kennung der Ziel-Gruppe oder -Liste>]
+        const CueId id = remote::findCue (controller, parts[1].toStdString());
+        bool ok = false;
+        if (! m.args.empty() && ! controller.showMode)
+            controller.edit (u8 ("OSC: Cue verschieben"), [&] (Workspace& w)
+            {
+                Cue* c = w.find (id);
+                Cue* dest = m.args.size() >= 2 ? w.find (m.args[1].asString()) : (c != nullptr ? c->parent : nullptr);
+                if (c == nullptr || dest == nullptr || c->parent == nullptr) return;
+                for (const Cue* p = dest; p != nullptr; p = p->parent) if (p == c) return; // nicht in sich selbst
+                auto taken = c->parent->removeChild (c);
+                const int n = (int) dest->children.size();
+                dest->addChild (std::move (taken), std::clamp ((int) m.args[0].asNumber(), 0, n));
+                ok = true;
+            });
+        if (! ok) status = "error";
+    }
+    else if (cmd == "showMode")
+    {
+        if (! m.args.empty()) controller.showMode = m.args[0].asNumber() != 0.0;
+        else { isQuery = true; data = controller.showMode ? "1" : "0"; }
+    }
     else if ((cmd == "cue" || cmd == "cue_id") && parts.size() >= 2) isQuery = handleCue (parts, m, data, status);
     else if (cmd == "undo") { if (! controller.undo()) status = "error"; }
     else if (cmd == "redo") { if (! controller.redo()) status = "error"; }
@@ -223,6 +343,21 @@ void OscServer::handle (const OscMessage& m, const juce::String& ip, int port)
     if (isQuery || cl.alwaysReply || ! known)
         reply (ip, port, m.address, status, data);
     controller.sendChangeMessage();
+}
+
+bool OscServer::hasPasscode ()
+{
+    ShowController::Guard g (controller.modelLock());
+    const auto& s = controller.workspace().settings.control;
+    if (s.backupEnabled && s.backupReceive) return false; // Backup-Rechner nimmt die gespiegelten Befehle des Hauptrechners ohne Kennwort an
+    return ! s.remotePin.empty() || ! s.accessCodes.empty();
+}
+
+AccessRole OscServer::roleFor (const std::string& given)
+{
+    ShowController::Guard g (controller.modelLock());
+    const auto& s = controller.workspace().settings.control;
+    return accessRoleFor (given, s.remotePin, s.accessCodes);
 }
 
 bool OscServer::handleCue (const std::vector<juce::String>& parts, const OscMessage& m, std::string& data, std::string& status)
@@ -302,6 +437,7 @@ bool OscServer::handleCue (const std::vector<juce::String>& parts, const OscMess
         if (prop == "children" || prop == "cues") data = j.value ("cues", nlohmann::json::array()).dump();
         else if (prop == "valuesForKeys") data = j.dump();
         else if (j.contains (prop)) data = j[prop].dump();
+        else if (prop == "continueMode" && j.contains ("continue")) data = nlohmann::json (j["continue"] == "autoContinue" ? 1 : j["continue"] == "autoFollow" ? 2 : 0).dump();
         else if (prop == "displayName") data = j["name"].dump();
         else status = "error";
         return true;
@@ -320,6 +456,22 @@ bool OscServer::handleCue (const std::vector<juce::String>& parts, const OscMess
         else if (prop == "flagged") c->flagged = a.asNumber() != 0.0;
         else if (prop == "preWait") c->preWait = std::max (0.0, a.asNumber());
         else if (prop == "postWait") c->postWait = std::max (0.0, a.asNumber());
+        else if (prop == "colorName" || prop == "color")
+        {
+            std::string err;
+            ok = applyCueEdit (w, *c, { { "color", a.asString() } }, err);
+        }
+        else if (prop == "continueMode")
+        {
+            const int n = (int) a.asNumber();
+            if (n < 0 || n > 2) ok = false;
+            else c->continueMode = n == 0 ? ContinueMode::None : n == 1 ? ContinueMode::AutoContinue : ContinueMode::AutoFollow;
+        }
+        else if (prop == "cueTargetNumber" || prop == "cueTargetID")
+        {
+            const Cue* t = prop == "cueTargetID" ? w.find (a.asString()) : w.findByNumber (a.asString());
+            if (t != nullptr) c->target = t->id; else ok = false;
+        }
         else ok = false;
     });
     if (! ok) status = "error";

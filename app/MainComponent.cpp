@@ -120,6 +120,17 @@ MainComponent::MainComponent (app::ShowController& c, juce::ApplicationCommandMa
                       "Kabel und Strom prüfen; das Gerät wird automatisch wieder geöffnet. Ein anderes Gerät kann in den Einstellungen gewählt werden."));
     };
     // Backup hat übernommen: unübersehbar melden; zurück in Bereitschaft nur bewusst
+    controller.onNewCueRequest = [this] (CueType t) { newCue (t); };
+    controller.onSelectRequest = [this] (const CueId& id)
+    {
+        {
+            app::ShowController::Guard g (controller.modelLock());
+            if (const Cue* c = controller.workspace().find (id))
+                if (const Cue* l = controller.workspace().listOf (c)) selection.list = l->id;
+        }
+        selection.setSingle (id);
+        controller.selectedCueId = id;
+    };
     controller.onBackupTakeover = [this]
     {
         auto* w = new juce::AlertWindow (tr ("BACKUP AKTIV"),
@@ -258,6 +269,9 @@ MainComponent::~MainComponent()
 {
     juce::Desktop::getInstance().removeGlobalMouseListener (&focusKeeper);
     keyInUse() = nullptr;
+    controller.onNewCueRequest = nullptr;
+    controller.onSelectRequest = nullptr;
+    controller.selectedCueId.clear();
     controller.removeChangeListener (this);
 }
 
@@ -469,6 +483,7 @@ void MainComponent::timerCallback ()
         const auto t = tr ("AVC Studio – ") + controller.title() + (controller.showMode ? tr ("  [SHOW-MODUS]") : juce::String());
         if (w->getName() != t) w->setName (t);
     }
+    controller.selectedCueId = selection.primary();
     outputsButton.setToggleState (controller.stages().areOutputsVisible(), juce::dontSendNotification);
     showModeButton.setToggleState (controller.showMode, juce::dontSendNotification);
     remoteButton.setToggleState (controller.control().remoteAddress().isNotEmpty(), juce::dontSendNotification);

@@ -57,6 +57,7 @@ und unterstützt ASIO-Audiogeräte.
 - MIDI-Auslöser je Cue, MSC-Empfang (GO, STOP, RESUME, RESET)
 - Timecode-Cues erzeugen MTC oder LTC (über einen Audio-Ausgang); empfangener MTC oder LTC (Geräteeingang) löst Cues zu festen Zeiten aus, Drop-Frame inklusive
 - OSC-Antworten und Abfragen wie QLab (`/reply`, `/cueLists`, `/runningCues`, `/listen`-Updates), MSC-Broadcast
+- OSC bearbeiten wie QLab: `/new`, `/delete_id`, `/move`, `/select`, `/cue/selected/…`, `/cue/active/…`, Farbe, Weiterlaufen, Ziel; mit Kennwort/Zugangscodes über `/connect/<Show> <Kennwort>` (Rollen ansehen, steuern, bearbeiten).
 - Übersteuerungen (MIDI, MSC, SysEx, Netzwerk, Timecode, Art-Net) und Timecode-Statusfenster
 - Fernbedienung im Browser (Tablet/Handy im selben Netz, optional mit Kennwort): GO, Stopp, Playhead und Cues bearbeiten (Name, Zeiten, Pegel, Geometrie …; im Show-Modus gesperrt)
 - Hardware-Test (Werkzeuge → Hardware-Test …): prüft Audio (mit Testton), MIDI, Netzwerk-Ziele, Avantis-Mute, Kameras, Bildschirme, Licht (Scheinwerfer an), Fernbedienung und Speicher; Bericht als Textdatei in Dokumente/AVC Studio/Testberichte mit Liste aller Fehler

@@ -166,6 +166,10 @@ public:
     BackupState backupState () const { return backupStateValue.load(); }
     void backupHeartbeat ();          // Lebenszeichen empfangen (OSC /avc/heartbeat)
     void backupBackToStandby ();      // nach einer Übernahme: wieder stumm mitlaufen
+    // Oberfläche: Auswahl und neue Cues auf Wunsch von außen (OSC /select, /new); selectedCueId pflegt die Oberfläche
+    std::function<void (CueType)> onNewCueRequest;
+    std::function<void (const CueId&)> onSelectRequest;
+    CueId selectedCueId;
     std::function<void()> onBackupTakeover; // Oberfläche: Warnung zeigen
 
     // ---- Protokoll (Statusfenster)
