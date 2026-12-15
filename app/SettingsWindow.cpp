@@ -817,6 +817,16 @@ namespace
                     change ("Kennwort der Fernbedienung", [pin] (ControlSettings& s) { s.remotePin = pin; });
                     return true;
                 }));
+            props.add (std::make_unique<TextProp> (tr ("Weitere Zugangscodes"),
+                [get] { return juce::String::fromUTF8 (accessCodesText (get().accessCodes).c_str()); },
+                [change] (const juce::String& t)
+                {
+                    std::string err;
+                    auto codes = parseAccessCodes (t.toStdString(), &err);
+                    if (! err.empty()) return false; // z. B. 1234=ansehen, 5678=steuern, 9999=bearbeiten
+                    change ("Zugangscodes", [codes] (ControlSettings& s) { s.accessCodes = codes; });
+                    return true;
+                }));
             auto addr = std::make_unique<juce::Label>();
             auto* addrRaw = addr.get();
             props.add (std::make_unique<CustomProp> (tr ("Adresse"), std::move (addr), 24, [this, addrRaw]

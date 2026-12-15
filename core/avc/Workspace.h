@@ -1,6 +1,7 @@
 // AVC Studio – Workspace: Cue-Listen, Einstellungen, Speichern/Laden
 // SPDX-License-Identifier: AGPL-3.0-or-later
 #pragma once
+#include "Access.h"
 
 #include "Cue.h"
 #include "Macro.h"
@@ -138,6 +139,7 @@ struct ControlSettings
     // Fernbedienung im Browser (lokales Netz)
     bool remoteEnabled = false;
     int remotePort = 8080;
+    std::vector<AccessCode> accessCodes; // weitere Zugangscodes mit Rolle (Ansehen, Steuern, Bearbeiten)
     std::string remotePin;         // leer = ohne Kennwort
     // Backup-Rechner: alle Bedienbefehle (GO mit Playhead, Stop, Pause …) per OSC spiegeln
     bool backupEnabled = false;

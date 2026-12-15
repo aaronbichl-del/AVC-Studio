@@ -7,6 +7,9 @@
 #include <atomic>
 #include <memory>
 #include <string>
+#include <vector>
+
+#include <avc/Access.h>
 
 namespace avc::app
 {
@@ -19,7 +22,7 @@ public:
     ~RemoteServer() override;
 
     // port 0 = aus; pin leer = ohne Kennwort
-    bool start (int port, const std::string& pin);
+    bool start (int port, const std::string& pin, const std::vector<AccessCode>& codes = {});
     void stop ();
     int port () const { return boundPort; }
     juce::String address () const; // z. B. http://192.168.1.20:8080 (die wahrscheinlichste)
@@ -35,5 +38,6 @@ private:
     std::unique_ptr<juce::StreamingSocket> listener;
     int boundPort = 0;
     std::string pin;
+    std::vector<AccessCode> codes;
 };
 } // namespace avc::app

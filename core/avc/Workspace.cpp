@@ -952,7 +952,7 @@ std::string Workspace::toJson (bool pretty) const
                                        { "timecode", ctl.timecodeEnabled }, { "timecodeChase", ctl.timecodeChase }, { "timecodeFreewheel", ctl.timecodeFreewheel }, { "ltcInput", ctl.ltcInput },
                                        { "ltcFormat", enumName (ctl.ltcFormat) }, { "mscBroadcast", ctl.mscBroadcast },
                                        { "mscBroadcastDevice", ctl.mscBroadcastDevice }, { "mscBroadcastFormat", ctl.mscBroadcastFormat },
-                                       { "remote", ctl.remoteEnabled }, { "remotePort", ctl.remotePort }, { "remotePin", ctl.remotePin },
+                                       { "remote", ctl.remoteEnabled }, { "remotePort", ctl.remotePort }, { "remotePin", ctl.remotePin }, { "accessCodes", accessCodesText (ctl.accessCodes) },
                                        { "backup", ctl.backupEnabled }, { "backupHost", ctl.backupHost }, { "backupPort", ctl.backupPort },
                                        { "backupSync", ctl.backupSync }, { "backupReceive", ctl.backupReceive },
                                        { "backupTakeover", ctl.backupTakeover }, { "backupTimeout", ctl.backupTimeout } } } } },
@@ -1241,6 +1241,7 @@ bool Workspace::fromJsonImpl (const std::string& text, std::string& error)
         s.control.remoteEnabled = get (cj, "remote", false);
         s.control.remotePort = std::clamp (get (cj, "remotePort", 8080), 1, 65535);
         s.control.remotePin = get<std::string> (cj, "remotePin", "");
+        s.control.accessCodes = parseAccessCodes (get<std::string> (cj, "accessCodes", ""));
         s.control.backupEnabled = get (cj, "backup", false);
         s.control.backupHost = get<std::string> (cj, "backupHost", "192.168.1.2");
         s.control.backupPort = std::clamp (get (cj, "backupPort", 53000), 1, 65535);

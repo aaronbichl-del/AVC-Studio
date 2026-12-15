@@ -227,9 +227,10 @@ RemoteServer::RemoteServer (ShowController& c) : juce::Thread ("AVC Fernbedienun
 
 RemoteServer::~RemoteServer() { stop(); }
 
-bool RemoteServer::start (int port, const std::string& p)
+bool RemoteServer::start (int port, const std::string& p, const std::vector<AccessCode>& c)
 {
     pin = p;
+    codes = c;
     if (port == boundPort && listener != nullptr) return true;
     stop();
     if (port <= 0) return true;
@@ -366,8 +367,9 @@ void RemoteServer::serve (juce::StreamingSocket& s)
         respond (s, 200, "application/json; charset=utf-8", remote::runningJson (controller).dump());
         return;
     }
-    // Kennwort für die Schnittstelle
-    if (! pin.empty())
+    // Kennwort für die Schnittstelle: das Hauptkennwort darf alles, weitere Codes haben eine Rolle (ansehen, steuern, bearbeiten)
+    AccessRole role = AccessRole::Edit;
+    if (! pin.empty() || ! codes.empty())
     {
         std::string given;
         const auto lower = asciiLower (req.substr (0, headEnd));
@@ -376,7 +378,18 @@ void RemoteServer::serve (juce::StreamingSocket& s)
             const auto start = h + 12, end = req.find ("\r\n", start);
             given = juce::String (req.substr (start, end - start)).trim().toStdString();
         }
-        if (given != pin) { respond (s, 401, "application/json", "{\"error\":\"pin\"}"); return; }
+        role = accessRoleFor (given, pin, codes);
+        if (role == AccessRole::None) { respond (s, 401, "application/json", "{\"error\":\"pin\"}"); return; }
+    }
+    // Schreibende Zugriffe brauchen mindestens „steuern“, Änderungen an Cues „bearbeiten“
+    if (method == "POST")
+    {
+        const bool edit = path.rfind ("/api/edit/", 0) == 0;
+        if (! accessRoleAllows (role, edit ? AccessRole::Edit : AccessRole::Control))
+        {
+            respond (s, 403, "application/json; charset=utf-8", "{\"error\":\"Diese Rolle darf das nicht\"}");
+            return;
+        }
     }
     if (method == "GET" && path == "/api/state")
     {

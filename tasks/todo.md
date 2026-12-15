@@ -414,7 +414,8 @@ Erledigt in Runde 1:
 Offen, in dieser Reihenfolge:
 - [x] Timecode: Nachlaufen (Audio und Video, 10 Minuten zurück) und Freewheel, beides als Schalter unter Einstellungen → Show Control; nicht mit echtem MTC/LTC geprüft (kein Gerät im Testsystem)
 - [ ] Timecode: Verhalten bei Verlust einstellbar (Cues stoppen), Nachlauf für weitere Cue-Typen
-- [ ] Mehrere Kennwörter und Rollen (Ansehen, Steuern, Bearbeiten) für Fernbedienung und OSC
+- [x] Mehrere Zugangscodes mit Rollen (ansehen, steuern, bearbeiten) für die Fernbedienung (Einstellungen → Show Control → „Weitere Zugangscodes“, z. B. `1111=ansehen, 2222=steuern`); per HTTP geprüft
+- [ ] Rollen/Kennwort für OSC (bleibt ohne Kennwort), HTTPS
 - [ ] Vorhören (Audition) für Video und Licht, Licht-Dashboard mit Vorschau
 - [ ] Mehrere Video-Effekte je Cue (Weichzeichner, Chroma-Key …), weitere Mischmodi
 - [ ] Skripting erweitern (Cue-Eigenschaften lesen und setzen, Cues anlegen)

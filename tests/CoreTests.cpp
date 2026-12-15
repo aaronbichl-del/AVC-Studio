@@ -2547,3 +2547,24 @@ TEST_CASE ("Timecode-Nachlauf: Fenster")
     CHECK_FALSE (timecodeChaseDue (10.0, 700.0));
     CHECK (timecodeChaseDue (10.0, 700.0, 1000.0));
 }
+
+TEST_CASE ("Zugangscodes und Rollen")
+{
+    using namespace avc;
+    std::string err;
+    auto codes = parseAccessCodes ("1111=ansehen, 2222=steuern; 3333 = bearbeiten", &err);
+    REQUIRE (err.empty());
+    REQUIRE (codes.size() == 3);
+    CHECK (accessRoleFor ("", "", {}) == AccessRole::Edit);                 // ohne Schutz offen
+    CHECK (accessRoleFor ("x", "geheim", codes) == AccessRole::None);
+    CHECK (accessRoleFor ("geheim", "geheim", codes) == AccessRole::Edit);  // Hauptkennwort darf alles
+    CHECK (accessRoleFor ("1111", "", codes) == AccessRole::View);
+    CHECK (accessRoleFor ("2222", "geheim", codes) == AccessRole::Control);
+    CHECK (accessRoleFor ("", "", codes) == AccessRole::None);              // nur weitere Codes: Eingabe nötig
+    CHECK (accessRoleAllows (AccessRole::Control, AccessRole::View));
+    CHECK_FALSE (accessRoleAllows (AccessRole::View, AccessRole::Control));
+    CHECK_FALSE (accessRoleAllows (AccessRole::Control, AccessRole::Edit));
+    CHECK (parseAccessCodes ("1=blabla", &err).empty());
+    CHECK_FALSE (err.empty());
+    CHECK (accessCodesText (codes) == "1111=ansehen, 2222=steuern, 3333=bearbeiten");
+}

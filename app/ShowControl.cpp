@@ -403,7 +403,7 @@ void ShowControl::configure (const WorkspaceSettings& ws, bool devices)
         }
     }
     // Browser-Fernbedienung
-    if (! remoteServer->start (s.remoteEnabled ? s.remotePort : 0, s.remotePin))
+    if (! remoteServer->start (s.remoteEnabled ? s.remotePort : 0, s.remotePin, s.accessCodes))
         controller.log (T ("Fernbedienung: Port ") + juce::String (s.remotePort) + T (" ist belegt."));
 
     configureNetwork (ws);
