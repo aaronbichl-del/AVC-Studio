@@ -65,7 +65,9 @@ namespace
     };
     const std::pair<BlendMode, const char*> blendModes[] = {
         { BlendMode::Normal, "normal" }, { BlendMode::Add, "add" }, { BlendMode::Multiply, "multiply" }, { BlendMode::Screen, "screen" },
-        { BlendMode::Overlay, "overlay" }, { BlendMode::Darken, "darken" }, { BlendMode::Lighten, "lighten" }, { BlendMode::Difference, "difference" }
+        { BlendMode::Overlay, "overlay" }, { BlendMode::Darken, "darken" }, { BlendMode::Lighten, "lighten" }, { BlendMode::Difference, "difference" },
+        { BlendMode::ColorDodge, "colorDodge" }, { BlendMode::ColorBurn, "colorBurn" }, { BlendMode::SoftLight, "softLight" },
+        { BlendMode::HardLight, "hardLight" }, { BlendMode::Exclusion, "exclusion" }
     };
     const std::pair<TextAlign, const char*> textAligns[] = {
         { TextAlign::Center, "center" }, { TextAlign::Left, "left" }, { TextAlign::Right, "right" }

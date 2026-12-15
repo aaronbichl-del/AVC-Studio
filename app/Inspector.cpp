@@ -1332,6 +1332,18 @@ void Inspector::buildVideo (bool camera)
     fxNum ("Sättigung (0…2)", &VideoEffects::saturation, 0.0, 2.0);
     fxNum ("Gamma", &VideoEffects::gamma, 0.2, 5.0);
     fx.columnBreak();
+    fxNum ("Weichzeichner (0…1)", &VideoEffects::blur, 0.0, 1.0);
+    fxNum ("Mosaik (0…1)", &VideoEffects::mosaic, 0.0, 1.0);
+    fxNum ("Vignette (0…1)", &VideoEffects::vignette, 0.0, 1.0);
+    fx.add (std::make_unique<BoolProp> (tr ("Chroma-Key"), tr ("Key-Farbe transparent machen"),
+        [this] { return read<bool> ([] (const Cue& c) { return c.video.effects.chromaKey; }); },
+        [this] (bool b) { write (tr ("Chroma-Key"), [b] (Cue& c) { c.video.effects.chromaKey = b; }, nullptr); }));
+    fx.add (std::make_unique<TextProp> (tr ("Key-Farbe (#RRGGBB)"),
+        [this] { return colourHex (read<Color> ([] (const Cue& c) { return c.video.effects.keyColor; })).substring (0, 7); },
+        [this] (const juce::String& t) { Color c2; if (! parseHex (t, c2)) return false; c2.a = 255; write (tr ("Key-Farbe"), [c2] (Cue& c) { c.video.effects.keyColor = c2; }, nullptr); return true; }));
+    fxNum ("Key-Toleranz (0…1)", &VideoEffects::keyTolerance, 0.0, 1.0);
+    fxNum ("Key-Weichheit (0…1)", &VideoEffects::keySoftness, 0.0, 1.0);
+    fx.columnBreak();
     fx.add (std::make_unique<BoolProp> (tr ("Invertieren"), juce::String(),
         [this] { return read<bool> ([] (const Cue& c) { return c.video.effects.invert; }); },
         [this] (bool b) { write (tr ("Invertieren"), [b] (Cue& c) { c.video.effects.invert = b; }, nullptr); }));
@@ -1707,7 +1719,7 @@ void Inspector::buildGeometry (PropPage& p, bool text)
             write (tr ("Ebene ändern"), [text, v] (Cue& c) { (text ? c.text.layer : c.video.layer) = v; }, nullptr);
             return true;
         }));
-    p.add (std::make_unique<ChoiceProp> (tr ("Blend-Modus"), items ({ "Normal", "Addieren", "Multiplizieren", "Negativ multiplizieren", "Ineinanderkopieren", "Abdunkeln", "Aufhellen", "Differenz" }),
+    p.add (std::make_unique<ChoiceProp> (tr ("Blend-Modus"), items ({ "Normal", "Addieren", "Multiplizieren", "Negativ multiplizieren", "Ineinanderkopieren", "Abdunkeln", "Aufhellen", "Differenz", "Farbig abwedeln", "Farbig nachbelichten", "Weiches Licht", "Hartes Licht", "Ausschluss" }),
         [this, text] { return (int) read<BlendMode> ([text] (const Cue& c) { return text ? c.text.blend : c.video.blend; }); },
         [this, text] (int i) { write (tr ("Blend-Modus ändern"), [text, i] (Cue& c) { (text ? c.text.blend : c.video.blend) = (BlendMode) i; }, nullptr); }));
     if (! text)

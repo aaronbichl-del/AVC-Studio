@@ -87,7 +87,16 @@ struct VideoEffects
     double gamma = 1.0;      // 0,2 … 5
     bool invert = false;
     Color tint { 255, 255, 255, 255 }; // Farbe multiplizieren
-    bool isNeutral () const { return brightness == 0.0 && contrast == 1.0 && saturation == 1.0 && gamma == 1.0 && ! invert && tint == Color { 255, 255, 255, 255 }; }
+    // Weitere Effekte (wirken zusammen, Reihenfolge fest: Mosaik → Weichzeichner → Chroma-Key → Farbkorrektur → Vignette)
+    double blur = 0.0;       // 0 … 1 (Anteil der Bildgröße)
+    double mosaic = 0.0;     // 0 … 1 (0 = aus)
+    double vignette = 0.0;   // 0 … 1
+    bool chromaKey = false;
+    Color keyColor { 0, 255, 0, 255 };
+    double keyTolerance = 0.3; // 0 … 1
+    double keySoftness = 0.1;  // 0 … 1
+    bool isNeutral () const { return brightness == 0.0 && contrast == 1.0 && saturation == 1.0 && gamma == 1.0 && ! invert && tint == Color { 255, 255, 255, 255 }
+                                     && blur == 0.0 && mosaic == 0.0 && vignette == 0.0 && ! chromaKey; }
 };
 
 struct VideoParams

@@ -44,6 +44,21 @@ uniform float blendGamma;
 uniform float maskOn;
 uniform sampler2D mask;
 uniform float ycocg;  // HAP Q: Textur enthaelt YCoCg (R = Co, G = Cg, B = Skalierung, A = Y)
+uniform vec4 fx2;     // blur, mosaic, vignette, chroma-key an
+uniform vec4 keyCol;  // Key-Farbe rgb, Toleranz
+uniform vec4 fx3;     // Weichheit, Bildbreite, Bildhoehe, -
+vec4 fetch (vec2 uv)
+{
+    vec4 s = texture2D (src, uv);
+    if (ycocg > 0.5)
+    {
+        float scale = s.b * (255.0 / 8.0) + 1.0;
+        float co = (s.r - 0.50196078431) / scale;
+        float cg = (s.g - 0.50196078431) / scale;
+        s = vec4 (s.a + co - cg, s.a + cg, s.a - co - cg, 1.0);
+    }
+    return s;
+}
 float edgeRamp (float t)
 {
     t = clamp (t, 0.0, 1.0);
@@ -72,12 +87,37 @@ void main()
         return;
     }
     if (mode < 0) { gl_FragColor = vec4 (s.rgb, 1.0); return; }
-    if (ycocg > 0.5)
+    vec2 uv = vUv;
+    if (fx2.y > 0.0)
     {
-        float scale = s.b * (255.0 / 8.0) + 1.0;
-        float co = (s.r - 0.50196078431) / scale;
-        float cg = (s.g - 0.50196078431) / scale;
-        s = vec4 (s.a + co - cg, s.a + cg, s.a - co - cg, 1.0);
+        // Mosaik: Kantenlaenge der Bloecke wächst mit der Staerke
+        vec2 cells = max (fx3.yz / (1.0 + fx2.y * 79.0), vec2 (2.0));
+        uv = (floor (uv * cells) + 0.5) / cells;
+    }
+    if (fx2.x > 0.0)
+    {
+        // Weichzeichner: 24 Proben auf einer Spirale (Goldener Winkel)
+        vec4 sum = vec4 (0.0);
+        for (int i = 0; i < 24; ++i)
+        {
+            float fi = float (i) + 0.5;
+            float r = sqrt (fi / 24.0) * fx2.x * 0.2;
+            float ang = fi * 2.39996323;
+            sum += fetch (uv + vec2 (cos (ang) * r * fx3.z / fx3.y, sin (ang) * r));
+        }
+        s = sum / 24.0;
+    }
+    else
+        s = fetch (uv);
+    if (fx2.w > 0.5)
+    {
+        // Chroma-Key: Abstand in der Farbigkeit (ohne Helligkeit), damit Schatten im Key bleiben
+        vec3 k = keyCol.rgb;
+        vec2 c1 = vec2 (dot (s.rgb, vec3 (-0.1687, -0.3313, 0.5)), dot (s.rgb, vec3 (0.5, -0.4187, -0.0813)));
+        vec2 c2 = vec2 (dot (k, vec3 (-0.1687, -0.3313, 0.5)), dot (k, vec3 (0.5, -0.4187, -0.0813)));
+        float d = distance (c1, c2) * 1.8;
+        s.a *= smoothstep (keyCol.a, keyCol.a + max (fx3.x, 0.001), d);
+        s.rgb *= s.a > 0.0 ? 1.0 : 0.0;
     }
     vec3 col = s.rgb;
     if (tint.a > 0.5) col = vec3 (1.0) - col;
@@ -86,6 +126,8 @@ void main()
     col = mix (vec3 (luma), col, fx.z);
     col = pow (clamp (col, 0.0, 1.0), vec3 (1.0 / fx.w));
     s.rgb = col * tint.rgb;
+    if (fx2.z > 0.0)
+        s.rgb *= 1.0 - fx2.z * smoothstep (0.35, 0.95, length (vUv - vec2 (0.5)) * 1.4142);
     float a = s.a * opacity;
     if (mode == 0) { gl_FragColor = vec4 (s.rgb * a, a); return; }
     vec3 b = texture2D (bg, gl_FragCoord.xy / bgSize).rgb;
@@ -97,7 +139,12 @@ void main()
     else if (mode == 4) f = mix (2.0 * b * c, vec3 (1.0) - 2.0 * (vec3 (1.0) - b) * (vec3 (1.0) - c), step (0.5, b));
     else if (mode == 5) f = min (b, c);
     else if (mode == 6) f = max (b, c);
-    else                f = abs (b - c);
+    else if (mode == 7) f = abs (b - c);
+    else if (mode == 8) f = min (b / max (vec3 (1.0) - c, vec3 (0.001)), vec3 (1.0));
+    else if (mode == 9) f = vec3 (1.0) - min ((vec3 (1.0) - b) / max (c, vec3 (0.001)), vec3 (1.0));
+    else if (mode == 10) f = (vec3 (1.0) - 2.0 * c) * b * b + 2.0 * c * b;
+    else if (mode == 11) f = mix (2.0 * b * c, vec3 (1.0) - 2.0 * (vec3 (1.0) - b) * (vec3 (1.0) - c), step (0.5, c));
+    else                f = b + c - 2.0 * b * c;
     gl_FragColor = vec4 (mix (b, f, a), 1.0);
 }
 )";
@@ -114,6 +161,11 @@ void main()
             case avc::BlendMode::Darken: return 5;
             case avc::BlendMode::Lighten: return 6;
             case avc::BlendMode::Difference: return 7;
+            case avc::BlendMode::ColorDodge: return 8;
+            case avc::BlendMode::ColorBurn: return 9;
+            case avc::BlendMode::SoftLight: return 10;
+            case avc::BlendMode::HardLight: return 11;
+            case avc::BlendMode::Exclusion: return 12;
         }
         return 0;
     }
@@ -271,7 +323,7 @@ struct StageView::Gpu
     std::unique_ptr<juce::OpenGLShaderProgram> shader;
     std::unique_ptr<juce::OpenGLShaderProgram::Attribute> aPos, aUv;
     std::unique_ptr<juce::OpenGLShaderProgram::Uniform> uSrc, uBg, uBgSize, uOpacity, uMode, uFx, uTint;
-    std::unique_ptr<juce::OpenGLShaderProgram::Uniform> uRegion, uBlend, uBlendGamma, uMaskOn, uMask, uYcocg;
+    std::unique_ptr<juce::OpenGLShaderProgram::Uniform> uRegion, uBlend, uBlendGamma, uMaskOn, uMask, uYcocg, uFx2, uKeyCol, uFx3;
     Tex maskTex, patternTex;
     GLuint vbo = 0;
     juce::OpenGLFrameBuffer fb[2];
@@ -367,7 +419,7 @@ struct StageView::Gpu
         fb[0].release();
         fb[1].release();
         fbW = fbH = 0;
-        aPos.reset(); aUv.reset(); uSrc.reset(); uBg.reset(); uBgSize.reset(); uOpacity.reset(); uMode.reset(); uFx.reset(); uTint.reset();
+        aPos.reset(); aUv.reset(); uSrc.reset(); uBg.reset(); uBgSize.reset(); uOpacity.reset(); uMode.reset(); uFx.reset(); uTint.reset(); uFx2.reset(); uKeyCol.reset(); uFx3.reset();
         uRegion.reset(); uBlend.reset(); uBlendGamma.reset(); uMaskOn.reset(); uMask.reset();
         shader.reset();
     }
@@ -450,6 +502,9 @@ void StageView::newOpenGLContextCreated ()
     gpu->uFx = std::make_unique<juce::OpenGLShaderProgram::Uniform> (*gpu->shader, "fx");
     gpu->uTint = std::make_unique<juce::OpenGLShaderProgram::Uniform> (*gpu->shader, "tint");
     gpu->uYcocg = std::make_unique<juce::OpenGLShaderProgram::Uniform> (*gpu->shader, "ycocg");
+    gpu->uFx2 = std::make_unique<juce::OpenGLShaderProgram::Uniform> (*gpu->shader, "fx2");
+    gpu->uKeyCol = std::make_unique<juce::OpenGLShaderProgram::Uniform> (*gpu->shader, "keyCol");
+    gpu->uFx3 = std::make_unique<juce::OpenGLShaderProgram::Uniform> (*gpu->shader, "fx3");
     gpu->s3tc = juce::OpenGLHelpers::isExtensionSupported ("GL_EXT_texture_compression_s3tc")
                 && juce::SystemStats::getEnvironmentVariable ("AVC_NO_S3TC", {}).isEmpty();
     if (juce::SystemStats::getEnvironmentVariable ("AVC_GL_INFO", {}).isNotEmpty())
@@ -599,6 +654,9 @@ void StageView::renderOpenGL ()
             const auto& e = l.effects;
             g.uFx->set ((GLfloat) e.brightness, (GLfloat) e.contrast, (GLfloat) e.saturation, (GLfloat) std::max (0.2, e.gamma));
             g.uTint->set (e.tint.r / 255.0f, e.tint.g / 255.0f, e.tint.b / 255.0f, e.invert ? 1.0f : 0.0f);
+            g.uFx2->set ((GLfloat) e.blur, (GLfloat) e.mosaic, (GLfloat) e.vignette, e.chromaKey ? 1.0f : 0.0f);
+            g.uKeyCol->set (e.keyColor.r / 255.0f, e.keyColor.g / 255.0f, e.keyColor.b / 255.0f, (GLfloat) e.keyTolerance);
+            g.uFx3->set ((GLfloat) e.keySoftness, (GLfloat) mw, (GLfloat) mh, 0.0f);
         }
         g.uYcocg->set (tex.compressed == (int) avc::media::hap::Texture::YCoCgDxt5 ? 1.0f : 0.0f);
 

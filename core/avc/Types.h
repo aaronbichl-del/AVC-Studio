@@ -40,7 +40,7 @@ enum class DevampMode { NextSlice, StopAfterSlice, EndCueLoop };
 
 enum class FillMode { Fit, Fill, Stretch, Custom };
 
-enum class BlendMode { Normal, Add, Multiply, Screen, Overlay, Darken, Lighten, Difference };
+enum class BlendMode { Normal, Add, Multiply, Screen, Overlay, Darken, Lighten, Difference, ColorDodge, ColorBurn, SoftLight, HardLight, Exclusion };
 
 enum class TextAlign { Left, Center, Right };
 

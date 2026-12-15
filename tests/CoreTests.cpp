@@ -2568,3 +2568,34 @@ TEST_CASE ("Zugangscodes und Rollen")
     CHECK_FALSE (err.empty());
     CHECK (accessCodesText (codes) == "1111=ansehen, 2222=steuern, 3333=bearbeiten");
 }
+
+TEST_CASE ("Video-Effekte: mehrere Effekte und neue Blend-Modi werden gespeichert")
+{
+    using namespace avc;
+    auto ws = std::make_unique<Workspace>();
+    auto c = std::make_unique<Cue>();
+    c->type = CueType::Video;
+    c->video.blend = BlendMode::SoftLight;
+    c->video.effects.blur = 0.25;
+    c->video.effects.mosaic = 0.5;
+    c->video.effects.vignette = 0.4;
+    c->video.effects.chromaKey = true;
+    c->video.effects.keyColor = Color { 0, 0, 255, 255 };
+    c->video.effects.keyTolerance = 0.45;
+    c->video.effects.keySoftness = 0.2;
+    CHECK_FALSE (c->video.effects.isNeutral());
+    ws->lists.front()->addChild (std::move (c));
+    auto ws2 = std::make_unique<Workspace>();
+    std::string err;
+    REQUIRE (ws2->fromJson (ws->toJson (false), err));
+    const auto& v = ws2->lists.front()->children.front()->video;
+    CHECK (v.blend == BlendMode::SoftLight);
+    CHECK (v.effects.blur == doctest::Approx (0.25));
+    CHECK (v.effects.mosaic == doctest::Approx (0.5));
+    CHECK (v.effects.vignette == doctest::Approx (0.4));
+    CHECK (v.effects.chromaKey);
+    CHECK (v.effects.keyColor == Color { 0, 0, 255, 255 });
+    CHECK (v.effects.keyTolerance == doctest::Approx (0.45));
+    CHECK (v.effects.keySoftness == doctest::Approx (0.2));
+    CHECK (VideoEffects {}.isNeutral());
+}

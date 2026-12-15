@@ -264,7 +264,10 @@ namespace
                                { "opacity", v.opacity }, { "layer", v.layer }, { "blend", enumName (v.blend) },
                                { "effects", { { "brightness", v.effects.brightness }, { "contrast", v.effects.contrast },
                                               { "saturation", v.effects.saturation }, { "gamma", v.effects.gamma },
-                                              { "invert", v.effects.invert }, { "tint", colorToJson (v.effects.tint) } } },
+                                              { "invert", v.effects.invert }, { "tint", colorToJson (v.effects.tint) },
+                                              { "blur", v.effects.blur }, { "mosaic", v.effects.mosaic }, { "vignette", v.effects.vignette },
+                                              { "chromaKey", v.effects.chromaKey }, { "keyColor", colorToJson (v.effects.keyColor) },
+                                              { "keyTolerance", v.effects.keyTolerance }, { "keySoftness", v.effects.keySoftness } } },
                                { "holdAtEnd", v.holdAtEnd }, { "smooth", v.smooth }, { "imageDuration", num (v.imageDuration) },
                                { "main", num (v.mainDb) }, { "outputs", outs },
                                { "width", v.videoWidth }, { "height", v.videoHeight }, { "still", v.isStill } };
@@ -465,6 +468,13 @@ namespace
                 v.effects.gamma = std::clamp (getNum (*fx, "gamma", 1.0), 0.2, 5.0);
                 v.effects.invert = get (*fx, "invert", false);
                 v.effects.tint = colorFromJson (fx->value ("tint", json()), v.effects.tint);
+                v.effects.blur = std::clamp (getNum (*fx, "blur", 0.0), 0.0, 1.0);
+                v.effects.mosaic = std::clamp (getNum (*fx, "mosaic", 0.0), 0.0, 1.0);
+                v.effects.vignette = std::clamp (getNum (*fx, "vignette", 0.0), 0.0, 1.0);
+                v.effects.chromaKey = get (*fx, "chromaKey", false);
+                v.effects.keyColor = colorFromJson (fx->value ("keyColor", json()), v.effects.keyColor);
+                v.effects.keyTolerance = std::clamp (getNum (*fx, "keyTolerance", 0.3), 0.0, 1.0);
+                v.effects.keySoftness = std::clamp (getNum (*fx, "keySoftness", 0.1), 0.0, 1.0);
             }
             v.holdAtEnd = get (o, "holdAtEnd", false);
             v.smooth = get (o, "smooth", true);

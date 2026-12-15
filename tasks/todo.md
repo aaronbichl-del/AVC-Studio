@@ -417,7 +417,7 @@ Offen, in dieser Reihenfolge:
 - [x] Mehrere Zugangscodes mit Rollen (ansehen, steuern, bearbeiten) für die Fernbedienung (Einstellungen → Show Control → „Weitere Zugangscodes“, z. B. `1111=ansehen, 2222=steuern`); per HTTP geprüft
 - [ ] Rollen/Kennwort für OSC (bleibt ohne Kennwort), HTTPS
 - [x] Vorhören (Taste V) für Video, Text, Kamera und Licht: Bild in der Video-Vorschau (unsichtbare Vorhör-Stage, nie auf einer Ausgabe), Ton über den Vorhör-Patch, Licht in eigener Vorschau-Engine ohne Netzwerkausgabe (Werte im Licht-Dashboard); per Screenshot geprüft
-- [ ] Mehrere Video-Effekte je Cue (Weichzeichner, Chroma-Key …), weitere Mischmodi
+- [x] Mehrere Video-Effekte je Cue (Weichzeichner, Mosaik, Vignette, Chroma-Key, zusätzlich zur Farbkorrektur) und fünf weitere Mischmodi (Farbig abwedeln/nachbelichten, Weiches/Hartes Licht, Ausschluss); per Vorhören-Screenshot geprüft
 - [ ] Skripting erweitern (Cue-Eigenschaften lesen und setzen, Cues anlegen)
 - [ ] OSC-Wörterbuch vervollständigen (`/new`, `/delete_id`, `/move`, `/select`, `/cue/selected`, `/cue/active`, Farbe, Weiterlaufen, Ziel …)
 - [ ] Benannte Schnappschüsse (Versionen), Warnungen-Fenster mit Sprung zum Cue und Reparatur
