@@ -1146,6 +1146,7 @@ juce::PopupMenu MainComponent::getMenuForIndex (int index, const juce::String&)
                 look.addItem (tr ("Wie Windows"), true, saved == ThemeMode::System, [] { switchTheme (ThemeMode::System); });
                 m.addSubMenu (tr ("Darstellung"), look);
             }
+            m.addItem (tr ("Über AVC Studio und Lizenzen …"), [this] { showAbout(); });
             break;
         }
         case 2:
@@ -1187,6 +1188,27 @@ juce::PopupMenu MainComponent::getMenuForIndex (int index, const juce::String&)
         default: break;
     }
     return m;
+}
+
+void MainComponent::showAbout ()
+{
+    const auto version = juce::JUCEApplication::getInstance() != nullptr ? juce::JUCEApplication::getInstance()->getApplicationVersion() : juce::String();
+    const auto text = juce::String ("AVC Studio ") + version + "\n\n"
+        + tr ("Lizenz: GNU Affero General Public License, Version 3 (Datei LICENSE.md im Programmordner).\n\n"
+              "Enthaltene Fremdsoftware: JUCE, FFmpeg (LGPL, als austauschbare DLLs), Spout, nlohmann/json, Signalsmith Stretch, "
+              "QR Code generator library, Fira Sans und JetBrains Mono. Alle Lizenztexte liegen im Ordner „Lizenzen“.\n\n"
+              "NDI® is a registered trademark of Vizrt NDI AB. ASIO ist eine Marke der Steinberg Media Technologies GmbH. "
+              "QLab ist eine Marke von Figure 53, LLC; AVC Studio steht in keiner Verbindung dazu.");
+    auto options = juce::MessageBoxOptions().withIconType (juce::MessageBoxIconType::InfoIcon).withTitle (tr ("Über AVC Studio"))
+                       .withMessage (text).withButton (tr ("Schließen"), 0).withButton (tr ("Lizenzordner öffnen"), 1);
+    juce::AlertWindow::showAsync (options, [] (int result)
+    {
+        if (result == 1) // Lizenzordner öffnen
+        {
+            auto dir = juce::File::getSpecialLocation (juce::File::currentExecutableFile).getParentDirectory().getChildFile ("Lizenzen");
+            if (dir.isDirectory()) dir.startAsProcess();
+        }
+    });
 }
 
 void MainComponent::showContextMenu (const CueId& clicked, juce::Point<int>)

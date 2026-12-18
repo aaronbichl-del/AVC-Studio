@@ -13,6 +13,12 @@
 | QR Code generator library (Project Nayuki) | QR-Code der Fernbedienung | MIT-Lizenz (`third_party/qrcodegen/LICENSE.txt`) |
 | doctest | Tests (nicht im Programm enthalten) | MIT-Lizenz (`third_party/doctest/LICENSE.txt`) |
 
+| NDI® (Vizrt NDI AB), nur zur Laufzeit | NDI-Quellen empfangen und senden | Wird nicht mitgeliefert; AVC Studio lädt die NDI-Laufzeit des Nutzers (NDI Tools / Runtime) |
+| HAP (Vidvox) | Videoformat | Eigene Umsetzung des offenen Formats (Rahmen lesen, Snappy entpacken); kein Fremdcode |
+
+NDI® is a registered trademark of Vizrt NDI AB.
+Eine ausführliche Übersicht mit Pflichten und offenen Punkten steht in docs/LIZENZEN.md.
+
 ASIO ist eine Marke der Steinberg Media Technologies GmbH. QLab ist eine Marke von Figure 53, LLC;
 AVC Studio steht in keiner Verbindung dazu.
 

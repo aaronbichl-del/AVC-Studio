@@ -425,3 +425,7 @@ Offen, in dieser Reihenfolge:
 - [ ] NetzwerkCue-Vorlagen (ETC EOS, d&b, Meyer Galaxy …)
 - [ ] Gleichzeitiges Bearbeiten durch mehrere Rechner (groß)
 - [ ] Nicht machbar ohne Zusatz: Blackmagic-Ausgabe (SDK und Hardware nötig), Syphon (nur macOS)
+
+## Lizenzen vor dem Verkauf (18.12.2026)
+- [x] Bestandsaufnahme in docs/LIZENZEN.md; Lizenztexte im Installer unter „Lizenzen“; NDI-Markenhinweis; Info-Fenster
+- [ ] Entscheidung AGPL oder geschlossene Lizenz (JUCE-/ASIO-Lizenz), anwaltliche Prüfung, Markenrecherche DPMA/EUIPO

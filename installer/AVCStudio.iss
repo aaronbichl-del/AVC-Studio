@@ -69,6 +69,12 @@ Source: "{#FfmpegBin}\*.dll"; DestDir: "{app}"; Flags: ignoreversion
 Source: "..\LICENSE.md"; DestDir: "{app}"; Flags: ignoreversion
 Source: "..\THIRD-PARTY.md"; DestDir: "{app}"; Flags: ignoreversion
 Source: "..\third_party\spout\LICENSE.txt"; DestDir: "{app}\Lizenzen"; DestName: "Spout-LICENSE.txt"; Flags: ignoreversion
+Source: "..\third_party\nlohmann\LICENSE.MIT"; DestDir: "{app}\Lizenzen"; DestName: "nlohmann-json-LICENSE.txt"; Flags: ignoreversion
+Source: "..\third_party\signalsmith\LICENSE-stretch.txt"; DestDir: "{app}\Lizenzen"; DestName: "Signalsmith-LICENSE.txt"; Flags: ignoreversion
+Source: "..\third_party\qrcodegen\LICENSE.txt"; DestDir: "{app}\Lizenzen"; DestName: "QR-Code-generator-LICENSE.txt"; Flags: ignoreversion
+Source: "..\resources\fonts\FiraSans-OFL.txt"; DestDir: "{app}\Lizenzen"; DestName: "FiraSans-OFL.txt"; Flags: ignoreversion
+Source: "..\resources\fonts\JetBrainsMono-OFL.txt"; DestDir: "{app}\Lizenzen"; DestName: "JetBrainsMono-OFL.txt"; Flags: ignoreversion
+Source: "..\docs\LIZENZEN.md"; DestDir: "{app}\Lizenzen"; DestName: "Lizenzuebersicht.md"; Flags: ignoreversion
 Source: "..\README.md"; DestDir: "{app}"; DestName: "LIESMICH.md"; Flags: ignoreversion
 Source: "Output\AVC-Studio.streamDeckPlugin"; DestDir: "{app}"; Flags: ignoreversion
 ; Elgato-Stream-Deck-Plugin direkt in den Plugin-Ordner der Stream-Deck-Software (kein Doppelklick, kein „Öffnen mit“ nötig)
